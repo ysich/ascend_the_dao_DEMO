@@ -255,6 +255,51 @@ dialog::backdrop { background: #101911bc; }
 dialog h2 { font-size: 25px; margin: 0 0 8px; }
 dialog p { margin: 0 0 9px; color: var(--muted); }
 dialog .actions-row { margin-top: 13px; }
+.prep-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.prep-heading .secondary { gap: 6px; min-height: 38px; padding-inline: 8px; white-space: nowrap; }
+#world-guide { color: var(--jade); white-space: nowrap; }
+#battle-guide {
+  width: min(660px, calc(100% - 24px)); max-width: none; max-height: min(880px, calc(100dvh - 24px));
+  padding: 0 24px 22px; overscroll-behavior: contain; scroll-padding-block: 74px 14px;
+}
+.guide-title {
+  position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center;
+  gap: 10px; min-height: 62px; padding-block: 10px; background: var(--panel);
+}
+.guide-title h2 { margin: 0; color: var(--gold); font-size: clamp(25px, 6vw, 33px); }
+.guide-title button { min-height: 44px; flex: none; }
+#battle-guide .guide-intro { font: 700 18px/1.55 var(--display); color: var(--text); }
+#battle-guide p strong { color: var(--text); }
+.guide-lesson,.guide-topics { margin-top: 15px; padding-top: 12px; border-top: 1px solid var(--rim); }
+#battle-guide h3 { margin-bottom: 4px; font-size: 19px; }
+.guide-variants { display: flex; flex-wrap: wrap; gap: 6px; margin: 9px 0 10px; }
+.guide-variants button { min-height: 44px; }
+.guide-demo { display: grid; grid-template-columns: minmax(190px, 5fr) minmax(0, 6fr); gap: 12px; }
+.guide-wheel { display: grid; grid-template: repeat(3, 58px) / repeat(3, minmax(0, 1fr)); gap: 5px; }
+.guide-wheel button {
+  display: flex; align-items: center; justify-content: center; gap: 2px 5px; flex-wrap: wrap;
+  align-content: center; padding: 3px; border-radius: 5px; background: var(--tonal);
+}
+.guide-wheel button:hover,.guide-wheel button[aria-pressed="true"] { background: var(--rim); }
+.guide-wheel button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--gold); }
+.guide-wheel button b { color: var(--gold); font: 700 14px/1 var(--display); }
+.guide-wheel button small { flex-basis: 100%; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.guide-wheel .wheel-core b { font: 28px/1 var(--sans); }
+.guide-step { align-self: stretch; padding: 11px 13px; border-radius: 5px; background: var(--tonal); }
+.guide-step h4 { margin: 0 0 3px; color: var(--jade); font-size: 13px; }
+.guide-step p { margin-bottom: 3px; }
+.guide-step .guide-qi { color: var(--gold); }
+.guide-step .guide-qi strong { font: 700 25px/1.25 var(--display); font-variant-numeric: tabular-nums; }
+.guide-step .guide-outcome { margin: 5px 0 0; color: var(--text); }
+#battle-guide .guide-sandbox { margin-top: 8px; font-size: 12px; }
+.guide-topics details+details { border-top: 1px solid var(--rim); }
+.guide-topics summary { min-height: 44px; padding-block: 11px; cursor: pointer; }
+.guide-topics details p { padding-left: 17px; }
+@media (max-width: 530px) {
+  #battle-guide { padding-inline: 14px; }
+  .guide-demo { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .guide-wheel { grid-template-rows: repeat(3, 49px); }
+}
 @media (max-width: 1050px) {
   .game-grid { grid-template-columns: minmax(0,1.75fr) minmax(305px,1fr); gap: 12px; }
   .stage { min-height: 406px; }

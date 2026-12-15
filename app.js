@@ -13,8 +13,10 @@ const stage = $('#stage-ui');
 const side = $('#side');
 const dock = $('#dock');
 const modal = $('#modal');
+const guide = $('#battle-guide');
 const toast = $('#toast');
 const saveKey = 'shanzhong-yijiazi-chronicle-v1';
+const guideKey = 'shanzhong-yijiazi-battle-guide-v1';
 const sound = createSound();
 const sdk = () => window.OpenDesignGameSDK;
 const chars = ['一', '二', '三', '四', '五', '六', '七', '八'];
@@ -43,6 +45,9 @@ let logOpen = false;
 let intelOpen = false;
 let renderedFrames = 0;
 let storageTask = Promise.resolve();
+let guideSeen = false;
+let guideExample;
+let guideBeat = 0;
 
 const symbols = {
   bell:'M6 16h12l-2-2V9a4 4 0 0 0-8 0v5l-2 2Zm4 3a2 2 0 0 0 4 0M12 4V2',
@@ -122,12 +127,14 @@ function show(next, targetTab = tab) {
   warning = '';
   draw();
   store();
+  if (view === 'prep' && encounter === 'lesson' && !campaign.done.lesson && !guideSeen) openGuide(true);
 }
 
 function topbar() {
   $('#audio-mark').innerHTML = icon(sound.muted() ? 'mute' : 'sound');
   $('#audio-label').textContent = sound.muted() ? '静音' : '声音';
   $('#menu-mark').innerHTML = icon('menu');
+  $('#world-guide').hidden = view !== 'world';
   const level = campaign.foundation ? '筑基初期' : '炼气' + Math.min(13, Math.ceil(Math.max(1,campaign.cultivation) / 6.5)) + '层';
   $('#resources').innerHTML = view === 'title' ? '' : '<div class="age">' + age(campaign) + '岁 <small>' + (campaign.months % 12 + 1) + '月</small></div>' +
     '<div class="resource"><b>' + level + '</b><span>' + (campaign.foundation ? '道基已成' : '修为 ' + Math.min(84,Math.floor(campaign.cultivation)) + '/84') + '</span></div>' +
@@ -139,7 +146,8 @@ function drawTitle() {
   stage.innerHTML = '<div class="opening"><span class="section-type">卷一　·　雁回渡</span><h1><span>山中</span><span>一甲子</span></h1>' +
     '<p>十六岁，你从江里捞起一只蜂箱。<br>六十年后，等潮水送你去找师父。</p><div class="actions-row">' +
     (saved ? actionButton('continue', '继续修行', { kind: 'primary', arrow: true }) + actionButton('new-prompt', '重开一生') :
-      actionButton('new', '入山修行', { kind: 'primary', arrow: true })) + '</div></div><div class="opening-mark">潮往山中　｜　故人待渡</div>';
+      actionButton('new', '入山修行', { kind: 'primary', arrow: true })) +
+    actionButton('guide', icon('book') + '斗法入门') + '</div></div><div class="opening-mark">潮往山中　｜　故人待渡</div>';
   side.replaceChildren();
   dock.innerHTML = '<div class="title-footer"><span>单机修仙 · 自走斗法 · 本机存档</span><span>十六岁起，等一场甲子潮</span></div>';
 }
@@ -332,7 +340,8 @@ function drawPrep() {
   const arena = ARENAS[encounter];
   const ward = encounter === 'rival' && campaign.rivalSawBell;
   drawStage(arena.place, (practice ? '洞府推演 · ' : '临战 · ') + arena.name, '对手 · ' + arena.foe + '　' + arena.hp + ' 气血', '留心' + dangerLabel(arena));
-  side.innerHTML = '<div class="section-type">' + (practice ? '无耗推演' : '斗法预备') + ' · ' + arena.name + '</div><h2>布下周天盘</h2>' +
+  side.innerHTML = '<div class="section-type">' + (practice ? '无耗推演' : '斗法预备') + ' · ' + arena.name + '</div>' +
+    '<div class="prep-heading"><h2>布下周天盘</h2>' + actionButton('guide', icon('book') + '斗法入门') + '</div>' +
     '<details class="prep-intel"' + (intelOpen ? ' open' : '') + '><summary>敌情 · ' + dangerLabel(arena) + (ward ? ' · 带封铃符' : '') +
     '</summary><ul>' + arena.notes.map(note => '<li>' + note + '</li>').join('') +
     (ward ? '<li>许照水听说了你的铃声路数，第三息会封住下一件响器。</li>' : '') +
@@ -452,6 +461,115 @@ function openDialog(title, body, buttons) {
   if (!modal.open) modal.showModal();
 }
 
+const guideTopics = [
+  ['气血、灵气与余气', '气血是你还能承受多少伤害，耗尽就会倒下。灵气用来发动法器，开局 2 点，最多 4 点。盘上的「余气」是首圈走过该格后预计剩下的灵气，实际还要看封印等战况。'],
+  ['摆放、换位与取下', '点器囊里的法器，再点一格放上去。点盘上的法器，再点另一格可以移过去或对换。选中盘上的法器后，点「取下」可收回器囊。石傀等大件占相邻两格，前一格蓄势，后一格才花气发动。'],
+  ['空格、常驻法器与符箓', '空一格回 1 气，满了就停。放了法器却缺气时，这一息跳过，既不扣气也不回气。常驻法器每圈都能再发动，炼气时可带三件，筑基后四件。另可带一张一次性符箓，发动后消耗一张，后续那格按空格回气。'],
+  ['随从与暂避锋芒', '蜂房唤出灵蜂，灵蜂在场时自行叮刺。石傀也会自行攻击，并替你拦下部分攻击。敌方要横扫时，可以用归巢铃让蜂群回巢两息。它们暂时停攻，但也不会受伤，等危险过去再返场。'],
+  ['敌情与胜负目标', '开打前点「敌情」，先看对手哪一息出招，再看本局目标。有时守住药苗直到时限就能赢，也有对手会在时限到后离场。渡口试手输赢都能继续修行。'],
+  ['暂停、倍速与战后复盘', '开打后用「暂停／继续」或空格停下来观察，1×、2×、4× 只改变播放速度。战后展开「查看逐息记录与灵气」，找出哪一格缺气或挡住了伤害。得胜后可以无耗回放这一局。'],
+];
+
+function openGuide(firstVisit = false) {
+  if (view === 'battle' || guide.open) return;
+  if (firstVisit) focusAction('guide');
+  guide.innerHTML = `<header class="guide-title">
+    <h2 id="battle-guide-title">斗法入门</h2>
+    <button type="button" class="quiet" data-action="guide-close" autofocus>${firstVisit ? '跳过入门' : '关闭入门'}</button>
+  </header>
+  <p class="guide-intro">开打前排好法器的顺序，开打后你和对手都会自动行动。</p>
+  <p>一格就是<strong>一息</strong>。从第一格顺时针走满八格是<strong>一周天</strong>，没打完就回到第一格继续。</p>
+  <section class="guide-lesson" aria-labelledby="guide-lesson-title">
+    <h3 id="guide-lesson-title">首战 · ${ARENAS.lesson.name}</h3>
+    <p>点格子看这一息。把护身镜前移一格，再点第二、三格对照。</p>
+    <div class="guide-variants" role="group" aria-label="示例阵型">
+      ${actionButton('guide-variant', '护身镜在第三格', { id: 'trial', kind: 'tag-button', pressed: true })}
+      ${actionButton('guide-variant', '护身镜在第二格', { id: 'early', kind: 'tag-button', pressed: false })}
+    </div>
+    <div class="guide-demo">
+      <div class="guide-wheel" role="group" aria-label="示例周天盘，从第一格顺时针转动">
+        <div class="wheel-core"><b aria-hidden="true">↻</b><span>顺时针</span></div>
+        ${slots.map(([row, column], index) => `<button type="button" data-action="guide-beat" data-id="${index}"
+          style="grid-area:${row}/${column}" aria-pressed="false"></button>`).join('')}
+      </div>
+      <div class="guide-step" aria-live="polite" aria-atomic="true"></div>
+    </div>
+    <p class="guide-sandbox">这里的摆法只用于示范，不影响你的阵容或资源。</p>
+  </section>
+  <section class="guide-topics" aria-labelledby="guide-topics-title">
+    <h3 id="guide-topics-title">遇到这些词再看</h3>
+    ${guideTopics.map(([label, description]) => `<details><summary>${label}</summary><p>${description}</p></details>`).join('')}
+  </section>
+  <div class="actions-row">${actionButton('guide-close', firstVisit ? '懂了，去布阵' : '返回游戏', { kind: 'primary' })}</div>`;
+  guideBeat = 0;
+  chooseGuideExample('trial');
+  guide.showModal();
+  guide.scrollTop = 0;
+}
+
+function chooseGuideExample(variant) {
+  const trial = newCampaign();
+  if (variant === 'early') trial.board = arrange(trial, 2, 1).board;
+  // Use the actual opener and advance an isolated practice battle, without settling it.
+  const demo = startBattle('lesson', trial, true);
+  guideExample = trial.board.map(item => {
+    const qiBefore = demo.you.qi;
+    const hpBefore = demo.you.hp;
+    const foeHpBefore = demo.foe.hp;
+    const eventStart = demo.events.length;
+    stepBattle(demo);
+    const events = demo.events.slice(eventStart);
+    return {
+      item, qiBefore, qiAfter: demo.you.qi,
+      foeItem: events.find(event => event.side === 'foe' && event.type === 'cast')?.item,
+      dry: events.some(event => event.side === 'you' && event.type === 'dry'),
+      blocked: events.find(event => event.side === 'you' && event.type === 'block')?.amount,
+      hpLost: hpBefore - demo.you.hp, foeHpLost: foeHpBefore - demo.foe.hp,
+      phase: demo.phase,
+    };
+  });
+  guide.querySelectorAll('[data-action="guide-variant"]').forEach(button => {
+    button.setAttribute('aria-pressed', button.dataset.id === variant);
+  });
+  guide.querySelectorAll('[data-action="guide-beat"]').forEach((button, index) => {
+    const id = guideExample[index].item;
+    const name = ITEMS[id]?.name || '空格';
+    button.innerHTML = `<b>${chars[index]}</b>${id ? relicIcon(id) : '<span aria-hidden="true">·</span>'}<small>${name}</small>`;
+    button.setAttribute('aria-label', '第' + chars[index] + '格，' + name);
+  });
+  showGuideBeat(guideBeat);
+}
+
+function showGuideBeat(index) {
+  guideBeat = index;
+  const { item, qiBefore, qiAfter, foeItem, dry, blocked, hpLost, foeHpLost, phase } = guideExample[index];
+  const move = item ? dry ? '灵气不足，' + ITEMS[item].name + '跳过。这格有法器，也不会回气。' :
+    ITEMS[item].name + '消耗 ' + ITEMS[item].cost + ' 气。' :
+    qiBefore === qiAfter ? '空格运转，灵气已满。' : '空一格，回 1 气。';
+  const opponent = foeItem ? ARENAS.lesson.foe + '吹响' + ITEMS[foeItem].name + '。' : ARENAS.lesson.foe + '这一息空着，未出手。';
+  const outcome = blocked ? '护身镜先亮，挡下 ' + blocked + ' 点伤害，你不掉血。' :
+    hpLost ? '这时没有护体，你掉 ' + hpLost + ' 点气血。' :
+    foeHpLost ? '飞剑命中，许照水掉 ' + foeHpLost + ' 点气血。' : '双方气血不变。';
+  const end = phase === 'win' ? '八息走完，试手得胜。' : phase === 'draw' ? '八息走完，结算为「两败而止」。' : '';
+  guide.querySelectorAll('[data-action="guide-beat"]').forEach(button => {
+    button.setAttribute('aria-pressed', Number(button.dataset.id) === index);
+  });
+  guide.querySelector('.guide-step').innerHTML = `<h4>第${chars[index]}格 · ${ITEMS[item]?.name || '空格'}</h4>
+    <p class="guide-qi">灵气 <strong>${qiBefore} → ${qiAfter}</strong></p>
+    <p>${move}</p><p>${opponent}</p><p class="guide-outcome">${outcome}${end}</p>`;
+}
+
+function dismissGuide() {
+  guideSeen = true;
+  try { localStorage.setItem(guideKey, '1'); } catch { /* Keep the current session's choice. */ }
+  guide.close();
+}
+
+guide.addEventListener('cancel', event => {
+  event.preventDefault();
+  dismissGuide();
+});
+
 function retreatDialog(id) {
   if (!campaign.choice.essence || campaign.months >= 720) return;
   const span = id === 'next' ? (nextYear(campaign)-16)*12-campaign.months : Number(id);
@@ -476,6 +594,7 @@ function menuDialog() {
     '<p>斗法全自动。用空格暂停或继续，或点 1×、2×、4× 改变速度。</p>' +
     '<p>' + (canStore ? '进度会保存在当前浏览器。换设备可以导出和载入年谱。' : '浏览器限制本机存储，建议导出年谱留存。') + '</p>' +
     '<input id="save-import" type="file" accept=".json,application/json" hidden>',
+    (view === 'battle' ? '' : actionButton('guide', icon('book') + '斗法入门')) +
     actionButton('export-save', '导出年谱', { disabled: !saved }) + actionButton('import-save', '载入年谱') +
     actionButton('new-prompt', '重开一生') + actionButton('close', '收起', { kind:'primary' }));
 }
@@ -691,6 +810,10 @@ function goBack() {
 const commands = {
   mute() { sound.setMuted(!sound.muted()); topbar(); },
   menu: menuDialog,
+  guide() { openGuide(); },
+  'guide-close': dismissGuide,
+  'guide-variant': chooseGuideExample,
+  'guide-beat'(id) { showGuideBeat(Number(id)); },
   'new-prompt': newDialog,
   new() { modal.close(); beginNew(); },
   continue() { resumeGame(); },
@@ -778,7 +901,7 @@ document.addEventListener('keydown',event => {
     event.preventDefault();
     setPaused(!paused);
   }
-  if (event.key === 'Escape' && view === 'prep' && selected !== null) {
+  if (event.key === 'Escape' && view === 'prep' && !modal.open && !guide.open && selected !== null) {
     selected = null;
     drawPrep();
   }
@@ -831,6 +954,7 @@ const art = createScenery($('#landscape'),now => {
 });
 
 try { saved = readSave(localStorage.getItem(saveKey)); } catch { canStore = false; }
+try { guideSeen = localStorage.getItem(guideKey) === '1'; } catch { /* Local storage may be unavailable. */ }
 draw();
 requestAnimationFrame(tick);
 
