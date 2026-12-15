@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  applyAction, isGameOver, newCampaign, playerTurnOutcomes, referenceRoute, replayBattle,
-  runSelfTests, setup, startBattle, stepBattle, validateAction, viewFor,
+  applyAction, arrange, boardError, canBattle, isGameOver, newCampaign, newTrial, playerTurnOutcomes, referenceRoute, replayBattle,
+  reviewBattle, runBattle, runSelfTests, settleBattle, setup, startBattle, stepBattle, validateAction, viewFor,
 } from '../logic.js';
 
 for (const [name, result] of Object.entries(runSelfTests())) {
@@ -85,4 +85,142 @@ test('a wrapped relic charges before casting and a used talisman recovers qi', (
   assert.deepEqual(outcomes(battle), [['charge', 7, 'stone']]);
   assert.deepEqual(outcomes(stepBattle(battle)), [['cast', 0, 'stone']]);
   assert.deepEqual(outcomes(stepBattle(battle)), [['qi', 1, 'thunder']]);
+});
+
+const links = (battle, name) => battle.events.filter(event => event.type === 'link' && event.link === name);
+const at = (battle, turn) => battle.events.filter(event => event.turn === turn);
+
+test('a mirror hit primes the next two beats, and a folded sword shatters the new shield', () => {
+  const trial = newTrial('sword');
+  trial.board = ['vine', null, null, null, 'tide', null, null, 'mirror'];
+  const fight = runBattle('reedscreen', trial);
+  assert.deepEqual(links(fight, 'sword').map(event => [event.turn, event.slots]), [[9, [7, 0]]]);
+  assert.ok(at(fight, 9).some(event => event.type === 'shatter' && event.side === 'foe'));
+  assert.ok(at(fight, 9).some(event => event.effect === 'sword' && event.folded && event.amount === 30));
+  trial.board = arrange(trial, 7, 1).board;
+  const expiry = runBattle('reedscreen', trial);
+  assert.ok(at(expiry, 2).filter(event => event.side === 'you').every(event => event.type !== 'link'));
+  assert.ok(at(expiry, 9).every(event => !event.folded));
+});
+
+test('a dry sword cannot fold, and guarding and striking in the same beat is too early', () => {
+  const campaign = newCampaign();
+  campaign.board = [null, null, 'mirror', 'vine', null, null, null, null];
+  const ready = runBattle('lesson', campaign);
+  assert.equal(links(ready, 'sword')[0].turn, 4);
+  assert.match(reviewBattle(ready), /照水折锋/);
+
+  campaign.board = ['vine', null, 'mirror', 'tide', null, null, null, null];
+  const dry = runBattle('lesson', campaign);
+  assert.ok(at(dry, 4).some(event => event.type === 'dry' && event.item === 'tide'));
+  assert.deepEqual(links(dry, 'sword'), []);
+
+  campaign.board = [null, 'mirror', 'vine', null, null, null, null, null];
+  const simultaneous = runBattle('lesson', campaign);
+  assert.ok(at(simultaneous, 3).some(event => event.type === 'block'));
+  assert.deepEqual(links(simultaneous, 'sword'), []);
+
+  campaign.board = [null, null, 'mirror', null, null, null, 'vine', null];
+  assert.deepEqual(links(runBattle('lesson', campaign), 'sword'), []);
+});
+
+test('returning bees use the additional drum attacks to flank, and open the guard for one beat', () => {
+  const trial = newTrial('swarm');
+  const fight = runBattle('reedscreen', trial);
+  const first = links(fight, 'swarm')[0];
+  assert.deepEqual([first.turn, first.slots], [5, [2, 4]]);
+  const current = at(fight, 5);
+  assert.ok(current.some(event => event.type === 'intercept' && event.unit === 1));
+  assert.equal(current.filter(event => event.effect === 'split' && event.target === 'body').length, 3);
+  assert.ok(at(fight, 6).some(event => event.effect === 'bee' && event.target === 'body'));
+  assert.ok(at(fight, 7).some(event => event.type === 'intercept' && event.unit === 1));
+  assert.equal(fight.phase, 'win');
+
+  trial.board = arrange(trial, 2, 4).board;
+  const noShelter = runBattle('reedscreen', trial);
+  assert.ok(at(noShelter, 4).some(event => event.type === 'gale' && event.count === 3));
+  assert.deepEqual(links(noShelter, 'swarm'), []);
+  assert.notEqual(noShelter.phase, 'win');
+
+  const lateDrum = newTrial();
+  lateDrum.board = arrange(lateDrum, 4, 5).board;
+  assert.deepEqual(links(runBattle('reedscreen', lateDrum), 'swarm'), []);
+  const sealed = startBattle('reedscreen', newTrial());
+  while (sealed.turn < 4) stepBattle(sealed);
+  sealed.you.sealUntil = 5;
+  stepBattle(sealed);
+  assert.ok(at(sealed, 5).some(event => event.item === 'drum' && event.type === 'sealed'));
+  assert.deepEqual(links(sealed, 'swarm'), []);
+});
+
+test('a stone that survives a guard hit breaks the heavy attack, and moving the flag misses the window', () => {
+  const trial = newTrial('stone');
+  const fight = runBattle('furnace', trial);
+  assert.equal(fight.phase, 'win');
+  assert.equal(fight.you.hp, 90);
+  assert.deepEqual(links(fight, 'stone').map(event => event.turn), [6, 14]);
+  assert.deepEqual(fight.events.filter(event => event.type === 'interrupt').map(event => event.turn), [6, 14]);
+  assert.ok(fight.events.some(event => event.type === 'phase'));
+  assert.ok(fight.events.every(event => event.effect !== 'hammer'));
+  assert.ok(at(fight, 6).some(event => event.effect === 'quake' && event.amount === 28));
+
+  trial.board = arrange(trial, 4, 5).board;
+  const late = runBattle('furnace', trial);
+  assert.notEqual(late.phase, 'win');
+  assert.ok(at(late, 6).some(event => event.effect === 'hammer' && event.target !== 'body'));
+  assert.deepEqual(links(late, 'stone'), []);
+
+  const fragile = newTrial('stone');
+  const battle = startBattle('furnace', fragile);
+  while (battle.turn < 3) stepBattle(battle);
+  battle.you.units[0].hp = 24;
+  while (battle.turn < 6) stepBattle(battle);
+  assert.deepEqual(links(battle, 'stone'), [], 'A destroyed puppet cannot contribute');
+  assert.ok(at(battle, 6).some(event => event.effect === 'hammer' && event.target === 'body'));
+});
+
+test('the main encounters also resolve the new combinations and keep the old routes', () => {
+  const stone = newTrial('stone');
+  assert.equal(links(runBattle('kiln', stone), 'stone')[0].turn, 6);
+  const bees = newTrial('swarm');
+  assert.equal(links(runBattle('crane', bees), 'swarm')[0].turn, 5);
+  const legacy = startBattle('lesson', newCampaign());
+  delete legacy.rules;
+  stepBattle(legacy);
+  const restored = JSON.parse(JSON.stringify(legacy));
+  while (restored.phase === 'playing') stepBattle(restored);
+  assert.equal(restored.phase, 'win');
+  assert.deepEqual(links(restored, 'sword'), []);
+});
+
+test('each challenger has two winning plans with distinct tradeoffs', () => {
+  assert.equal(runBattle('reedscreen', newTrial('sword')).phase, 'win');
+  assert.equal(runBattle('reedscreen', newTrial('swarm')).phase, 'win');
+  assert.equal(runBattle('furnace', newTrial('swarm')).phase, 'loss');
+  assert.equal(runBattle('reedscreen', newTrial('stone')).phase, 'draw');
+  const swords = newTrial('sword');
+  swords.board = [null, null, 'mirror', null, 'vine', null, 'thunder', 'tide'];
+  const win = runBattle('furnace', swords);
+  assert.equal(boardError(swords.board, swords), '');
+  assert.equal(win.phase, 'win');
+  assert.ok(win.you.hp < 40 && win.events.some(event => event.effect === 'hammer' && event.target === 'body'));
+});
+
+test('trial fights and replays preserve their initial inputs and never settle into the chronicle', () => {
+  const campaign = newCampaign();
+  const saved = JSON.stringify(campaign);
+  for (const [id, path] of [['reedscreen', 'swarm'], ['furnace', 'stone']]) {
+    assert.equal(canBattle(campaign, id, true), false);
+    const preset = newTrial(path);
+    const original = JSON.stringify(preset);
+    const battle = runBattle(id, preset);
+    assert.deepEqual(runBattle(id, preset), battle);
+    const replay = replayBattle(battle);
+    while (replay.phase === 'playing') stepBattle(replay);
+    assert.deepEqual(replay, battle);
+    assert.equal(JSON.stringify(preset), original);
+    assert.equal(settleBattle(campaign, battle), '');
+    assert.equal(settleBattle(campaign, { ...battle, practice: false }), '');
+  }
+  assert.equal(JSON.stringify(campaign), saved);
 });

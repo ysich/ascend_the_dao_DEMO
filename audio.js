@@ -34,6 +34,12 @@ export function createSound() {
     }, 640);
   }
   function react(events) {
+    const combo = events.find(event => event.type === 'link');
+    if (combo?.link === 'sword') { tone(680, .25, .042, 'triangle', 1.48); tone(994, .24, .016); }
+    if (combo?.link === 'swarm') { tone(396, .34, .034, 'triangle', 1.33); tone(561, .38, .026, 'sine', 1.5); }
+    if (combo?.link === 'stone') { tone(122, .48, .075, 'triangle', .48); tone(196, .32, .041, 'sine', .54); }
+    if (events.some(event => event.type === 'shatter')) tone(924, .21, .028, 'triangle', .56);
+    if (events.some(event => event.type === 'intent' && event.item === 'surge')) tone(111, .57, .036, 'sine', 1.55);
     if (events.some(event => event.type === 'gale')) { tone(150, .62, .075, 'triangle', .32); tone(117, .47, .032, 'sawtooth', .49); }
     if (events.some(event => event.type === 'recall')) { tone(768, .57, .07); tone(1190, .31, .035); }
     if (events.some(event => event.type === 'return' || event.type === 'summon')) tone(170, .48, .04, 'triangle', 1.37);

@@ -17,6 +17,9 @@ export const ITEMS = {
   gale: { name: '扫谷罡风', cost: 1, text: '击散所有在场灵蜂' },
   gulp: { name: '吞苗', cost: 1, text: '灵蜂离场时啃食药苗' },
   cut: { name: '断水诀', cost: 2, text: '击向本体，石傀可拦' },
+  gust: { name: '卷芦风', cost: 1, text: '吹散在场灵蜂，归巢可避' },
+  needle: { name: '芦针', cost: 2, text: '从护卫身后刺出，石傀可拦' },
+  surge: { name: '翻潮重槌', cost: 2, text: '提前一息蓄力，裂炉后可越过前排' },
 };
 export const RELICS = Object.keys(ITEMS).slice(0, 12);
 export const PATHS = { sword: '听潮剑诀', swarm: '养蜂经', stone: '叠山阵法' };
@@ -27,6 +30,36 @@ export const ARENAS = {
   crane: { name: '玉髓芝之争', foe: '守谷鹤妖', place: '药谷', hp: 90, max: 8, danger: [4, 4], board: [null, null, null, 'gale', null, null, null, null], notes: ['第四息风起，凡在场的灵蜂尽数吹散。归巢的蜂躲得过。', '第八息末鹤妖衔芝飞走。此战只争主药，鹤妖无普通攻击。'], reward: '玉髓芝 · 六枚灵石 · 两份贡献' },
   rival: { name: '潮前再约', foe: '许照水', place: '雁回渡', hp: 136, max: 32, danger: [5, 6], board: ['mirror', null, null, 'cut', null, 'cut', null, null], notes: ['许照水以镜护起手，第四、六息断水斩向本体。', '筑基后可多带一器。先用石傀稳住，或借聚灵盏维持连剑。'], reward: '潮上回信 · 八枚灵石' },
 };
+export const TRIALS = {
+  reedscreen: { name: '芦关双阵', foe: '青蓑风师', place: '试剑台', hp: 110, max: 16, danger: [4, 4],
+    board: ['mirror', null, null, 'gust', null, null, 'needle', null], guardHp: 56,
+    notes: ['芦卫挡住普通攻击，并逐息压近。本体可被飞剑和侧翼灵蜂直取。', '第四息卷芦风吹散在场灵蜂。归巢避风，或先剪除护卫。'] },
+  furnace: { name: '玄炉镇潮', foe: '玄炉镇将', place: '试剑台', hp: 137, max: 16, danger: [5, 6],
+    board: ['mirror', null, null, 'cut', null, 'surge', null, null],
+    notes: ['第四息断水，第五息蓄力，第六息重槌。石傀承击后以阵旗引动地波，可震断蓄力。', '气血降至一半后炉甲崩裂，重槌越过前排。也可错开护体，赶在重槌前速攻。'] },
+};
+Object.assign(ARENAS, TRIALS);
+
+export const TRIAL_PRESETS = {
+  sword: { name: '剑修', board: ['mirror', null, null, 'tide', null, 'vine', null, 'thunder'] },
+  swarm: { name: '虫修', board: ['hive', null, 'bell', null, 'drum', null, 'thunder', null] },
+  stone: { name: '傀儡', board: [null, 'stone', null, 'lamp', 'flag', null, null, null] },
+};
+
+export const LINKS = {
+  sword: { name: '照水折锋', text: '护身镜挡伤后两息内出剑，破敌护体；敌无护体则震散一气。', items: ['mirror', 'vine', 'tide'] },
+  swarm: { name: '回风分群', text: '归巢躲风，返场同一息击鼓。回巢蜂从侧翼叮刺，牵开护卫至下一息。', items: ['bell', 'drum'] },
+  stone: { name: '引势震地', text: '石傀拦击且存活，三息内阵旗结算。地波打断蓄力，并震住在场敌随从一息。', items: ['stone', 'flag'] },
+};
+
+export function newTrial(path = 'swarm') {
+  const preset = TRIAL_PRESETS[path];
+  return {
+    path, mastery: { sword: 0, swarm: 0, stone: 12 }, nurture: { hive: 30, vine: 0, stone: 12 },
+    formationSlots: 4, tactic: 'guard', inventory: Object.fromEntries(RELICS.map(id => [id, 1])), board: preset.board.slice(),
+  };
+}
+
 export const PRESETS = {
   trial: { name: '渡口试手', board: ['vine', null, 'mirror', null, null, null, null, null] },
   swarm: { name: '归巢追击', board: ['hive', null, null, null, 'bell', 'drum', null, null] },
@@ -57,7 +90,7 @@ export function boardError(board, campaign) {
   if (equipped.some(id => !campaign.inventory[id])) return '器囊里没有这件法器。';
   if (new Set(equipped).size !== equipped.length) return '同一件器物只能放一次。';
   if (singles > 1) return '周天盘只容一张一次性符箓。';
-  if (equipped.length - singles > (campaign.foundation ? 4 : 3)) return '神识已满，先收下一件常驻法器。';
+  if (equipped.length - singles > (campaign.formationSlots ?? (campaign.foundation ? 4 : 3))) return '神识已满，先收下一件常驻法器。';
   if (board.some((id, slot) => ITEMS[id]?.span === 2 && board[nextSlot(slot)])) return '大件须占相邻两格，腾出后一格再试。';
   return '';
 }
@@ -99,6 +132,15 @@ function sideState(hp, board) {
   return { hp, maxHp: hp, qi: 2, shield: 0, shieldUntil: 0, sealUntil: 0, markUntil: 0, brand: 0, units: [], spent: [], skip: {}, charged: null, board: board.slice() };
 }
 
+function battleFoe(id, hp, board) {
+  const foe = sideState(hp, board);
+  if (TRIALS[id]?.guardHp) {
+    const life = TRIALS[id].guardHp;
+    foe.units.push({ id: 1, kind: 'guard', hp: life, maxHp: life, returnAt: 0 });
+  }
+  return foe;
+}
+
 export function startBattle(id, campaign, practice = false) {
   const arena = ARENAS[id];
   const board = arena.board.slice();
@@ -107,25 +149,29 @@ export function startBattle(id, campaign, practice = false) {
   if (id === 'rival' && campaign.rivalBond < 0) board[7] = 'tide';
   const baseHp = id === 'lesson' ? 86 : 90 + (campaign.foundation ? 32 : 0);
   return {
-    id, turn: 0, phase: 'playing', reason: '', practice, events: [], history: [], ward,
-    crop: id === 'toad' ? 2 : null, nextUnit: 1, swarmSize: campaign.nurture.hive >= 30 ? 3 : 2,
+    id, rules: 2, turn: 0, phase: 'playing', reason: '', practice: practice || Object.hasOwn(TRIALS, id), events: [], history: [], ward,
+    crop: id === 'toad' ? 2 : null, nextUnit: arena.guardHp ? 2 : 1, swarmSize: campaign.nurture.hive >= 30 ? 3 : 2,
     path: campaign.path, mastery: campaign.mastery[campaign.path], response: campaign.foundation && campaign.response,
     stoneLife: Math.min(10, Math.floor(campaign.nurture.stone / 3)),
     swordEdge: Math.min(6, Math.floor(campaign.nurture.vine / 5)),
-    tactic: campaign.tactic, you: sideState(baseHp, campaign.board), foe: sideState(arena.hp, board),
+    tactic: campaign.tactic, you: sideState(baseHp, campaign.board), foe: battleFoe(id, arena.hp, board),
   };
 }
 
 export function replayBattle(battle) {
   return {
-    ...battle, turn: 0, phase: 'playing', reason: '', practice: true, events: [], history: [], nextUnit: 1,
+    ...battle, turn: 0, phase: 'playing', reason: '', practice: true, events: [], history: [], nextUnit: TRIALS[battle.id]?.guardHp ? 2 : 1,
     crop: battle.id === 'toad' ? 2 : null, you: sideState(battle.you.maxHp, battle.you.board),
-    foe: sideState(battle.foe.maxHp, battle.foe.board),
+    foe: battleFoe(battle.id, battle.foe.maxHp, battle.foe.board),
   };
 }
 
 function log(battle, type, side, text, info = {}) {
   battle.events.push({ turn: battle.turn, type, side, text, ...info });
+}
+
+function link(battle, side, id, text, { target = 'body', slot, sourceSlot } = {}) {
+  log(battle, 'link', side, LINKS[id].name + ' · ' + text, { link: id, target, slots: [sourceSlot, slot] });
 }
 
 function active(team, kind, turn) {
@@ -136,7 +182,9 @@ function prepareBeat(battle, side, slot) {
   const team = battle[side];
   if (team.shieldUntil < battle.turn) team.shield = 0;
   for (const unit of team.units) {
-    if (unit.hp > 0 && unit.returnAt === battle.turn) log(battle, 'return', side, '巢盖轻颤，灵蜂重返战场！', { unit: unit.id });
+    if (unit.hp > 0 && unit.kind === 'bee' && unit.returnAt === battle.turn) {
+      log(battle, 'return', side, '巢盖轻颤，灵蜂重返战场！', { unit: unit.id });
+    }
   }
   const cell = boardCells(team.board)[slot];
   if (!cell || team.spent.includes(cell.id) || team.skip[cell.id] === Math.floor((battle.turn - 1) / 8)) {
@@ -201,6 +249,7 @@ function support(battle, side, id, slot) {
     case 'mirror':
       team.shield = 24;
       team.shieldUntil = battle.turn + 1;
+      team.shieldSlot = slot;
       log(battle, 'shield', side, '镜光成屏，护体廿四。');
       break;
     case 'lamp':
@@ -213,7 +262,10 @@ function support(battle, side, id, slot) {
       break;
     case 'bell': {
       const bees = active(team, 'bee', battle.turn);
-      for (const unit of bees) unit.returnAt = battle.turn + 2;
+      for (const unit of bees) {
+        unit.returnAt = battle.turn + 2;
+        unit.bellSlot = slot;
+      }
       log(battle, 'recall', side, '铃声一落，' + bees.length + '只灵蜂回巢两息。', { count: bees.length });
       break;
     }
@@ -225,7 +277,7 @@ function support(battle, side, id, slot) {
         ? battle.stoneLife + (battle.path === 'stone' ? Math.min(12, Math.floor(battle.mastery)) : 0) : 0);
       team.units = team.units.filter(unit => unit.hp > 0);
       const have = team.units.filter(unit => unit.kind === kind).length;
-      for (let index = have; index < max; index++) team.units.push({ id: battle.nextUnit++, kind, hp: life, maxHp: life, returnAt: 0 });
+      for (let index = have; index < max; index++) team.units.push({ id: battle.nextUnit++, kind, hp: life, maxHp: life, returnAt: 0, slot });
       log(battle, 'summon', side, kind === 'bee' ? '蜂房出动，在巢灵蜂共' + max + '只。' : '石傀入阵，镇守前排。', { count: max, kind });
       break;
     }
@@ -234,24 +286,28 @@ function support(battle, side, id, slot) {
 
 function strike(battle, hits, side, payload) {
   const defending = battle[other(side)];
-  const guard = payload.direct ? null : active(defending, 'stone', battle.turn)[0];
+  const guard = payload.direct ? null : active(defending, null, battle.turn).find(unit =>
+    (unit.kind === 'stone' || unit.kind === 'guard') && !(unit.openUntil >= battle.turn));
   const target = payload.target ?? guard?.id ?? 'body';
-  if (guard && target === guard.id && !payload.target) log(battle, 'intercept', other(side), '石傀为本体拦下一击。', { unit: guard.id });
-  hits.push({ ...payload, side, target });
+  const intercept = Boolean(guard && target === guard.id && payload.target == null);
+  if (intercept) {
+    log(battle, 'intercept', other(side), (guard.kind === 'guard' ? '芦卫' : '石傀') + '为本体拦下一击。', { unit: guard.id });
+  }
+  hits.push({ ...payload, side, target, ...(battle.rules && intercept ? { intercept } : {}) });
 }
 
 function magic(battle, hits, side, id, slot) {
   if (!pay(battle, side, id, slot)) return;
   const team = battle[side];
   const enemy = battle[other(side)];
-  const hit = (amount, effect, direct = true, target) => strike(battle, hits, side, { amount, effect, direct, target });
+  const hit = (amount, effect, direct = true, target, traits) => strike(battle, hits, side, { amount, effect, direct, target, ...traits });
   switch (id) {
     case 'vine':
     case 'tide': {
       const brand = team.brand === battle.turn;
       const mastery = side === 'you' && battle.id !== 'crane' && battle.path === 'sword' ? Math.min(8, Math.floor(battle.mastery / 3)) : 0;
       const edge = id === 'vine' && side === 'you' && battle.id !== 'crane' ? battle.swordEdge : 0;
-      hit(30 + (brand ? 12 : 0) + mastery + edge, 'sword');
+      hit(30 + (brand ? 12 : 0) + mastery + edge, 'sword', true, undefined, battle.rules ? { sword: true, slot } : undefined);
       if (brand) log(battle, 'mark', side, '飞剑牵动雷印，多伤十二点。');
       break;
     }
@@ -259,16 +315,46 @@ function magic(battle, hits, side, id, slot) {
       hit(30, 'lightning');
       if (['vine', 'tide'].includes(team.board[nextSlot(slot)])) team.brand = battle.turn + 1;
       break;
-    case 'flag':
-      hit(28, 'lightning');
-      for (const unit of active(enemy, null, battle.turn)) hit(15, 'lightning', true, unit.id);
+    case 'flag': {
+      const charge = enemy.intent;
+      const canBreak = charge && !charge.broken && charge.due >= battle.turn;
+      const targets = active(enemy, null, battle.turn);
+      const stone = battle.rules && (canBreak || targets.length) && active(team, 'stone', battle.turn).find(unit =>
+        unit.heldAt < battle.turn && unit.heldAt >= battle.turn - 3);
+      const effect = stone ? 'quake' : 'lightning';
+      if (stone) {
+        delete stone.heldAt;
+        if (canBreak) {
+          charge.broken = true;
+          log(battle, 'interrupt', side, '地波震断' + ITEMS[charge.item].name + '，这一招落空。');
+        }
+        for (const unit of targets) unit.stunUntil = battle.turn;
+        const consequence = canBreak ? '石傀引雷入地，震断蓄力。' : '石傀引雷入地，震住敌随从。';
+        link(battle, side, 'stone', consequence, { slot, sourceSlot: stone.slot });
+      }
+      hit(28, effect);
+      for (const unit of targets) hit(15, effect, true, unit.id);
       break;
-    case 'gale': {
+    }
+    case 'gale':
+    case 'gust': {
       const bees = active(enemy, 'bee', battle.turn);
-      log(battle, 'gale', side, bees.length ? '罡风扫谷，吹散' + bees.length + '只在场灵蜂。' : '罡风扫过空谷，未伤归巢的灵蜂。', { count: bees.length });
+      const sheltered = enemy.units.filter(unit => unit.kind === 'bee' && unit.hp > 0 && unit.returnAt > battle.turn);
+      if (battle.rules) for (const unit of sheltered) unit.sheltered = unit.returnAt;
+      const wind = id === 'gale' ? '罡风' : '卷芦风';
+      const result = bees.length ? '吹散' + bees.length + '只在场灵蜂。' : sheltered.length || !battle.rules ? '未伤归巢的灵蜂。' : '掠过战场。';
+      const text = battle.rules ? wind + result : bees.length ?
+        '罡风扫谷，吹散' + bees.length + '只在场灵蜂。' : '罡风扫过空谷，未伤归巢的灵蜂。';
+      log(battle, 'gale', side, text, { count: bees.length });
       for (const unit of bees) hit(unit.hp, 'wind', true, unit.id);
       break;
     }
+    case 'needle':
+      hit(27, 'needle', false);
+      break;
+    case 'surge':
+      hit(team.enraged ? 64 : 51, 'hammer', Boolean(team.enraged));
+      break;
     case 'gulp': {
       const bee = active(enemy, 'bee', battle.turn)[0];
       if (bee) hit(5, 'gulp', true, bee.id);
@@ -294,18 +380,40 @@ function magic(battle, hits, side, id, slot) {
 
 function applyHits(battle, hits) {
   for (const hit of hits) {
-    const defending = battle[other(hit.side)];
+    const targetSide = other(hit.side);
+    const defending = battle[targetSide];
+    const attacking = battle[hit.side];
     let amount = hit.amount;
     if (hit.target === 'body') {
+      const focus = attacking.edge;
+      if (battle.rules && hit.sword && focus?.turn < battle.turn && focus.turn >= battle.turn - 2 &&
+        defending.hp > 0 && (defending.shield || defending.qi)) {
+        const shield = defending.shield;
+        if (shield) {
+          defending.shield = 0;
+          log(battle, 'shatter', targetSide, '飞剑折光，击碎' + shield + '点护体。');
+        } else defending.qi--;
+        link(battle, hit.side, 'sword', shield ? '借镜光折剑，击碎' + shield + '点护体。' : '借镜光折剑，震散敌方一气。',
+          { slot: hit.slot, sourceSlot: focus.slot });
+        hit.folded = true;
+        delete attacking.edge;
+      }
       const blocked = Math.min(amount, defending.shield);
       defending.shield -= blocked;
       amount -= blocked;
-      if (blocked) log(battle, 'block', other(hit.side), '护体吸收' + blocked + '点伤害。', { amount: blocked });
+      if (blocked) {
+        log(battle, 'block', targetSide, '护体吸收' + blocked + '点伤害。', { amount: blocked });
+        if (battle.rules) {
+          defending.edge = { turn: battle.turn, slot: defending.shieldSlot ?? defending.board.indexOf('mirror') };
+          if (!defending.shield) log(battle, 'shatter', targetSide, '护体崩散。');
+        }
+      }
       defending.hp = Math.max(0, defending.hp - amount);
     } else {
       const unit = defending.units.find(entry => entry.id === hit.target);
       if (!unit) continue;
       unit.hp = Math.max(0, unit.hp - amount);
+      if (battle.rules && hit.intercept && unit.kind === 'stone' && unit.hp > 0) unit.heldAt = battle.turn;
     }
     log(battle, 'hit', hit.side, (hit.target === 'body' ? '本体' : '随从') + '受伤' + amount + '点。', { ...hit, amount });
   }
@@ -319,13 +427,33 @@ function judge(battle) {
   return battle.phase !== 'playing';
 }
 
+function announceIntent(battle, slot) {
+  if (!battle.rules) return;
+  const item = battle.foe.board[nextSlot(slot)];
+  if ((item === 'cut' || item === 'surge') && battle.foe.qi >= ITEMS[item].cost) {
+    battle.foe.intent = { item, due: battle.turn + 1 };
+    log(battle, 'intent', 'foe', ITEMS[item].name + '蓄势，下息发动。', { item });
+  }
+}
+
+function checkFurnace(battle) {
+  const foe = battle.foe;
+  if (battle.id === 'furnace' && !foe.enraged && foe.hp > 0 && foe.hp <= foe.maxHp / 2) {
+    foe.enraged = true;
+    if (foe.shield) log(battle, 'shatter', 'foe', '炉甲崩裂，余下护体消散。');
+    foe.shield = 0;
+    log(battle, 'phase', 'foe', '炉甲崩裂。此后重槌越过前排，直击本体。');
+  }
+}
+
 function resolveBeat(battle) {
   const slot = (battle.turn - 1) % 8;
   const round = Math.floor((battle.turn - 1) / 8);
   const actions = { you: prepareBeat(battle, 'you', slot), foe: prepareBeat(battle, 'foe', slot) };
   const sides = ['you', 'foe'];
+  announceIntent(battle, slot);
   const bellSlot = battle.you.board.indexOf('bell');
-  if (battle.response === 'recall' && actions.foe === 'gale' && bellSlot !== -1 && battle.you.skip.bell !== round && actions.you !== 'bell') {
+  if (battle.response === 'recall' && ['gale', 'gust'].includes(actions.foe) && bellSlot !== -1 && battle.you.skip.bell !== round && actions.you !== 'bell') {
     if (active(battle.you, 'bee', battle.turn).length && battle.you.qi >= ITEMS.bell.cost && battle.you.sealUntil < battle.turn) {
       support(battle, 'you', 'bell', bellSlot);
       battle.you.skip.bell = round;
@@ -338,25 +466,43 @@ function resolveBeat(battle) {
   const drum = {};
   for (const side of sides) {
     const id = actions[side];
-    if (id && !SUPPORT.includes(id)) drum[side] = magic(battle, hits, side, id, slot);
+    if (!id || SUPPORT.includes(id)) continue;
+    const intent = battle[side].intent;
+    if (intent?.item === id && intent.due === battle.turn && intent.broken) {
+      log(battle, 'skip', side, ITEMS[id].name + '已被震断。', { slot, item: id });
+    } else drum[side] = magic(battle, hits, side, id, slot);
   }
   applyHits(battle, hits);
   if (judge(battle)) return battle;
   const attacks = [];
   for (const side of sides) {
     const enemy = battle[other(side)];
-    for (const unit of active(battle[side], null, battle.turn)) {
+    const allies = active(battle[side], null, battle.turn);
+    const returning = drum[side] && allies.filter(unit => unit.kind === 'bee' && unit.sheltered === battle.turn);
+    const guard = returning?.length && active(enemy, 'guard', battle.turn)[0];
+    if (returning?.length) {
+      link(battle, side, 'swarm', guard ? '灵蜂返场分群，牵开芦卫至下一息。' : '灵蜂返场分群，追加叮刺直取本体。',
+        { slot, sourceSlot: returning[0].bellSlot });
+    }
+    for (const unit of allies) {
+      if (unit.stunUntil >= battle.turn) continue;
       const bee = unit.kind === 'bee';
       const marked = enemy.markUntil >= battle.turn;
       const direct = bee && (marked || (side === 'you' && battle.tactic === 'flank'));
       const bonus = battle.id !== 'crane' && side === 'you' && battle.path === 'swarm' && battle.mastery >= 18 ? 1 : 0;
-      const payload = { amount: bee ? 5 + (marked ? 2 : 0) + bonus : 8, effect: bee ? 'bee' : 'stone', from: unit.id, direct };
+      const payload = { amount: bee ? 5 + (marked ? 2 : 0) + bonus : unit.kind === 'guard' ? 5 : 8,
+        effect: bee ? 'bee' : unit.kind, from: unit.id, direct };
       strike(battle, attacks, side, payload);
-      if (bee && drum[side]) strike(battle, attacks, side, payload);
+      if (bee && drum[side]) {
+        const split = unit.sheltered === battle.turn;
+        strike(battle, attacks, side, split ? { ...payload, direct: true, effect: 'split' } : payload);
+      }
     }
+    if (guard) guard.openUntil = battle.turn + 1;
   }
   applyHits(battle, attacks);
   if (judge(battle)) return battle;
+  checkFurnace(battle);
   if (battle.turn >= 25 && ARENAS[battle.id].max > 8) {
     const pressure = 8 + (battle.turn - 25) * 3;
     for (const side of sides) battle[side].hp = Math.max(0, battle[side].hp - pressure);
@@ -415,17 +561,34 @@ export function runBattle(id, campaign) {
 export function reviewBattle(battle) {
   const you = battle.events.filter(event => event.side === 'you');
   const wind = battle.events.find(event => event.type === 'gale');
+  const combo = you.find(event => event.type === 'link');
+  if (combo) return '第' + combo.turn + '息，' + combo.text;
+  if (battle.reason === 'sparred') return '护身镜罩住了竹哨的出手，青藤剑给你抢下了先势。';
+  if (battle.reason === 'guarded') return '第八息药苗仍在。留在场上的随从给守苗争取了时间。';
+  if (battle.id === 'reedscreen' && wind?.count) return '第' + wind.turn + '息有' + wind.count + '只灵蜂被吹散。让铃声先到，返场同息击鼓。';
+  if (battle.id === 'furnace' && battle.events.some(event => event.type === 'hit' && event.effect === 'hammer' && event.amount > 0)) {
+    return '翻潮重槌落地。让石傀先挡断水，再让阵旗赶在重槌前结算。';
+  }
   if (battle.id === 'crane' && wind?.count && battle.phase !== 'win') return '第四息' + wind.count + '只在场灵蜂被风吹散。把归巢铃移到第三息，让蜂群第五息返场。';
   if (battle.reason === 'fled') return '到第八息仍差' + battle.foe.hp + '点伤害。第七格补一张引雷符，或用双剑轮击。';
   if (battle.id === 'crane' && battle.phase === 'win') return you.some(event => event.type === 'return')
     ? '归巢躲过罡风，蜂群返场后继续追击，拿下了玉髓芝。' : '赶在鹤妖衔芝前打足九十点，玉髓芝留在了谷中。';
   const miss = you.find(event => event.type === 'dry');
   if (battle.phase !== 'win' && miss) return '第' + miss.turn + '息' + miss.text + '在它之前留空一格，或放聚灵盏。';
+  if (battle.rules) {
+    const board = battle.you.board;
+    if (board.includes('bell') && board.includes('drum') && you.some(event => event.type === 'return') && wind) {
+      const returning = you.find(event => event.type === 'return').turn;
+      return '第' + returning + '息灵蜂返场。让花鼓赶在同一息响起，才能接上回风分群。';
+    }
+    if (board.includes('flag') && board.includes('stone')) return '引势震地差一次承击。让活着的石傀拦下攻击，三息内再落阵旗。';
+    if (board.includes('mirror') && board.some(id => id === 'vine' || id === 'tide') && you.some(event => event.type === 'block')) {
+      return '镜已挡伤。把飞剑排在挡伤后的两息内，才能借镜光折锋。';
+    }
+  }
   if (battle.reason === 'crop') return '蜂群离场后，石蟾改吞药苗。让石傀站前排，或趁第六息前速决。';
   const sealed = you.find(event => event.type === 'sealed');
   if (sealed) return '第' + sealed.turn + '息' + sealed.text + '下次让花鼓先吃下封印。';
-  if (battle.reason === 'sparred') return '护身镜罩住了竹哨的出手，青藤剑给你抢下了先势。';
-  if (battle.reason === 'guarded') return '第八息药苗仍在。留在场上的随从给守苗争取了时间。';
   return battle.phase === 'win' ? '第' + battle.turn + '息击倒了对手。先让前排站稳，或抓住护体消退的空隙。' : '第' + battle.turn + '息局势已定。查看逐息记录，找出第一次失气或被截的出手。';
 }
 
@@ -585,7 +748,7 @@ export function makeChoice(campaign, event, option) {
 }
 
 export function canBattle(campaign, id, practice = false) {
-  if (!ARENAS[id] || campaign.conclusion) return false;
+  if (!Object.hasOwn(ARENAS, id) || Object.hasOwn(TRIALS, id) || campaign.conclusion) return false;
   if (practice) return Boolean(campaign.seen[id]);
   if (id === 'lesson') return !campaign.done.lesson;
   if (id === 'toad') return Boolean(campaign.choice.essence);
@@ -595,7 +758,7 @@ export function canBattle(campaign, id, practice = false) {
 }
 
 export function settleBattle(campaign, battle) {
-  if (battle.practice || battle.phase === 'playing') return '';
+  if (battle.practice || Object.hasOwn(TRIALS, battle.id) || battle.phase === 'playing') return '';
   const id = battle.id;
   campaign.seen[id] = true;
   campaign.battleCount[id] = (campaign.battleCount[id] || 0) + 1;

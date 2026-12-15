@@ -229,6 +229,16 @@ select { background: var(--tonal); color: var(--text); padding: 5px 7px; border-
 .beat-count b { font-size: 24px; font-weight: 700; line-height: 1; }
 .beat-count small { display: block; font-size: 10px; color: #ddd6b7; }
 .battle-caption { align-items: center; }
+.battle-links {
+  position: absolute; left: 50%; top: 90px; transform: translateX(-50%); display: flex; gap: 6px;
+  color: var(--gold); pointer-events: none;
+}
+.battle-links strong { border-radius: 5px; background: var(--soil); padding: 4px 9px; letter-spacing: .05em; }
+.trial-opponents,.trial-presets { display: flex; gap: 6px; flex-wrap: wrap; margin-block: 8px; }
+.formation-link { color: var(--muted); font-size: 12px; margin-block: 7px; }
+.formation-link b { color: var(--jade); }
+.beat.linked { background: var(--soil); }
+.beat.linked .beat-title,.beat.linked .icon { color: var(--gold); }
 .battle-caption .cue { flex: 0 0 auto; }
 .battle-cue { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
 .battle-event {
@@ -246,7 +256,8 @@ select { background: var(--tonal); color: var(--text); padding: 5px 7px; border-
 .feed li { font-size: 12px; color: var(--muted); display: grid; grid-template-columns: 36px 1fr; gap: 5px; align-items: baseline; }
 .feed time { color: var(--gold); font-size: 11px; }
 .feed li:first-child { color: var(--text); }
-.battle-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 10px; }
+.battle-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 4px 10px; }
+.battle-intent { min-height: 1.65em; }
 .battle-controls .secondary,.battle-controls .tag-button { min-height: 36px; }
 .beat-strip { display: grid; grid-template-columns: repeat(8,minmax(0,1fr)); gap: 5px; }
 .beat { min-width: 0; background: var(--tonal); border-radius: 5px; padding: 4px 7px; }
@@ -272,7 +283,7 @@ dialog p { margin: 0 0 9px; color: var(--muted); }
 dialog .actions-row { margin-top: 13px; }
 .prep-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .prep-heading .secondary { gap: 6px; min-height: 38px; padding-inline: 8px; white-space: nowrap; }
-#world-guide { color: var(--jade); white-space: nowrap; }
+#world-guide,#world-trial { color: var(--jade); white-space: nowrap; }
 #battle-guide {
   width: min(660px, calc(100% - 24px)); max-width: none; max-height: min(880px, calc(100dvh - 24px));
   padding: 0 24px 22px; overscroll-behavior: contain; scroll-padding-block: 74px 14px;
@@ -371,6 +382,9 @@ dialog .actions-row { margin-top: 13px; }
   .beat-title { gap: 2px; font-size: 11px; }
   .beat-title .icon svg { width: 12px; height: 12px; }
   .beat-index { min-width: 12px; }
+  #game[data-view="battle"] .battle-heading { display: none; }
+  #game[data-view="battle"] .feed { max-height: 5.2em; overflow: auto; overscroll-behavior: contain; }
+  .battle-links { top: 63px; }
   .battle-caption { gap: 5px; }
   .battle-event { padding: 3px 5px; gap: 3px; }
   .battle-event .icon svg { width: 14px; height: 14px; }
@@ -380,6 +394,10 @@ dialog .actions-row { margin-top: 13px; }
   .battle-cue:has(.battle-event + .battle-event) .battle-event > span:last-child { display: grid; line-height: 1.15; }
   .battle-end { left: 11px; bottom: 41px; }
   .battle-end strong { font-size: 23px; }
+}
+@media (max-width: 420px) {
+  #audio-label { display: none; }
+  .battle-caption .cue { overflow-wrap: anywhere; max-width: 9em; }
 }
 @media (prefers-reduced-motion: reduce) {
   *,*::before,*::after { scroll-behavior: auto !important; transition-duration: 0s !important; }

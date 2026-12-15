@@ -155,6 +155,23 @@ function scenery(ctx, mode, evening) {
     ctx.strokeStyle = i % 3 ? '#536b4e' : '#a2a36b'; ctx.lineWidth = .5 + random() * 1.5;
     ctx.beginPath();ctx.moveTo(x, y);ctx.quadraticCurveTo(x + 5, y - height * .6, x - 9 + random() * 29, y - height);ctx.stroke();
   }
+  if (mode === 'trial') {
+    path(ctx, 'M147 566 310 500H922L1075 568 977 611H245Z', '#637c6e', '#354f47', 4);
+    path(ctx, 'M147 566 245 611H977L1075 568 1065 591 982 634H241L158 586Z', '#3c554b', '#253e35', 3);
+    path(ctx, 'M147 566H1075M195 546H1035M250 524H984M345 501 267 604M531 501 502 610M713 501 744 610M868 501 960 604',
+      null, '#83947b', 2);
+    oval(ctx, 605, 552, 142, 39, 'rgba(223,204,145,.14)');
+    ctx.beginPath(); ctx.ellipse(605, 551, 128, 34, 0, 0, TAU);
+    ctx.strokeStyle = '#a5ab80'; ctx.lineWidth = 2; ctx.stroke();
+    path(ctx, 'M548 550 606 529 664 550 606 573Z M567 550H645M606 536V566', null, '#b5b38e', 2);
+    for (const x of [232, 951]) {
+      ctx.save(); ctx.translate(x, 509);
+      path(ctx, 'M-23 0 -16 -85 14 -96 24 0Z', '#496557', '#2a473d', 3);
+      path(ctx, 'M-17 -84 -27 -92 -17 -102 17 -109 31 -98 14 -91Z', '#819481', '#38574a', 3);
+      path(ctx, 'M0 -77 9 -62 1 -47 -7 -62Z M1 -47V-25', null, '#b8ad76', 2);
+      ctx.restore();
+    }
+  }
   pine(ctx, 68, 586, 1.52, 1, random);
   pine(ctx, 1144, 557, 1.42, -1, random, '#193731');
   pine(ctx, 1086, 510, .67, -1, random);
@@ -172,10 +189,11 @@ function scenery(ctx, mode, evening) {
 
 function person(ctx, x, y, scale, flip, variant, pose, time) {
   const gold = variant === 'rival';
+  const wind = variant === 'wind';
   const moving = reducedMotion.matches ? 0 : Math.sin(time * 4 + (gold ? 2 : 0));
-  const cloth = gold ? '#926747' : '#92bea2';
-  const light = gold ? '#c89866' : '#c4d6a9';
-  const shade = gold ? '#403c30' : '#457d70';
+  const cloth = wind ? '#77969a' : gold ? '#926747' : '#92bea2';
+  const light = wind ? '#b4cfc1' : gold ? '#c89866' : '#c4d6a9';
+  const shade = wind ? '#355a59' : gold ? '#403c30' : '#457d70';
   ctx.save(); ctx.translate(x, y); ctx.scale(scale * flip, scale);
   oval(ctx, 0, -1, 46, 9, 'rgba(18,38,30,.43)');
   ctx.translate(pose * 21, moving * 1.2);
@@ -196,9 +214,16 @@ function person(ctx, x, y, scale, flip, variant, pose, time) {
   path(ctx, 'M-12 -138Q-27 -156 -16 -158Q-4 -161 -2 -148L-2 -144Z', '#203730');
   path(ctx, 'M-24 -151L10 -154 M-19 -147L-7 -147', null, '#c6b174', 1.6);
   path(ctx, 'M15 -127L19 -128', null, '#44392f', 1.3);
-  path(ctx, 'M43 -73L62 -68 M48 -69L70 -76', null, '#504b37', 4.5);
-  path(ctx, 'M60 -70L115 -108 122 -108 116 -100 65 -67Z', '#c1ceae', '#526d5d', 1.2);
-  path(ctx, 'M63 -70L115 -105', null, '#f6e6b5', 1.5);
+  if (wind) {
+    path(ctx, 'M-43 -137Q-31 -147 -10 -158L11 -164 39 -138 28 -132 -35 -130Z', '#b1ab75', '#3c5749', 2.2);
+    path(ctx, 'M-34 -136L12 -156 M-12 -134L14 -153 M14 -134L16 -151 M51 -46L51 -122', null, '#c3bd85', 2.6);
+    path(ctx, 'M51 -94Q92 -137 113 -111Q96 -79 51 -83Z', '#bdd0a8', '#395e56', 2.3);
+    path(ctx, 'M52 -88 104 -110 M71 -96 80 -114 M84 -103 97 -118', null, '#668f7e', 1.6);
+  } else {
+    path(ctx, 'M43 -73L62 -68 M48 -69L70 -76', null, '#504b37', 4.5);
+    path(ctx, 'M60 -70L115 -108 122 -108 116 -100 65 -67Z', '#c1ceae', '#526d5d', 1.2);
+    path(ctx, 'M63 -70L115 -105', null, '#f6e6b5', 1.5);
+  }
   ctx.restore();
 }
 
@@ -282,48 +307,144 @@ function orchid(ctx, x, y, scale) {
   ctx.restore();
 }
 
+function reedGuard(ctx, x, y, pose, open) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(open ? -.17 : pose * .11);
+  oval(ctx, 0, 4, 39, 8, 'rgba(21,46,42,.34)');
+  path(ctx, 'M-18 -49 -26 -3 -8 2 10 -19 13 -2 33 2 20 -53Z', '#3e5045', '#253f38', 3);
+  path(ctx, 'M-14 -54 -17 -87 5 -110 28 -90 31 -50 12 -18Z', '#7d906b', '#3b5447', 3);
+  path(ctx, 'M-22 -91 6 -116 33 -93 22 -91Z', '#c8b87b', '#6d7056', 2);
+  path(ctx, 'M-22 -78Q-55 -79 -62 -57L-44 -18 -17 -28 -8 -59Z', '#8f9a6d', '#d3c790', 3);
+  path(ctx, 'M-46 -67 -30 -30 M-37 -72 -26 -38 M-56 -58 -18 -51 M-49 -42 -21 -43', null, '#d9c793', 2);
+  ctx.restore();
+}
+
+function furnace(ctx, x, y, pose, charged, cracked) {
+  ctx.save(); ctx.translate(x, y);
+  oval(ctx, 8, 3, 79, 13, 'rgba(21,40,34,.48)');
+  path(ctx, 'M-49 -62 -54 1 -20 6 -10 -32 15 -32 30 7 63 0 48 -74Z', '#475952', '#273e36', 4);
+  path(ctx, 'M-48 -139 -33 -169 -13 -160 24 -161 49 -141 50 -91 36 -58 -30 -56 -52 -91Z', '#577469', '#2a463e', 4);
+  path(ctx, 'M-49 -139 -45 -106 -33 -89 M50 -145 42 -109 27 -94 M-32 -163H25', null, '#a3a487', 5);
+  path(ctx, 'M-28 -159 -23 -192 7 -203 32 -187 34 -159 17 -146 -9 -146Z', '#7e8e76', '#354e42', 3);
+  path(ctx, 'M-31 -198 -12 -208 18 -210 42 -194 26 -194 11 -187 -15 -187Z', '#a7ac87', '#516c5a', 3);
+  path(ctx, 'M-20 -172 9 -175', null, cracked ? '#ffd590' : '#dac387', 4);
+  path(ctx, 'M-33 -104 -23 -132 23 -134 38 -107 24 -82 -18 -80Z', '#263b35', '#b0a379', 3);
+  oval(ctx, 3, -106, charged ? 26 : 18, charged ? 24 : 16, cracked ? '#d58a5d' : '#a18d60');
+  oval(ctx, 3, -108, charged ? 15 : 9, charged ? 15 : 9, '#ebc789');
+  path(ctx, 'M35 -141 61 -151 78 -133 75 -106 51 -94 39 -113Z', '#829079', '#385448', 4);
+  if (cracked) path(ctx, 'M-26 -147 -14 -127 -20 -113 -8 -103 -22 -84 -13 -60 M28 -131 22 -115 34 -100 25 -86',
+    null, '#e4a174', 3.5);
+  ctx.save(); ctx.translate(-37, -132); ctx.rotate(-charged * .65 + pose * 1.14);
+  path(ctx, 'M0 -21 -24 -12 -14 26 -37 40 -27 54 8 36 13 5Z', '#71846e', '#344d42', 4);
+  path(ctx, 'M-29 45 -104 -43', null, '#574849', 7);
+  path(ctx, 'M-131 -37 -109 -72 -74 -51 -77 -33 -96 -11Z', '#867b65', '#3f5044', 4);
+  path(ctx, 'M-127 -37 -103 -60 -79 -47 M-114 -25 -92 -48', null, charged ? '#ffd18b' : '#b2ab86', 3);
+  ctx.restore(); ctx.restore();
+}
+
+const clamp = value => Math.max(0, Math.min(1, value));
+const mix = (a, b, ratio) => a + (b - a) * ratio;
+const actionArc = progress => Math.sin(Math.PI * clamp(progress));
+const impact = progress => clamp(1 - Math.abs(progress - .56) / .25);
+
+function shieldRing(ctx, x, y, opacity) {
+  ctx.save(); ctx.globalAlpha = opacity;
+  ctx.beginPath(); ctx.ellipse(x, y - 65, 61, 82, 0, 0, TAU);
+  ctx.fillStyle = 'rgba(211,209,154,.14)'; ctx.fill();
+  ctx.strokeStyle = '#f2d893'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.restore();
+}
+
+function strokeArc(ctx, x, y, rx, ry, from, to, color, width) {
+  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, from, to);
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
+}
+
+function sparks(ctx, x, y, progress, color, count = 5) {
+  const scale = (progress - .4) * 65;
+  for (let i = 0; i < count; i++) {
+    const angle = i * TAU / count;
+    oval(ctx, x + Math.cos(angle) * scale, y + Math.sin(angle) * scale, 3.2, 1.8, color, angle);
+  }
+}
+
 function castEffect(ctx, event, progress, fromX, toX, ground, unitPositions) {
-  const alpha = Math.max(0, 1 - progress);
-  if (!alpha) return;
-  const touch = event.target === 'body' ? null : unitPositions[event.target];
-  if (touch) toX = touch.x;
+  if (progress >= 1) return;
+  const touch = unitPositions[event.target];
   const start = unitPositions[event.from];
+  if (touch) toX = touch.x;
   if (start) fromX = start.x;
   if (event.type === 'gale') {
-    ctx.save(); ctx.globalAlpha = alpha * .8;ctx.lineWidth=3.4;
-    for (let i=0;i<10;i++) {
-      const x = 875 - progress * 600 - i * 17;
-      const y = ground - 210 + i*20;
-      ctx.strokeStyle = i%2 ? '#d3e3c2' : '#8fb9a5';
-      ctx.beginPath();ctx.moveTo(x+150,y-24);ctx.quadraticCurveTo(x-290,y-49,x-20,y+31);ctx.quadraticCurveTo(x+70,y+53,x+84,y+19);ctx.stroke();
+    ctx.save(); ctx.globalAlpha = actionArc(progress) * .82; ctx.lineWidth = 3;
+    for (let i=0; i<6; i++) {
+      const x = 945 - progress * 570 - i * 18;
+      const y = ground - 175 + i * 21;
+      ctx.strokeStyle = i % 2 ? '#d3e3c2' : '#8fb9a5';
+      ctx.beginPath(); ctx.moveTo(x + 150, y - 24); ctx.quadraticCurveTo(x - 290, y - 49, x - 20, y + 31);
+      ctx.quadraticCurveTo(x + 70, y + 53, x + 84, y + 19); ctx.stroke();
     }
     ctx.restore();
   }
-  if (['shield','block'].includes(event.type)) {
-    ctx.save();ctx.globalAlpha=alpha;
-    path(ctx,'M0 0',null,null);
-    ctx.beginPath();ctx.ellipse(fromX,ground-75,63+progress*10,87+progress*10,0,0,TAU);
-    ctx.strokeStyle='#edcc82';ctx.lineWidth=4;ctx.stroke();
-    ctx.strokeStyle='#9ec3a3';ctx.lineWidth=1.6;ctx.stroke();
+  if (event.type === 'shield' || event.type === 'block') shieldRing(ctx, fromX, ground, event.type === 'shield' ? .65 * actionArc(progress) : impact(progress));
+  if (event.type === 'shatter' || event.type === 'interrupt') {
+    ctx.save(); ctx.globalAlpha = impact(progress);
+    const x = event.type === 'shatter' ? fromX : toX;
+    for (let i = 0; i < 7; i++) {
+      const angle = i * TAU / 7;
+      const radius = 40 + progress * 47;
+      ctx.save(); ctx.translate(x + Math.cos(angle) * radius, ground - 78 + Math.sin(angle) * radius);
+      ctx.rotate(angle + progress); path(ctx, 'M-7 -3 9 -6 3 5Z', '#fae4a1'); ctx.restore();
+    }
     ctx.restore();
   }
   if (event.type !== 'hit' || event.amount <= 0) return;
-  ctx.save();ctx.globalAlpha=alpha;
-  const cy=touch ? touch.y : ground-93;
-  const offset=event.effect==='bee' ? (event.from%4-1.5)*14 : 0;
-  if (event.effect==='sword') {
-    const point=fromX+(toX-fromX)*Math.min(1, progress*2.7);
-    const direction=Math.sign(toX-fromX);
-    ctx.beginPath();ctx.moveTo(point-direction*144,cy+53);ctx.quadraticCurveTo(point-direction*86,cy-54,point+direction*84,cy-37);ctx.quadraticCurveTo(point-direction*45,cy-10,point-direction*144,cy+53);
-    ctx.fillStyle='#e7ecc6';ctx.fill();
+  ctx.save(); ctx.globalAlpha = actionArc(progress);
+  const cy = touch ? touch.y : ground - 91;
+  const direction = Math.sign(toX - fromX);
+  if (event.effect === 'sword' || event.effect === 'needle') {
+    const outbound = clamp((progress - .11) / .43);
+    const returnTrip = clamp((progress - .57) / .43);
+    const position = mix(fromX + direction * 59, toX, outbound - returnTrip);
+    const y = cy - actionArc(outbound) * (event.folded ? 88 : 48) - actionArc(returnTrip) * 36;
+    ctx.save(); ctx.translate(position, y); ctx.scale(direction * (progress > .57 ? -1 : 1), 1);
+    const width = event.effect === 'needle' ? .59 : 1;
+    ctx.scale(width, width);
+    path(ctx, 'M-90 10Q-28 -9 37 -5L52 0 35 5Q-31 4 -90 10Z', event.folded ? '#c5efdc' : '#f7e9b2');
+    path(ctx, 'M-18 0H44 M-19 -8V8', null, '#fff4d4', 2);
+    if (event.folded) {
+      path(ctx, 'M-114 28Q-50 -14 14 -21 M-98 38Q-55 5 5 -8', null, '#a4dbc5', 3.2);
+    }
+    ctx.restore();
   }
-  if (event.effect==='lightning') {
-    const trace='M'+(toX+42)+' 84 l-38 92 24 2 -60 111 38 -2 -22 102 74 -140 -40 12 47 -101Z';
-    path(ctx,trace,'#f9d77f','#fff2b6',2);
+  if (event.effect === 'lightning' && !touch) {
+    ctx.globalAlpha = impact(progress) * .86;
+    ctx.save(); ctx.translate(toX, cy);
+    path(ctx, 'M47 -147 0 -65 24 -62 -31 32 52 -74 20 -77Z', '#f9d77f', '#fff2b6', 2);
+    ctx.restore();
   }
-  for (let i=0;i<8;i++) {
-    const rad=i*TAU/8+event.turn;
-    oval(ctx, toX+offset+Math.cos(rad)*progress*37,cy+Math.sin(rad)*progress*37,3.4,1.6,'#efcb79',rad);
+  if (event.effect === 'quake' && !touch) {
+    const x = mix(fromX, toX, clamp(progress * 1.7));
+    for (let i = 0; i < 3; i++) {
+      strokeArc(ctx, x - direction * i * 43, ground + 3, 33 + progress * 64, 12 + i * 3, 0, TAU,
+        i === 0 ? '#f2d68a' : '#a3d2bd', 4 - i);
+    }
+    ctx.save(); ctx.translate(x, ground + 7);
+    path(ctx, 'M-53 9 -33 -4 -17 2 6 -12 26 -6 65 -19', null, '#e7ba71', 3); ctx.restore();
+  }
+  if (event.effect === 'hammer') {
+    ctx.globalAlpha = impact(progress) * .94;
+    strokeArc(ctx, toX, ground - 29, 80, 75, Math.PI, TAU, '#edac76', 7);
+    strokeArc(ctx, toX, ground + 5, 88, 15, 0, TAU, '#f8d997', 4);
+  }
+  if (event.effect === 'split') {
+    ctx.globalAlpha *= .79;
+    const offset = (event.from % 3) * 16;
+    ctx.beginPath(); ctx.moveTo(fromX - direction * 176, (start?.y ?? cy) - 31);
+    ctx.quadraticCurveTo(toX + direction * 49, cy - 132 + offset, toX, cy - 3 + offset);
+    ctx.strokeStyle = '#f6d68f'; ctx.lineWidth = 2.8; ctx.stroke();
+  }
+  if (progress > .4 && !['wind', 'split'].includes(event.effect)) {
+    ctx.globalAlpha = impact(progress);
+    sparks(ctx, toX, cy, progress, '#f8da8d', touch ? 3 : 5);
   }
   ctx.restore();
 }
@@ -342,7 +463,7 @@ export function createScenery(canvas, getFrame) {
     const battle = state.battle;
     const mode = state.place;
     const evening = state.year >= 56;
-    const time = reducedMotion.matches ? 0 : now / 1000;
+    const time = reducedMotion.matches ? 0 : (state.paused ? state.time : now) / 1000;
     if (now - last > 0 && now - last < 150) fps = fps * .96 + 1000 / (now-last) * .04;
     last = now;
     const next = mode + evening;
@@ -356,12 +477,23 @@ export function createScenery(canvas, getFrame) {
     const left = state.opening ? 839 : 322;
     const right = 853;
     const events = state.events ?? [];
-    const progress = state.progress ?? 1;
+    const progress = reducedMotion.matches && events.length ? .59 : state.progress ?? 1;
     const gust = events.some(event=>event.type==='gale') ? 1-progress : 0;
     const leave = battle?.reason === 'fled' ? .4 + progress * .6 : 0;
-    const roar = events.some(event=>event.type==='return') ? Math.sin(progress * 55) * (1-progress) * 5 : 0;
+    const roar = events.some(event=>event.type==='return') ? actionArc(progress) * 3 : 0;
     const poses = { you: 0, foe: 0 };
-    for (const event of events) if (event.effect === 'sword') poses[event.side] = Math.sin(progress*Math.PI);
+    const struck = { you: 0, foe: 0 };
+    for (const event of events) {
+      if (['sword', 'needle', 'hammer', 'split'].includes(event.effect)) poses[event.side] = actionArc(progress);
+      if (event.target === 'body' && event.type === 'hit' && event.amount > 0) struck[event.side === 'you' ? 'foe' : 'you'] = impact(progress);
+    }
+    const guard = battle?.foe.units.find(unit => unit.kind === 'guard');
+    const charged = battle && battle.foe.intent?.due === battle.turn + 1 && !battle.foe.intent.broken;
+    const recently = (type, id) => id != null && events.some(event => event.type === type && (event.unit === id || event.target === id));
+    const showGuard = state.encounter === 'reedscreen' && (!battle || guard?.hp || recently('hit', guard?.id));
+    const guardMoves = recently('intercept', guard?.id) || events.some(event => event.effect === 'guard');
+    const guardPose = guardMoves ? actionArc(progress) : 0;
+    const guardX = right - 139 - guardPose * 35;
     const random = rng(35);
     for (let i=0;i<31;i++) {
       const x=(random()*W+time*(5+i%3)*1.8)%W;
@@ -376,7 +508,7 @@ export function createScenery(canvas, getFrame) {
       path(ctx,'M668 523Q663 514 672 505L689 505Q701 515 693 523Z','#a89462','#d1b979',2);
     }
     ctx.globalAlpha = battle?.you.hp === 0 ? .35 : 1;
-    person(ctx,left,front+27,state.opening?1.52:1.24,1,'you',poses.you,time);
+    person(ctx,left,front+27,state.opening?1.52:1.24,1,'you',poses.you - struck.you * .41,time);
     ctx.globalAlpha = 1;
     if (state.opening) {
       relicBox(ctx, 939, front+28, 1.17, Math.sin(time*3)*.6);
@@ -386,6 +518,8 @@ export function createScenery(canvas, getFrame) {
       ctx.globalAlpha = battle?.foe.hp === 0 ? .38 : 1;
       if (state.encounter === 'crane') crane(ctx, right,front+10,1.36,time,gust,leave);
       else if (state.encounter === 'toad') toad(ctx,right,front+24,1.45);
+      else if (state.encounter === 'reedscreen') person(ctx,right + struck.foe * 10,front+24,1.2,-1,'wind',poses.foe,time);
+      else if (state.encounter === 'furnace') furnace(ctx,right + struck.foe * 12,front+27,poses.foe,charged ? 1 : 0,battle?.foe.enraged);
       else if (state.encounter === 'kiln') golem(ctx,right,front+20,-1,poses.foe);
       else person(ctx,right,front+24,1.19,-1,'rival',poses.foe,time);
       ctx.globalAlpha = 1;
@@ -393,7 +527,16 @@ export function createScenery(canvas, getFrame) {
       person(ctx, 902, front+22, .88, -1, 'rival', 0, time);
     }
     const unitPositions = {};
+    if (showGuard) {
+      ctx.globalAlpha = guard?.hp === 0 ? 1 - progress : 1;
+      reedGuard(ctx, guardX, front + 28, guardPose,
+        Boolean(guard && (guard.openUntil >= battle.turn || guard.stunUntil === battle.turn)));
+      ctx.globalAlpha = 1;
+      if (guard) unitPositions[guard.id] = { x: guardX, y: front - 37 };
+    }
     if (battle) {
+      if (battle.you.shield) shieldRing(ctx, left, front + 23, .42);
+      if (battle.foe.shield) shieldRing(ctx, right, front + 23, .43);
       if (battle.you.units.some(unit=>unit.kind==='bee')) relicBox(ctx,left-115,front+11,1,roar);
       for (const side of ['you','foe']) {
         const units=battle[side].units;
@@ -404,18 +547,27 @@ export function createScenery(canvas, getFrame) {
           const recentlyHit=events.some(event=>event.target===unit.id);
           if (unit.hp<=0 && (!recentlyHit || progress>=1)) return;
           if (unit.returnAt>battle.turn && !events.some(event=>event.type==='recall'&&event.side===side&&progress<.3)) return;
+          if (unit.kind === 'guard') return;
           if (unit.kind==='stone') {
-            const x=home+105*direction;
+            const advance = recently('intercept', unit.id) ? actionArc(progress) * 53 : 0;
+            const x=home+(105 + advance)*direction;
             const y=front+25;
             unitPositions[unit.id]={x,y:y-52};
-            golem(ctx,x,y,direction,Math.sin(progress*Math.PI));
+            golem(ctx,x,y,direction,actionArc(progress));
+            if (advance) strokeArc(ctx, x + direction * 24, y - 48, 27, 51, -Math.PI / 2, Math.PI / 2, '#d2d0a3', 3);
             return;
           }
-          const hit=events.some(event=>event.from===unit.id);
-          const charge=hit?Math.sin(Math.min(1,progress*1.1)*Math.PI)*.63:0;
-          const perch=events.some(event=>event.type==='recall'&&event.side===side)?Math.min(1,progress*3):0;
-          const x=home+(target-home)*(.32+index*.083+charge)+Math.sin(time*6+index*2)*20 - perch*360*direction;
-          const y=front-128+index*32+Math.cos(time*7+index*2)*12+perch*120;
+          const hit=events.find(event=>event.from===unit.id && event.effect === 'split') ??
+            events.find(event=>event.from===unit.id && event.type === 'hit');
+          const hitX = unitPositions[hit?.target]?.x ?? target;
+          const orbit = .29 + index * .077;
+          const approach = actionArc(progress);
+          const plunge = hit && progress < 1 ? approach * (1 - orbit) : 0;
+          const perch = events.some(event=>event.type==='recall'&&event.side===side) ? clamp(progress*3) :
+            recently('return', unit.id) ? clamp(1-progress*4) : 0;
+          const x = home + (hitX - home) * (orbit + plunge) + Math.sin(time*6+index*2)*15 - perch*300*direction;
+          const y = front - 128 + index*31 + Math.cos(time*7+index*2)*10 + perch*108 -
+            (hit?.effect === 'split' ? approach * 58 : 0);
           unitPositions[unit.id]={x,y};
           ctx.globalAlpha=unit.hp>0?1:1-progress;
           bee(ctx,x,y,time,index);
@@ -424,13 +576,16 @@ export function createScenery(canvas, getFrame) {
       }
       const totals={you:0,foe:0};
       for (const event of events) {
-        castEffect(ctx,event,progress,event.side==='you'?left:right,event.side==='you'?right:left,front+23,unitPositions);
+        const quakeOrigin = event.effect === 'quake' && battle[event.side].units.find(unit => unit.kind === 'stone');
+        castEffect(ctx, event, progress, unitPositions[quakeOrigin?.id]?.x ?? (event.side === 'you' ? left : right),
+          event.side === 'you' ? right : left, front + 23, unitPositions);
         if (event.target==='body' && event.type==='hit') totals[event.side]+=event.amount;
       }
       for (const side of ['you','foe']) {
-        if (!totals[side] || progress >= 1) continue;
-        ctx.globalAlpha=1-progress*.9;ctx.fillStyle='#ffde91';ctx.font='bold 32px Georgia';ctx.textAlign='center';
-        ctx.fillText('−'+totals[side],side==='you'?right:left,front-179-progress*38);
+        if (!totals[side] || progress < .44 || progress >= 1 || reducedMotion.matches) continue;
+        ctx.globalAlpha = Math.min(1, (1 - progress) * 2.9);
+        ctx.fillStyle = '#ffe1a0'; ctx.font = 'bold 30px Georgia'; ctx.textAlign = 'center';
+        ctx.fillText('−' + totals[side], side === 'you' ? right : left, front - 186 - progress * 24);
         ctx.globalAlpha=1;
       }
     }
