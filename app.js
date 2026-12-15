@@ -1,10 +1,11 @@
 import {
-  ARENAS, CHOICES, CURRENT_BATTLE_RULES, GOODS, ITEMS, LINKS, MILESTONES, PATHS, RELICS, TRIALS, TRIAL_PRESETS,
+  AFFIXES, ARENAS, CHOICES, CURRENT_BATTLE_RULES, GOODS, ITEMS, LINKS, MILESTONES, PATHS, QUALITY, RELICS, STUDIES, TRIALS, TRIAL_PRESETS,
   advanceOpening, advanceTime, age, arenaFor, arrange, attune, battleMoment, battleReview, battleSlot, battleSummary, boardCells, boardError, breakthrough, buyRelic, canAttune, canBattle, castCost,
   conclude, exchangeMedicine, growthText, isOpening, makeChoice, newCampaign, newOpening, newTrial, nextYear, pendingChoice, playerTurnOutcomes, predict, presetsFor, recoveryAt,
-  replayBattle, runSelfTests, settleBattle, startBattle, stepBattle, travel,
+  encounterNow, growthAvailable, growthRecap, newGrowthWalk, pathStudy, previewRefine, refineRelic, relicGrowth, resolveEncounter,
+  replayBattle, restoreBattleGrowth, restoreGrowth, runSelfTests, selectStudy, settleBattle, startBattle, stepBattle, travel,
 } from './logic.js';
-import { createScenery } from './art.js';
+import { createScenery, encounterArt } from './art.js';
 import { createSound } from './audio.js';
 
 const $ = selector => document.querySelector(selector);
@@ -20,7 +21,9 @@ const sound = createSound();
 const sdk = () => window.OpenDesignGameSDK;
 const chars = ['一', '二', '三', '四', '五', '六', '七', '八'];
 const slots = [[1,2],[1,3],[2,3],[3,3],[3,2],[3,1],[2,1],[1,1]];
-let campaign = newCampaign();
+const lifeSeed = () => [...crypto.getRandomValues(new Uint32Array(2))].join('-');
+let campaign = newCampaign(lifeSeed());
+let growthWalk = null;
 let saved = null;
 let trial = null;
 const loadout = () => trial?.loadout ?? campaign;
@@ -137,12 +140,14 @@ function readSave(value) {
     if (current.progression && (!canAttune(current) || !Number.isInteger(current.spiritSlot) || current.spiritSlot < 0 ||
         current.spiritSlot >= current.board.length)) current.spiritSlot = null;
     if (data.battle && !validReplay(data.battle)) return null;
+    restoreGrowth(current);
+    if (data.battle?.growth) data.battle.growth = restoreBattleGrowth(data.battle.growth, data.battle.path);
     return data;
   } catch { return null; }
 }
 
 function store() {
-  if (view === 'title' || trial || localPlayback) return;
+  if (view === 'title' || trial || localPlayback || growthWalk) return;
   const snapshot = JSON.stringify({ campaign, tab, encounter, view, battle: view === 'battle' || view === 'result' ? battle : null,
     retryFrom: view === 'prep' ? retryFrom : null, practice, resultReward });
   saved = readSave(snapshot);
@@ -176,7 +181,7 @@ function drawTitle() {
     '<p>十六岁，你从江里捞起一只蜂箱。<br>六十年后，等潮水送你去找师父。</p><div class="actions-row">' +
     (saved ? actionButton('continue', '继续修行', { kind: 'primary', arrow: true }) + actionButton('new-prompt', '重开一生') :
       actionButton('new', '入山修行', { kind: 'primary', arrow: true })) +
-    actionButton('opening-trial', '渡口试练') + actionButton('trial', '试剑台') + actionButton('guide', icon('book') + '斗法入门') + '</div></div><div class="opening-mark">潮往山中　｜　故人待渡</div>';
+    actionButton('opening-trial', '渡口试练') + actionButton('trial', '试剑台') + actionButton('growth-walk', '雁回游历') + actionButton('guide', icon('book') + '斗法入门') + '</div></div><div class="opening-mark">潮往山中　｜　故人待渡</div>';
   side.replaceChildren();
   dock.innerHTML = '<div class="title-footer"><span>单机修仙 · 自走斗法 · 本机存档</span><span>十六岁起，等一场甲子潮</span></div>';
 }
@@ -241,6 +246,130 @@ function yearsText(years) {
   return Number(years.toFixed(1)) + '年';
 }
 
+function encounterNotice() {
+  const event = encounterNow(campaign);
+  if (!event) return '';
+  return '<div class="growth-notice"><div><small>雁回奇遇</small><strong>' + event.title + '</strong></div>' +
+    actionButton('encounter-open', '前去看看', { kind: 'tag-button', arrow: true }) + '</div>';
+}
+
+function qualityMark(rank) {
+  return '<span class="quality" data-rank="' + rank + '"><i aria-hidden="true"></i>' + QUALITY[rank] + '</span>';
+}
+
+function openEncounter() {
+  const event = encounterNow(campaign);
+  if (!event || view !== 'world') return;
+  const choices = event.choices.map(choice => {
+    const { result, study } = choice;
+    const cost = [choice.stones && choice.stones + ' 石', choice.favor && choice.favor + ' 贡献'].filter(Boolean).join('、');
+    const rewards = [];
+    if (result?.trait) {
+      const owned = campaign.inventory[result.id];
+      const before = relicGrowth(campaign, result.id);
+      rewards.push(ITEMS[result.id].name + ' · ' + (owned ? QUALITY[before.rank] + ' → ' : '') +
+        QUALITY[result.rank] + '「' + AFFIXES[result.trait].name + '」', AFFIXES[result.trait].text);
+    }
+    const powder = (choice.sand || 0) + (result?.sand || 0);
+    if (powder) rewards.push('铭砂 +' + powder + (result?.sand ? '（原器满品，仍留器囊）' : ''));
+    if (study) {
+      const points = Math.min(study[1], 8 - pathStudy(campaign, study[0]).points);
+      if (points) rewards.push(STUDIES[study[0]].name + '心得 +' + points);
+    }
+    if (choice.pledge) rewards.push('把一束苇丝交给阿芦。她说多年后再来取。');
+    return option('encounter-choice', event.id + '.' + choice.id, choice.name,
+      (cost ? '耗 ' + cost + ' · ' : '') + rewards.join(' · '), !choice.affordable);
+  }).join('');
+  openDialog(event.title, '<div class="encounter-art" aria-hidden="true">' + encounterArt(event.id) + '</div><p>' + event.text + '</p>' +
+    '<div class="choice-list">' + choices + '</div>', actionButton('close', '稍后再来'));
+}
+
+let growthPane = 'study';
+let growthRelic = 'vine';
+
+function traitInfo(trait, source) {
+  const affix = AFFIXES[trait];
+  return '<li><strong>' + affix.name + '</strong><span>' + affix.text + '</span>' +
+    (source ? '<small>得自 · ' + escapeText(source) + '</small>' : '') + '</li>';
+}
+
+function studyPanel() {
+  return '<p>首胜用对应招式得 2 心得。主修每闭关一年得 1，奇遇也可获心得。各路上限 8，可随时改修。</p>' +
+    (!campaign.growth.ready ? '<p>看过渡头磨剑石后，初识和分支会在斗法中生效。</p>' : '') +
+    '<div class="growth-rows">' + Object.entries(STUDIES).map(([id, study]) => {
+      const progress = pathStudy(campaign, id);
+      const stage = ['未入门', '初识', '分途', '通玄'][progress.level];
+      const main = campaign.path === id;
+      return '<section class="study-row"><div class="growth-heading">' + icon(({ sword:'vine', swarm:'hive', stone:'stone' })[id]) +
+        '<h3>' + study.name + '</h3><span>' + stage + ' · ' + progress.points + '/8 心得</span>' +
+        actionButton('study-select', main ? '主修中' : '改为主修', { id, kind: 'tag-button', pressed: main, disabled: main }) + '</div>' +
+        '<p>' + study.passive[0] + '，2 心得。' + study.passive[1] + '</p>' +
+        (progress.level < 2 ? '<p>4 心得择一分支。实战：' + study.evidence + '。</p>' :
+          '<div class="choice-list">' + Object.entries(study.branches).map(([branch, [name, description]]) =>
+            '<button type="button" class="option study-branch" data-action="study-branch" data-id="' + id + '.' + branch +
+            '" aria-pressed="' + (progress.branch === branch) + '"><strong>' + name +
+            (progress.branch === branch ? ' · 已选' : '') + '</strong><small>' + description + '</small></button>').join('') + '</div>') +
+        (progress.next ? '<small>下一阶还需 ' + (progress.next - progress.points) + ' 心得</small>' : '') + '</section>';
+    }).join('') + '</div>';
+}
+
+function relicPanel() {
+  const ids = RELICS.filter(id => campaign.inventory[id] && !ITEMS[id].single);
+  const id = ids.includes(growthRelic) ? growthRelic : ids[0];
+  if (!id) return '<p>器囊尚无可温养的法器。</p>';
+  const gear = relicGrowth(campaign, id);
+  const item = ITEMS[id];
+  const compare = (replace = null) => {
+    const preview = previewRefine(campaign, id, replace);
+    if (!preview) return '';
+    const name = replace ? AFFIXES[replace].name + ' → ' + AFFIXES[preview.trait].name :
+      QUALITY[gear.rank] + ' → ' + QUALITY[preview.rank] + ' · 添「' + AFFIXES[preview.trait].name + '」';
+    return option('refine', id + '.' + (replace ?? 'rank'), name,
+      '耗 ' + preview.stones + ' 石、' + preview.sand + ' 铭砂 · ' + AFFIXES[preview.trait].text, !preview.affordable);
+  };
+  return '<p>良品一铭，上品两铭。首胜、奇遇和重得同器可得铭砂。温养会保留旧铭。</p>' +
+    '<div class="relic-picker">' + ids.map(key => actionButton('growth-relic', relicIcon(key) + ITEMS[key].name, { id:key, kind:'tag-button', pressed:id === key })).join('') + '</div>' +
+    '<section class="relic-detail"><div class="growth-heading">' + relicIcon(id) + '<h3>' + item.name + '</h3>' +
+    qualityMark(gear.rank) + '<small>' + gear.affixes.length + '/' + gear.rank + ' 铭</small></div><p>' + item.text + '</p>' +
+    (gear.affixes.length ? '<ul class="trait-list">' + gear.affixes.map(trait => traitInfo(trait, gear.source[trait])).join('') + '</ul>' : '<p>此器还没有铭文。</p>') +
+    (campaign.growth.ready ? '<div class="choice-list">' + compare() + gear.affixes.map(trait => compare(trait)).join('') + '</div>' :
+      '<p>先去处理渡头磨剑石的奇遇，开启温养。</p>') + '</section>';
+}
+
+function openGrowth(pane = growthPane) {
+  if (trial || !growthAvailable(campaign) || !['world', 'prep', 'result'].includes(view)) return;
+  growthPane = pane;
+  const nav = '<div class="growth-nav actions-row" role="group" aria-label="修行与器囊">' +
+    actionButton('growth-tab', '流派', { id:'study', kind:'tag-button', pressed:pane === 'study' }) +
+    actionButton('growth-tab', '养器', { id:'relic', kind:'tag-button', pressed:pane === 'relic' }) +
+    '<small>灵石 ' + campaign.stones + ' · 铭砂 ' + campaign.growth.sand + '</small></div>';
+  openDialog('修行与器囊', nav + (pane === 'study' ? studyPanel() : relicPanel()), actionButton('close', '收好'));
+}
+
+function beginGrowthWalk() {
+  if (trial || growthWalk || !['title', 'world'].includes(view)) return;
+  modal.close();
+  growthWalk = { campaign, tab, view, encounter, battle, practice, resultReward, growthFrom };
+  campaign = newGrowthWalk(lifeSeed());
+  encounter = 'toad';
+  battle = null;
+  practice = false;
+  resultReward = '';
+  growthFrom = null;
+  show('world', 'home');
+  scrollTop();
+}
+
+function leaveGrowthWalk() {
+  if (!growthWalk) return;
+  modal.close();
+  ({ campaign, tab, view, encounter, battle, practice, resultReward, growthFrom } = growthWalk);
+  growthWalk = null;
+  draw();
+  scrollTop();
+  focusAction('growth-walk');
+}
+
 function worldSide() {
   const pending = pendingChoice(campaign);
   if (pending) {
@@ -280,16 +409,18 @@ function homeDock() {
   const available = opened && campaign.months < 720;
   const medicineAvailable = age(campaign) >= 46 && !campaign.medicine;
   const medicine = campaign.medicine ? '主药已备 · ' + escapeText(campaign.medicine) : '主药待取 · 四十六岁花期';
-  return '<div class="site-grid three">' +
+  return (growthAvailable(campaign) ? '<div class="growth-notice"><div><small>雁回洞府</small><strong>修行与器囊</strong></div>' +
+      actionButton('growth-open', '修习与温养', { kind:'tag-button' }) +
+      (growthWalk ? actionButton('growth-exit', '结束游历', { kind:'quiet' }) : actionButton('growth-walk', '雁回游历', { kind:'quiet' })) + '</div>' : '') +
+    '<div class="site-grid three">' +
     option('retreat', '12', '闭关一年', '专修当前功法。', !available) +
     option('retreat', '36', '闭关三年', '洞府灵物照常生长。', !available) +
     option('retreat', '120', '闭关十年', '先查看途中约期，再确认。', !available) +
     option('exchange', 'favor', '四贡献兑换主药', '找陆蒲换取玉髓芝。', !medicineAvailable || campaign.favor < 4) +
     option('exchange', 'debt', '替陆蒲采药两年', '无需灵石和贡献，换一味主药。', !medicineAvailable) +
     option('foundation', 'now', '叩关筑基', medicine + '。', Boolean(!campaign.medicine || campaign.cultivation < 84 || campaign.foundation)) + '</div>' +
-    '<div class="site-notice"><label>主修 <select data-setting="path"' + (opened ? '' : ' disabled') + '>' +
-    Object.entries(PATHS).map(([id, name]) => '<option value="' + id + '"' + (campaign.path === id ? ' selected' : '') + '>' + name + ' · ' + yearsText(campaign.mastery[id]) + '</option>').join('') +
-    '</select></label><label>温养 <select data-setting="tending"' + (opened ? '' : ' disabled') + '><option value="">静养灵脉</option>' +
+    '<div class="site-notice"><span>主修 · ' + PATHS[campaign.path] + ' · ' + yearsText(campaign.mastery[campaign.path]) +
+    '</span><label>灵脉温养 <select data-setting="tending"' + (opened ? '' : ' disabled') + '><option value="">静养灵脉</option>' +
     (campaign.choice.essence === 'feed' ? '<option value="hive"' + (campaign.tending === 'hive' ? ' selected' : '') + '>蜂后 · ' + yearsText(campaign.nurture.hive) + '/30</option>' : '') +
     '<option value="vine"' + (campaign.tending === 'vine' ? ' selected' : '') + '>青藤剑胚 · ' + yearsText(campaign.nurture.vine) + '</option>' +
     (campaign.inventory.stone ? '<option value="stone"' + (campaign.tending === 'stone' ? ' selected' : '') + '>石傀 · ' + yearsText(campaign.nurture.stone) + '</option>' : '') +
@@ -334,13 +465,14 @@ function drawWorld() {
   const ending = campaign.conclusion;
   const point = home ? '雁回洞府' : tab === 'shop' ? '渡口坊市' : '雁回渡';
   const caption = home ? '樵灯一盏，江水照旧。' : '雁过回汀，烟水连山。';
-  drawStage(point, '雁回渡 · ' + age(campaign) + '岁' + (campaign.months % 12 ? ' · ' + (campaign.months % 12 + 1) + '月' : ''), caption,
+  drawStage(point, (growthWalk ? '雁回游历 · 不写入年谱 · ' : '雁回渡 · ') + age(campaign) + '岁' + (campaign.months % 12 ? ' · ' + (campaign.months % 12 + 1) + '月' : ''), caption,
     home && campaign.choice.essence === 'feed' ? '蜂后温养 ' + yearsText(campaign.nurture.hive) + ' / 30 年' : '');
   if (ending) {
     side.innerHTML = '<div class="section-type">卷一　·　' + (campaign.foundation ? '筑基结局' : '凡身结局') + '</div><h2>' + ending.title +
       '</h2><p class="verse">' + escapeText(ending.text) + '</p><p>' + escapeText(ending.rival) + '</p><div class="side-footer">' +
-      actionButton('new-prompt', '重开一生', { kind: 'primary', arrow: true }) + actionButton('tab', '翻阅年谱', { id: 'journal', kind: 'quiet' }) + '</div>';
-  } else side.innerHTML = worldSide();
+      (growthWalk ? actionButton('growth-exit', '结束游历', { kind:'primary' }) : actionButton('growth-walk', '雁回游历', { kind:'primary', arrow:true })) +
+      actionButton('tab', '翻阅年谱', { id: 'journal', kind: 'quiet' }) + '</div>';
+  } else side.innerHTML = worldSide() + encounterNotice();
   worldDock();
 }
 
@@ -370,6 +502,7 @@ function wheel(formation) {
       const id = cell?.id;
       const item = ITEMS[id];
       const spirit = formation.spiritSlot === index;
+      const gear = item && !item.single && formation.growth?.ready ? relicGrowth(formation, id) : null;
       const name = item ? item.name : spirit ? '聚灵吐纳' : '吐纳';
       const tx = forecast.first[index];
       const next = forecast.next[index];
@@ -393,7 +526,8 @@ function wheel(formation) {
         ' data-action="slot" data-id="' + index + '" aria-label="第' + chars[index] + '格，' + name + '，' + detail + (spirit ? '，有聚灵印' : '') +
         (reviewed ? '，上局转折格' : '') + (extra ? '，' + extra : '') +
         '" draggable="' + Boolean(id && !selectingSpirit) + '">' +
-        '<span class="slot-n">' + chars[index] + '</span>' + relicIcon(id) + '<span><strong>' + name + '</strong><small' +
+        '<span class="slot-n">' + chars[index] + '</span>' + relicIcon(id) + '<span><strong>' + name + '</strong>' +
+        (gear?.rank ? qualityMark(gear.rank) : '') + '<small' +
         (tx?.missing ? ' class="warning"' : '') + '>' + detail + '</small>' + secondary + '</span></button>';
     }).join('') + '</div>';
 }
@@ -472,7 +606,9 @@ function drawPrep() {
   growthFrom = null;
   const owned = (count === 2 ? ['twig'] : count === 3 ? ['twig', 'mirror'] : RELICS).filter(id => formation.inventory[id]);
   const detail = itemDetail && ITEMS[itemDetail];
+  const gear = detail && !detail.single && formation.growth?.ready ? relicGrowth(formation, itemDetail) : null;
   dock.innerHTML = '<div class="dock-panel"><div class="dock-header"><h3>' + (trial ? '试用器囊' : '随身器囊') + '</h3>' +
+    (growthAvailable(formation) && !trial ? actionButton('growth-open', '修行与器囊', { id:'relic', kind:'tag-button' }) : '') +
     (count < 4 ? '' : '<small>常驻 ' + formation.board.filter(id => id && !ITEMS[id].single).length + ' / ' +
       (formation.formationSlots ?? (formation.foundation ? 4 : 3)) + ' · 一张符箓</small>') + '</div>' +
     '<div class="relic-row">' + owned.map(id => {
@@ -480,9 +616,11 @@ function drawPrep() {
       return '<button type="button" class="relic' + (formation.board.includes(id) ? ' is-equipped' : '') +
         '" data-action="relic" data-id="' + id + '" draggable="true" aria-pressed="' + (selected === id) + '">' +
         relicIcon(id) + '<span>' + item.name + ' <small>' + item.cost + '气' + (item.span ? ' · 两格' :
-          item.single ? ' · ' + Number(formation.inventory[id]) + '张' : '') + '</small></span></button>';
+          item.single ? ' · ' + Number(formation.inventory[id]) + '张' : '') + '</small>' +
+        (!item.single && formation.growth?.ready ? qualityMark(relicGrowth(formation, id).rank) : '') + '</span></button>';
     }).join('') + '</div>' + (detail || count > 2 ? '<p class="relic-information">' +
       (detail ? '<b class="accent">' + detail.name + '</b>　' + detail.text : '盘上标注首周余气，次周缺气会预警。') + '</p>' : '') +
+    (gear?.affixes.length ? '<ul class="trait-list">' + gear.affixes.map(trait => traitInfo(trait, gear.source[trait])).join('') + '</ul>' : '') +
     (count < 4 ? '' : '<div class="site-notice">' + actionButton('preset', '清盘', { id: 'clear', kind: 'tag-button' }) +
       '<label>随从路线 <select data-setting="tactic"><option value="guard"' + (formation.tactic === 'guard' ? ' selected' : '') +
       '>就近护主</option><option value="flank"' + (formation.tactic === 'flank' ? ' selected' : '') + '>侧翼绕后</option></select></label></div>') + '</div>';
@@ -518,7 +656,7 @@ function feed(rows) {
       event.effect === 'gulp' ? '石蟾扑中随从，药苗保住了。' :
       event.type === 'gale' && !event.count ? battleMoment(battle, event.turn)?.text ?? '风掠过战场。' : event.text;
     return '<li><time>' + Number(event.turn) + ' 息</time><span class="' +
-      (['dry', 'gale', 'fled', 'crop'].includes(event.type) ? 'warning' : '') + '">' + escapeText(text) + '</span></li>';
+      (event.type === 'growth' ? 'growth-effect' : ['dry', 'gale', 'fled', 'crop'].includes(event.type) ? 'warning' : '') + '">' + escapeText(text) + '</span></li>';
   }).join('') + '</ul>';
 }
 
@@ -656,6 +794,13 @@ function drawBattle() {
     (anticipating ? ' data-anticipation="' + escapeText(lead) + '" data-contact="' + escapeText(moment.text) + '"' : '') + '>' +
     (ended ? arena.name : escapeText(moment?.text || (paused ? '斗法暂停' : intentCue || alert || arena.name))) + '</span></div>';
   if (ended) {
+    const contributions = growthRecap(battle);
+    const growthLog = contributions.length && !localPlayback ? '<details class="growth-recap" open><summary>铭文与流派 · ' +
+      contributions.length + ' 项生效</summary><div class="choice-list">' + contributions.map(event => {
+        const unit = { damage:'伤害加成', health:'气血上限', heal:'气血恢复', qi:'灵气恢复', absorb:'抵消伤害', ward:'护体' }[event.metric];
+        return option('replay-moment', event.turn, event.source + '「' + event.name + '」',
+          event.target + ' · ' + unit + ' ' + event.amount + ' · 第' + event.turn + '息起' + (event.count > 1 ? ' · ' + event.count + '次' : ''));
+      }).join('') + '</div></details>' : '';
     const recap = battleReview(battle, trial?.kind === 'replay' || localPlayback ? null : loadout());
     const canAdvance = !localPlayback && earlyBattle() && !battle.practice && !loadout().done[encounter];
     const openingReturn = encounter === 'lesson' ? '开第三格，试护身镜' : '开第四格，继续修行';
@@ -664,7 +809,7 @@ function drawBattle() {
     const retryText = battle.phase === 'loss' && slot >= 0 ? '定位上局第' + chars[slot] + '格。' : '保留当前摆法。';
     side.innerHTML = '<div class="section-type">战后复盘 · ' + arena.name + '</div><h2>' + resultTitle + '</h2><p class="verse">' +
       escapeText(recap.text) + '</p>' + (recap.advice ? '<p class="recap-advice">' + escapeText(recap.advice) + '</p>' : '') +
-      compareAttempts() +
+      compareAttempts() + growthLog +
       (canAdvance ? '<div class="result-notice">此处可立即换位重试，或继续开脉。</div>' :
         '<div class="result-notice">' + (trial ? '试剑台 · 此局独立结算' : battle.practice ? '推演记录 · 无资源消耗' : escapeText(resultReward)) + '</div>') +
       '<div class="action-list">' +
@@ -812,9 +957,14 @@ function retreatDialog(id) {
 }
 
 function menuDialog() {
-  if (trial) {
-    openDialog(trial.kind === 'replay' ? '回放' : '试剑台', '<p>开阵后自动斗法。可暂停、加速，或离开试剑台回到原处。</p>',
-      actionButton('return', '离开试剑台') + actionButton('close', '收起', { kind: 'primary' }));
+  if (growthWalk && !trial && view !== 'battle') {
+    openDialog('雁回游历', '<p>借用临时器囊与心得。结束游历就回到原处。</p>',
+      actionButton('growth-exit', '结束游历', { kind:'primary' }) + actionButton('close', '继续游历'));
+    return;
+  }
+  if (trial || growthWalk) {
+    openDialog(growthWalk && !trial ? '雁回游历' : trial.kind === 'replay' ? '回放' : '试剑台', '<p>开阵后自动斗法。可暂停、加速，或离开试剑台回到原处。</p>',
+      (trial ? actionButton('return', '离开试剑台') : '') + actionButton('close', '收起', { kind: 'primary' }));
     return;
   }
   openDialog('存档与帮助',
@@ -835,7 +985,7 @@ function newDialog() {
 }
 
 function beginNew() {
-  campaign = newCampaign();
+  campaign = newCampaign(lifeSeed());
   battle = null;
   encounter = 'lesson';
   resultReward = '';
@@ -1135,10 +1285,10 @@ function exportSave() {
 }
 
 async function copyReplay() {
-  const { id, rules, limit, guardHp, ward, swarmSize, path, mastery, response, stoneLife, swordEdge, tactic } = battle;
+  const { id, rules, limit, guardHp, ward, swarmSize, path, mastery, response, stoneLife, swordEdge, tactic, growth, progression } = battle;
   const initial = team => ({ maxHp: team.maxHp, board: team.board, spiritSlot: team.spiritSlot });
   const text = JSON.stringify({ format: 'shanzhong-replay-v1', battle: {
-    id, rules, limit, guardHp, ward, swarmSize, path, mastery, response, stoneLife, swordEdge, tactic,
+    id, rules, limit, guardHp, ward, swarmSize, path, mastery, response, stoneLife, swordEdge, tactic, growth, progression,
     you: initial(battle.you), foe: initial(battle.foe),
   } });
   try {
@@ -1158,7 +1308,7 @@ function playCopiedReplay() {
     const record = data.battle;
     const number = (value, max, fallback = 0) => Number.isFinite(value) ? Math.max(0, Math.min(max, Math.trunc(value))) : fallback;
     const loadout = newCampaign();
-    loadout.progression = record.rules >= 3;
+    loadout.progression = record.progression ?? record.rules >= 3;
     loadout.board = record.you.board;
     if (localPlayback) restorePlayback();
     const returnTo = { view, encounter, battle, practice, resultReward, speed, paused, selected, itemDetail, intelOpen, logOpen, growthFrom, retryFrom, reviewSlot };
@@ -1172,6 +1322,8 @@ function playCopiedReplay() {
       swarmSize: Math.max(2, number(record.swarmSize, 3)), path: Object.hasOwn(PATHS, record.path) ? record.path : 'sword',
       mastery: number(record.mastery, 60), response: record.response === 'recall' ? 'recall' : null,
       stoneLife: number(record.stoneLife, 10), swordEdge: number(record.swordEdge, 6), tactic: record.tactic === 'flank' ? 'flank' : 'guard',
+      growth: record.rules >= 5 ? restoreBattleGrowth(record.growth, record.path) : null,
+      progression: loadout.progression,
       you: { ...record.you, spiritSlot: Number.isInteger(record.you.spiritSlot) ? record.you.spiritSlot : null },
       foe: record.foe,
     });
@@ -1289,6 +1441,39 @@ const commands = {
     scrollTop();
   },
   choice: resolveChoice,
+  'encounter-open': openEncounter,
+  'encounter-choice'(id) {
+    if (view !== 'world') return;
+    const message = resolveEncounter(campaign, ...id.split('.'));
+    if (!message) return;
+    modal.close();
+    show('world');
+    announce(message);
+    sound.note(735);
+  },
+  'growth-open'(id) { if (itemDetail) growthRelic = itemDetail; openGrowth(id); },
+  'growth-tab'(id) { openGrowth(id); modal.querySelector('[data-action="growth-tab"][data-id="' + id + '"]')?.focus(); },
+  'growth-relic'(id) { growthRelic = id; openGrowth('relic'); modal.querySelector('[data-action="growth-relic"][data-id="' + id + '"]')?.focus(); },
+  'growth-walk': beginGrowthWalk,
+  'growth-exit': leaveGrowthWalk,
+  'study-select'(path) {
+    if (selectStudy(campaign, path)) { draw(); store(); openGrowth('study'); }
+  },
+  'study-branch'(id) {
+    if (selectStudy(campaign, ...id.split('.'))) {
+      draw(); store(); openGrowth('study');
+      modal.querySelector('[data-action="study-branch"][data-id="' + id + '"]')?.focus();
+    }
+  },
+  refine(id) {
+    const [item, replace] = id.split('.');
+    const message = refineRelic(campaign, item, replace === 'rank' ? null : replace);
+    if (message) {
+      draw(); store(); openGrowth('relic');
+      modal.querySelector('.relic-detail h3')?.scrollIntoView({ block:'nearest' });
+      sound.note(735);
+    }
+  },
   buy(id) {
     if (buyRelic(campaign,id)) { announce(ITEMS[id].name+'已收入器囊。'); show('world','shop'); focusAction('buy',id); }
   },

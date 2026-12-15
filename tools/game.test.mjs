@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   advanceOpening, advanceTime, applyAction, arrange, attune, battleMoment, battleReview, battleSlot, battleSummary, boardError, breakthrough, castCost, expandBoard, canBattle, exchangeMedicine,
+  addRelic, age, conclude, encounterNow, pathStudy, pendingChoice, previewRefine, refineRelic, relicGrowth, resolveEncounter, restoreGrowth, selectStudy, travel,
   isGameOver, makeChoice, newCampaign, newTrial, playerTurnOutcomes, predict, presetsFor, referenceRoute, replayBattle,
   reviewBattle, runBattle, runSelfTests, settleBattle, setup, startBattle, stepBattle, validateAction, viewFor,
 } from '../logic.js';
@@ -481,4 +482,197 @@ test('trial fights and replays preserve their initial inputs and never settle in
     assert.equal(settleBattle(campaign, { ...battle, practice: false }), '');
   }
   assert.equal(JSON.stringify(campaign), saved);
+});
+
+const seasoned = (seed = 'test-growth', option = 'blade') => {
+  const campaign = newCampaign(seed);
+  advanceOpening(campaign, 'lesson');
+  advanceOpening(campaign, 'guard');
+  makeChoice(campaign, 'essence', 'drink');
+  resolveEncounter(campaign, 'first', option);
+  return campaign;
+};
+
+const finish = battle => {
+  while (battle.phase === 'playing') stepBattle(battle);
+  return battle;
+};
+
+test('the first encounter appears after essence, survives reload, and settles only once', () => {
+  const campaign = newCampaign('one');
+  advanceOpening(campaign, 'lesson');
+  assert.equal(encounterNow(campaign), null);
+  advanceOpening(campaign, 'guard');
+  assert.equal(encounterNow(campaign), null);
+  makeChoice(campaign, 'essence', 'gift');
+  const loaded = restoreGrowth(JSON.parse(JSON.stringify(campaign)));
+  assert.deepEqual(encounterNow(loaded), encounterNow(campaign));
+  assert.match(resolveEncounter(loaded, 'first', 'blade'), /青藤剑 良品「听空」/);
+  const after = JSON.stringify(loaded);
+  assert.equal(resolveEncounter(loaded, 'first', 'blade'), '');
+  assert.equal(JSON.stringify(loaded), after);
+  assert.equal(relicGrowth(loaded, 'vine').source.still, '渡头磨剑石');
+});
+
+test('early help returns as a single event after the later date, even on a legacy save', () => {
+  const campaign = seasoned('echo', 'bees');
+  advanceTime(campaign, 120);
+  if (encounterNow(campaign)) resolveEncounter(campaign, encounterNow(campaign).id, 'leave');
+  advanceTime(campaign, 120);
+  assert.equal(encounterNow(campaign).id, 'echo');
+  const loaded = restoreGrowth(JSON.parse(JSON.stringify(campaign)));
+  assert.deepEqual(encounterNow(loaded), encounterNow(campaign));
+  assert.match(resolveEncounter(loaded, 'echo', 'bell'), /归巢铃 良品「渡羽」/);
+  assert.equal(resolveEncounter(loaded, 'echo', 'bell'), '');
+  const oldRecord = structuredClone(loaded);
+  delete oldRecord.growth;
+  delete oldRecord.progression;
+  oldRecord.board = [...oldRecord.board, null, null, null, null];
+  const migrated = restoreGrowth(oldRecord);
+  assert.equal(encounterNow(migrated).id, 'first');
+  assert.equal(migrated.board.length, 8);
+  assert.deepEqual(migrated.choice, loaded.choice);
+});
+
+test('twenty-four seeds produce distinct event sequences, with a fallback and a playable ending', () => {
+  const encountered = new Set();
+  const sequences = new Set();
+  for (let seed = 0; seed < 24; seed++) {
+    const campaign = seasoned(seed, seed % 3 === 0 ? 'bees' : seed % 3 === 1 ? 'blade' : 'leave');
+    const order = [];
+    const resolvePending = () => {
+      const event = encounterNow(campaign);
+      if (!event) return;
+      assert.ok(!order.includes(event.id));
+      assert.deepEqual(encounterNow(restoreGrowth(structuredClone(campaign))), event);
+      order.push(event.id);
+      encountered.add(event.id);
+      const option = event.choices[seed % event.choices.length];
+      assert.ok(resolveEncounter(campaign, event.id, option.affordable ? option.id : 'leave'));
+    };
+    for (let turn = 0; turn < 13 && !order.length; turn++) {
+      travel(campaign, turn % 2 ? 'hills' : 'river');
+      resolvePending();
+    }
+    assert.ok(order.length, 'eligible journeys must eventually yield an encounter');
+    campaign.board = presetsFor(campaign)[seed % 2 ? 'sword' : 'swarm'].board;
+    assert.equal(boardError(campaign.board, campaign), '');
+    const had = campaign.months;
+    const battle = finish(startBattle('toad', campaign));
+    assert.equal(battle.phase, 'win');
+    settleBattle(campaign, battle);
+    assert.equal(campaign.months, had);
+    assert.equal(campaign.board.length, 6);
+    for (let turn = 0; turn < 100 && age(campaign) < 76; turn++) {
+      if (pendingChoice(campaign)) {
+        const event = pendingChoice(campaign);
+        makeChoice(campaign, event, { market:'work', kiln:'share', boat:'repair' }[event]);
+      } else if (turn % 3 === 0) travel(campaign, 'river');
+      else if (turn % 3 === 1) travel(campaign, 'hills');
+      else advanceTime(campaign, 36);
+      resolvePending();
+    }
+    assert.ok(order.length >= 3, JSON.stringify(order));
+    if (!campaign.medicine) assert.equal(exchangeMedicine(campaign, true), true);
+    assert.equal(breakthrough(campaign), true);
+    assert.equal(campaign.board.length, 8);
+    assert.ok(conclude(campaign));
+    sequences.add(order.join(','));
+  }
+  assert.ok(sequences.size >= 9);
+  assert.ok(encountered.size >= 8, [...encountered].join(','));
+});
+
+test('quality and replacement preview are stable, duplicate gear preserves its unique inscriptions', () => {
+  const campaign = seasoned();
+  campaign.stones = 20;
+  campaign.growth.sand = 10;
+  const quote = previewRefine(campaign, 'vine');
+  const clean = restoreGrowth(structuredClone(campaign));
+  assert.deepEqual(previewRefine(clean, 'vine'), quote);
+  assert.ok(refineRelic(campaign, 'vine'));
+  const rare = relicGrowth(campaign, 'vine');
+  assert.equal(rare.rank, 2);
+  assert.equal(rare.affixes.length, 2);
+  assert.ok(rare.affixes.includes('still'));
+  assert.ok(rare.affixes.includes(quote.trait));
+  const replace = previewRefine(campaign, 'vine', quote.trait);
+  assert.ok(refineRelic(campaign, 'vine', quote.trait));
+  assert.deepEqual(relicGrowth(campaign, 'vine').affixes, ['still', replace.trait]);
+  const gear = structuredClone(relicGrowth(campaign, 'vine'));
+  const before = campaign.growth.sand;
+  addRelic(campaign, 'vine');
+  assert.deepEqual(relicGrowth(campaign, 'vine'), gear);
+  assert.equal(campaign.growth.sand, before + 1);
+  assert.equal(previewRefine(campaign, 'thunder'), null);
+  assert.equal(previewRefine(campaign, 'vine'), null);
+});
+
+test('sword encounter, real battle, first-win insight and chosen branch change the next fight', () => {
+  const campaign = seasoned();
+  campaign.board = presetsFor(campaign).sword.board;
+  const first = finish(startBattle('toad', campaign));
+  assert.match(settleBattle(campaign, first), /剑修心得 \+2/);
+  assert.equal(pathStudy(campaign, 'sword').level, 2);
+  assert.ok(first.events.some(event => event.key === 'vine/still' && event.amount === 7));
+  const snapshot = JSON.stringify(campaign);
+  assert.equal(settleBattle(campaign, first), '');
+  assert.equal(settleBattle(campaign, finish(replayBattle(first))), '');
+  assert.equal(JSON.stringify(campaign), snapshot);
+  const formation = [null, 'vine', null, 'twig', 'thunder', null];
+  campaign.board = formation;
+  assert.ok(selectStudy(campaign, 'sword', 'edge'));
+  const after = startBattle('toad', campaign, true);
+  assert.ok(selectStudy(campaign, 'sword', 'reflection'));
+  assert.deepEqual(after.growth.branch, 'edge');
+  finish(after);
+  assert.ok(after.events.some(event => event.key === 'sword/edge' && event.amount === 6));
+  assert.deepEqual(finish(replayBattle(after)).events, after.events);
+  assert.ok(!runBattle('toad', campaign).events.some(event => event.key === 'sword/edge'));
+  advanceTime(campaign, 48);
+  assert.equal(pathStudy(campaign, 'sword').level, 3);
+});
+
+test('swarm and stone cultivate separately, with actual branch effects and bounded progression', () => {
+  const campaign = seasoned('swarm-and-stone', 'bees');
+  selectStudy(campaign, 'swarm');
+  campaign.board = presetsFor(campaign).swarm.board;
+  const first = finish(startBattle('toad', campaign));
+  assert.ok(first.events.some(event => event.key === 'hive/brood' && event.amount === 4));
+  assert.ok(first.events.some(event => event.key === 'swarm/passive' && event.amount === 2));
+  assert.match(settleBattle(campaign, first), /虫修心得 \+2/);
+  selectStudy(campaign, 'swarm', 'returning');
+  campaign.months = 360;
+  addRelic(campaign, 'bell');
+  addRelic(campaign, 'drum');
+  campaign.board = ['hive', null, 'bell', null, 'drum', null];
+  const bees = runBattle('crane', campaign);
+  assert.ok(bees.events.some(event => event.key === 'swarm/returning' && event.turn === 5));
+  selectStudy(campaign, 'stone');
+  advanceTime(campaign, 48);
+  assert.equal(pathStudy(campaign, 'stone').level, 2);
+  selectStudy(campaign, 'stone', 'bulwark');
+  campaign.board = ['stone', null, null, 'vine', null, null];
+  const guarded = runBattle('kiln', campaign);
+  assert.ok(guarded.events.some(event => event.key === 'stone/bulwark' && event.amount === 6));
+  assert.equal(pathStudy(campaign, 'swarm').branch, 'returning');
+  advanceTime(campaign, 120);
+  assert.equal(pathStudy(campaign, 'stone').points, 8);
+  assert.ok(runBattle('kiln', campaign).events.some(event => event.key === 'stone/bulwark' && event.amount === 10));
+});
+
+test('printed forecast agrees with growth, attunement, charge, a spent talisman and replay', () => {
+  const campaign = seasoned();
+  expandBoard(campaign, 6);
+  campaign.growth.gear.stone = { rank:1, affixes:['reserve'], source:{ reserve:'fixture' }, work:0 };
+  addRelic(campaign, 'seal');
+  campaign.board = ['stone', null, 'seal', null, null, null];
+  attune(campaign, 2);
+  const forecast = predict(campaign, 'kiln');
+  const battle = finish(startBattle('kiln', campaign, true));
+  assert.ok(battle.events.some(event => event.key === 'stone/reserve' && event.amount === 1));
+  assert.deepEqual(forecast.first.concat(forecast.next).map(row => row.qi), battle.history.slice(0,12).map(row => row.qi));
+  assert.equal(forecast.next[2].type, 'qi');
+  assert.equal(forecast.next[2].amount, 2);
+  assert.deepEqual(finish(replayBattle(battle)).history, battle.history);
 });

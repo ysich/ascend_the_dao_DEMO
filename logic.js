@@ -1,6 +1,6 @@
 // The browser and OpenGame's deterministic runner share this rule module.
 export const meta = { minPlayers: 1, maxPlayers: 1, tickRate: 1 };
-export const CURRENT_BATTLE_RULES = 4;
+export const CURRENT_BATTLE_RULES = 5;
 export const ITEMS = {
   hive: { name: '蜂房', mark: '巢', kind: 'swarm', cost: 2, text: '唤出两只灵蜂。蜂后养满三十年则为三只，每只每息叮刺五点。' },
   bell: { name: '归巢铃', mark: '铃', kind: 'swarm', cost: 1, sound: true, text: '召回活蜂两息。回巢时免受伤害，也停止攻击。' },
@@ -232,6 +232,73 @@ export function castCost(team, slot, id, rules = CURRENT_BATTLE_RULES) {
   return mark === slot || markedCharge ? cost - 1 : cost;
 }
 
+export function restoreBattleGrowth(snapshot, path) {
+  if (!snapshot) return null;
+  const gear = {};
+  for (const id of RELICS) {
+    const traits = snapshot.gear?.[id];
+    if (Array.isArray(traits)) gear[id] = [...new Set(traits.filter(trait => compatible(id, trait)))].slice(0, 2);
+  }
+  const level = bounded(snapshot.level, 3);
+  const branch = level >= 2 && Object.hasOwn(STUDIES[path]?.branches ?? {}, snapshot.branch) ? snapshot.branch : null;
+  return { gear, level, branch };
+}
+
+function snapshotGrowth(campaign) {
+  if (!growthAvailable(campaign) || !campaign.growth?.ready) return null;
+  const gear = Object.fromEntries(campaign.board.filter(Boolean).map(id => [id, relicGrowth(campaign, id).affixes.slice()]));
+  const { level, branch } = pathStudy(campaign, campaign.path);
+  return { gear, level, branch };
+}
+
+function hasAffix(battle, side, item, trait) {
+  return side === 'you' && battle.rules >= 5 && battle.growth?.gear[item]?.includes(trait);
+}
+
+function studiesPath(battle, side, path, branch = null) {
+  return side === 'you' && battle.rules >= 5 && battle.path === path && battle.growth?.level >= 1 &&
+    (branch === null || battle.growth.branch === branch);
+}
+
+function growthEffect(battle, source, key, name, target, amount, metric, slot, once = true) {
+  if (!amount || (once && battle.you.insights?.[key])) return 0;
+  if (once) (battle.you.insights ??= {})[key] = true;
+  const texts = {
+    damage: '对' + target + '伤害 +' + amount,
+    health: target + '气血上限 +' + amount,
+    heal: target + '恢复 ' + amount + ' 气血',
+    qi: target + '回 ' + amount + ' 气',
+    absorb: target + '少受 ' + amount + ' 伤害',
+    ward: target + '获得 ' + amount + ' 护体',
+  };
+  log(battle, 'growth', 'you', source + '「' + name + '」 · ' + texts[metric] + '。', { source, key, name, target, amount, metric, slot });
+  return amount;
+}
+
+function affixEffect(battle, side, id, trait, target, amount, metric, slot, once = true) {
+  if (!hasAffix(battle, side, id, trait)) return 0;
+  return growthEffect(battle, ITEMS[id].name, id + '/' + trait, AFFIXES[trait].name, target, amount, metric, slot, once);
+}
+
+function studyEffect(battle, side, path, branch, target, amount, metric, slot) {
+  if (!studiesPath(battle, side, path, branch)) return 0;
+  const study = STUDIES[path];
+  const name = branch === null ? study.passive[0].split(' · ')[1] : study.branches[branch][0];
+  return growthEffect(battle, study.name, path + '/' + (branch ?? 'passive'), name, target, amount, metric, slot);
+}
+
+export function growthRecap(battle) {
+  const sources = new Map();
+  for (const event of battle.events) {
+    if (event.type !== 'growth') continue;
+    const key = event.key + '/' + event.metric + '/' + event.target;
+    const previous = sources.get(key);
+    if (previous) { previous.amount += event.amount; previous.count++; }
+    else sources.set(key, { ...event, count: 1 });
+  }
+  return [...sources.values()];
+}
+
 function sideState(hp, board, spiritSlot = null) {
   return { hp, maxHp: hp, qi: 2, shield: 0, shieldUntil: 0, sealUntil: 0, markUntil: 0, brand: 0, units: [], spent: [], skip: {}, charged: null, board: board.slice(), spiritSlot };
 }
@@ -249,8 +316,10 @@ export function startBattle(id, campaign, practice = false) {
   if (ward) board[2] = 'seal';
   if (id === 'rival' && campaign.rivalBond < 0) board[7] = 'tide';
   const baseHp = isOpening(id) ? 86 : 90 + (campaign.foundation ? 32 : 0);
+  const growth = isOpening(id) ? null : snapshotGrowth(campaign);
   return {
-    id, rules: campaign.progression ? CURRENT_BATTLE_RULES : 2, turn: 0, phase: 'playing', reason: '',
+    id, rules: growth ? CURRENT_BATTLE_RULES : campaign.progression ? 4 : 2,
+    ...(growth ? { growth, progression: Boolean(campaign.progression) } : {}), turn: 0, phase: 'playing', reason: '',
     practice: practice || Object.hasOwn(TRIALS, id), events: [], history: [], ward,
     limit: arena.max, guardHp: arena.guardHp, crop: id === 'toad' ? 2 : null, nextUnit: arena.guardHp ? 2 : 1,
     swarmSize: campaign.nurture.hive >= 30 ? 3 : 2,
@@ -263,8 +332,10 @@ export function startBattle(id, campaign, practice = false) {
 
 export function replayBattle(battle) {
   const guardHp = battle.guardHp ?? TRIALS[battle.id]?.guardHp;
+  const record = { ...battle };
+  delete record.settled;
   return {
-    ...battle, turn: 0, phase: 'playing', reason: '', practice: true, events: [], history: [], nextUnit: guardHp ? 2 : 1,
+    ...record, turn: 0, phase: 'playing', reason: '', practice: true, events: [], history: [], nextUnit: guardHp ? 2 : 1,
     crop: battle.id === 'toad' ? 2 : null, you: sideState(battle.you.maxHp, battle.you.board, battle.you.spiritSlot),
     foe: battleFoe(battle.foe.maxHp, battle.foe.board, guardHp),
   };
@@ -338,6 +409,8 @@ function pay(battle, side, id, slot) {
   if (item.single) team.spent.push(id);
   const saving = cost < item.cost ? '（聚灵印减1）' : '';
   log(battle, 'cast', side, item.name + '发动，消耗' + cost + '气' + saving + '。', { ...source, amount: -cost });
+  if (team.qi === 0) team.qi += affixEffect(battle, side, id, 'reserve', '自己', 1, 'qi', slot);
+  if (team.hp <= team.maxHp / 2) team.hp += affixEffect(battle, side, id, 'heal', '自己', Math.min(6, team.maxHp - team.hp), 'heal', slot);
   return true;
 }
 
@@ -356,12 +429,21 @@ function support(battle, side, id, slot) {
       team.shield = 24;
       team.shieldUntil = battle.turn + 1;
       team.shieldSlot = slot;
-      log(battle, 'shield', side, '镜光成屏，护体廿四。');
+      const extra = affixEffect(battle, side, id, 'clear', '自己', 5, 'ward', slot);
+      team.shield += extra;
+      log(battle, 'shield', side, extra ? '镜光成屏，护体' + team.shield + '。' : '镜光成屏，护体廿四。');
       break;
     case 'lamp': {
       const amount = Math.min(3, 4 - team.qi);
       team.qi += amount;
       log(battle, 'lamp', side, '聚灵盏回' + amount + '气。', { amount, slot, item: id });
+      if (team.qi < 4) team.qi += affixEffect(battle, side, id, 'dew', '自己', 1, 'qi', slot);
+      const ward = affixEffect(battle, side, id, 'wick', '自己', 3, 'ward', slot);
+      if (ward) {
+        team.shield += ward;
+        team.shieldUntil = battle.turn + 1;
+        team.shieldSlot = slot;
+      }
       break;
     }
     case 'incense':
@@ -385,7 +467,16 @@ function support(battle, side, id, slot) {
         ? battle.stoneLife + (battle.path === 'stone' ? Math.min(12, Math.floor(battle.mastery)) : 0) : 0);
       team.units = team.units.filter(unit => unit.hp > 0);
       const have = team.units.filter(unit => unit.kind === kind).length;
-      for (let index = have; index < max; index++) team.units.push({ id: battle.nextUnit++, kind, hp: life, maxHp: life, returnAt: 0, slot });
+      const summoned = max - have;
+      let extra = 0;
+      if (summoned > 0 && kind === 'bee') {
+        extra += affixEffect(battle, side, id, 'brood', '新蜂', 2 * summoned, 'health', slot, false) / summoned;
+        extra += studyEffect(battle, side, 'swarm', null, '新蜂', summoned, 'health', slot) / summoned;
+      }
+      if (summoned > 0 && kind === 'stone') extra += studyEffect(battle, side, 'stone', null, '石傀', 4, 'health', slot);
+      for (let index = have; index < max; index++) {
+        team.units.push({ id: battle.nextUnit++, kind, hp: life + extra, maxHp: life + extra, returnAt: 0, slot });
+      }
       log(battle, 'summon', side, kind === 'bee' ? '蜂房出动，在巢灵蜂共' + max + '只。' : '石傀入阵，镇守前排。', { count: max, kind });
       break;
     }
@@ -417,7 +508,18 @@ function magic(battle, hits, side, id, slot) {
       const brand = team.brand === battle.turn;
       const mastery = side === 'you' && battle.id !== 'crane' && battle.path === 'sword' ? Math.min(8, Math.floor(battle.mastery / 3)) : 0;
       const edge = id === 'vine' && side === 'you' && battle.id !== 'crane' ? battle.swordEdge : 0;
-      hit((id === 'twig' ? 24 : 30 + mastery + edge) + (brand ? 12 : 0), 'sword', true, undefined, battle.rules ? { sword: true, slot } : undefined);
+      const previous = (slot + team.board.length - 1) % team.board.length;
+      const followsEmpty = battle.turn > 1 && !boardCells(team.board)[previous];
+      let extra = studyEffect(battle, side, 'sword', null, '敌本体', 3, 'damage', slot);
+      if (followsEmpty) {
+        extra += affixEffect(battle, side, id, 'still', '敌本体', 7, 'damage', slot);
+        extra += studyEffect(battle, side, 'sword', 'edge', '敌本体', battle.growth?.level === 3 ? 10 : 6, 'damage', slot);
+      }
+      if (enemy.shield) extra += affixEffect(battle, side, id, 'pierce', '敌本体', 6, 'damage', slot);
+      if (team.edge?.turn < battle.turn && team.edge.turn >= battle.turn - 2) {
+        extra += studyEffect(battle, side, 'sword', 'reflection', '敌本体', battle.growth?.level === 3 ? 13 : 8, 'damage', slot);
+      }
+      hit((id === 'twig' ? 24 : 30 + mastery + edge) + (brand ? 12 : 0) + extra, 'sword', true, undefined, battle.rules ? { sword: true, slot } : undefined);
       if (brand) log(battle, 'mark', side, '飞剑牵动雷印，多伤十二点。');
       break;
     }
@@ -429,9 +531,15 @@ function magic(battle, hits, side, id, slot) {
       const charge = enemy.intent;
       const canBreak = charge && !charge.broken && charge.due >= battle.turn;
       const targets = active(enemy, null, battle.turn);
-      const stone = battle.rules && (canBreak || targets.length) && active(team, 'stone', battle.turn).find(unit =>
+      const recentIntercept = battle.rules && active(team, 'stone', battle.turn).find(unit =>
         unit.heldAt < battle.turn && unit.heldAt >= battle.turn - 3);
+      const stone = (canBreak || targets.length) && recentIntercept;
       const effect = stone ? 'quake' : 'lightning';
+      let extra = 0;
+      if (recentIntercept) {
+        extra += affixEffect(battle, side, id, 'earth', '敌本体', 8, 'damage', slot);
+        extra += studyEffect(battle, side, 'stone', 'quake', '敌本体', battle.growth?.level === 3 ? 11 : 7, 'damage', slot);
+      }
       if (stone) {
         delete stone.heldAt;
         if (canBreak) {
@@ -442,7 +550,7 @@ function magic(battle, hits, side, id, slot) {
         const consequence = canBreak ? '石傀引雷入地，震断蓄力。' : '石傀引雷入地，震住敌随从。';
         link(battle, side, 'stone', consequence, { slot, sourceSlot: stone.slot });
       }
-      hit(28, effect);
+      hit(28 + extra, effect);
       for (const unit of targets) hit(15, effect, true, unit.id);
       break;
     }
@@ -531,6 +639,15 @@ function applyHits(battle, hits) {
     } else {
       const unit = defending.units.find(entry => entry.id === hit.target);
       if (!unit) continue;
+      if (hit.intercept && unit.kind === 'stone') {
+        amount -= affixEffect(battle, targetSide, 'stone', 'brace', '石傀', Math.min(6, amount), 'absorb', unit.slot);
+        const ward = studyEffect(battle, targetSide, 'stone', 'bulwark', '自己', battle.growth?.level === 3 ? 10 : 6, 'ward', unit.slot);
+        if (ward) {
+          defending.shield += ward;
+          defending.shieldUntil = battle.turn + 1;
+          defending.shieldSlot = unit.slot;
+        }
+      }
       lost = Math.min(amount, unit.hp);
       defeated = lost > 0 && lost === unit.hp;
       unit.hp -= lost;
@@ -559,7 +676,8 @@ function announceIntent(battle, slot) {
 
 function checkFurnace(battle) {
   const foe = battle.foe;
-  if ((battle.id === 'furnace' || (battle.id === 'rival' && battle.rules >= 3)) && !foe.enraged && foe.hp > 0 && foe.hp <= foe.maxHp / 2) {
+  const rematch = battle.id === 'rival' && battle.rules >= 3 && battle.progression !== false;
+  if ((battle.id === 'furnace' || rematch) && !foe.enraged && foe.hp > 0 && foe.hp <= foe.maxHp / 2) {
     foe.enraged = true;
     const phase = battle.id === 'rival' ? '许照水换手立势' : '炉甲崩裂';
     if (foe.shield) log(battle, 'shatter', 'foe', '余下护体消散。');
@@ -602,6 +720,13 @@ function resolveBeat(battle) {
     const allies = active(battle[side], null, battle.turn);
     const returning = drum[side] && allies.filter(unit => unit.kind === 'bee' && unit.sheltered === battle.turn);
     const guard = returning?.length && active(enemy, 'guard', battle.turn)[0];
+    const bees = allies.filter(unit => unit.kind === 'bee' && !(unit.stunUntil >= battle.turn));
+    const back = bees.filter(unit => unit.returnAt === battle.turn);
+    const returnBoost = back.length ? affixEffect(battle, side, 'bell', 'return', '敌阵',
+      back.length * 2, 'damage', back[0].bellSlot) / back.length : 0;
+    const returningBonus = battle.growth?.level === 3 ? 3 : 2;
+    const studyReturn = back.length ? studyEffect(battle, side, 'swarm', 'returning', '敌阵',
+      back.length * returningBonus, 'damage', back[0].bellSlot) / back.length : 0;
     if (returning?.length) {
       link(battle, side, 'swarm', guard ? '灵蜂返场分群，牵开芦卫至下一息。' : '灵蜂返场分群，追加叮刺直取本体。',
         { slot: slots[side], sourceSlot: returning[0].bellSlot });
@@ -610,14 +735,21 @@ function resolveBeat(battle) {
       if (unit.stunUntil >= battle.turn) continue;
       const bee = unit.kind === 'bee';
       const marked = enemy.markUntil >= battle.turn;
+      const flank = bee && marked && unit === bees[0] ?
+        studyEffect(battle, side, 'swarm', 'flank', '敌本体', battle.growth?.level === 3 ? 7 : 4, 'damage', unit.slot) : 0;
       const direct = bee && (marked || (side === 'you' && battle.tactic === 'flank'));
       const bonus = battle.id !== 'crane' && side === 'you' && battle.path === 'swarm' && battle.mastery >= 18 ? 1 : 0;
       const payload = { amount: bee ? 5 + (marked ? 2 : 0) + bonus : unit.kind === 'guard' ? (battle.id === 'rival' ? 4 : 5) : 8,
         effect: bee ? 'bee' : unit.kind, from: unit.id, direct };
-      strike(battle, attacks, side, payload);
+      const scent = bee && marked ?
+        affixEffect(battle, side, 'incense', 'scent', '敌本体', 5, 'damage', battle[side].board.indexOf('incense')) : 0;
+      const returned = bee && unit.returnAt === battle.turn ? returnBoost + studyReturn : 0;
+      strike(battle, attacks, side, { ...payload, amount: payload.amount + flank + scent + returned });
       if (bee && drum[side]) {
         const split = unit.sheltered === battle.turn;
-        strike(battle, attacks, side, split ? { ...payload, direct: true, effect: 'split' } : payload);
+        const extra = unit === bees[0] && bees.length >= 2 ?
+          affixEffect(battle, side, 'drum', 'drum', '敌阵', 5, 'damage', slots[side]) : 0;
+        strike(battle, attacks, side, { ...payload, amount: payload.amount + extra, ...(split ? { direct: true, effect: 'split' } : {}) });
       }
     }
     if (guard) guard.openUntil = battle.turn + 1;
@@ -886,14 +1018,350 @@ export const GOODS = [
   { id: 'lamp', price: 3 }, { id: 'incense', price: 2 }, { id: 'flag', price: 6 }, { id: 'seal', price: 3 },
 ];
 
-export function newCampaign() {
+export const QUALITY = ['凡品', '良品', '上品'];
+
+export const AFFIXES = {
+  still: { name: '听空', text: '每战首次从空格后出剑，剑伤 +7。', items: ['twig', 'vine', 'tide'] },
+  pierce: { name: '裂纹', text: '每战首次斩向尚有护体的本体，剑伤 +6。', items: ['twig', 'vine', 'tide'] },
+  brood: { name: '厚翅', text: '每只新生灵蜂的气血上限 +2。', items: ['hive'] },
+  return: { name: '渡羽', text: '每战首批召回的灵蜂返场时，普通叮刺各 +2 伤害。', items: ['bell'] },
+  drum: { name: '合鸣', text: '每战首次为至少两只蜂击鼓，领蜂的追加叮刺 +5 伤害。', items: ['drum'] },
+  scent: { name: '追香', text: '每战首只命中标记本体的灵蜂，伤害 +5。', items: ['incense'] },
+  brace: { name: '护脊', text: '每战首次替本体拦击，石傀少受最多 6 点伤害。', items: ['stone'] },
+  earth: { name: '伏雷', text: '每战首次在石傀拦击后 3 息内落旗，本体雷伤 +8。', items: ['flag'] },
+  clear: { name: '澄照', text: '每战首次架镜，护体 +5。', items: ['mirror'] },
+  dew: { name: '存露', text: '聚灵盏首次以最后一气点亮，回气再 +1，仍受 4 气上限限制。', items: ['lamp'] },
+  wick: { name: '青灯', text: '每战首次点亮聚灵盏，为自己加 3 护体，护到下一息。', items: ['lamp'] },
+  reserve: { name: '留息', text: '耗尽灵气发动此器时，回 1 气。每战一次。', items: ['twig', 'vine', 'tide', 'hive', 'bell', 'drum', 'incense', 'stone', 'flag', 'mirror'] },
+  heal: { name: '回春', text: '气血过半损伤后首次发动此器，自己回 6 血。', items: RELICS.filter(id => !ITEMS[id].single) },
+};
+
+export const STUDIES = {
+  sword: {
+    name: '剑修', evidence: '用飞剑伤到敌方本体',
+    passive: ['初识 · 起锋', '每战第一剑伤害 +3。'],
+    branches: {
+      edge: ['踏虚', '每战首次从空格后出剑，剑伤 +6。通玄后 +10。'],
+      reflection: ['借镜', '每战首次在护体挡伤后 2 息内出剑，剑伤 +8。通玄后 +13。'],
+    },
+  },
+  swarm: {
+    name: '虫修', evidence: '让灵蜂叮刺命中敌人',
+    passive: ['初识 · 分膏', '每战首次唤出新蜂时，为每只新蜂加 1 点气血上限。'],
+    branches: {
+      returning: ['候风', '每战首批归巢蜂返场时，普通叮刺各 +2。通玄后 +3。'],
+      flank: ['分翅', '每战首次有灵蜂攻击引路香标记的本体，领蜂伤害 +4。通玄后 +7。'],
+    },
+  },
+  stone: {
+    name: '傀儡', evidence: '让石傀拦下一击，或以阵旗伤敌',
+    passive: ['初识 · 固形', '每战首个登场石傀加 4 点气血上限。'],
+    branches: {
+      bulwark: ['托山', '每战首次拦击，为自己增 6 点护体，护本息及下一息。通玄后 +10。'],
+      quake: ['听雷', '每战首次在石傀拦击后 3 息内落旗，本体雷伤 +7。通玄后 +11。'],
+    },
+  },
+};
+
+const TRAILS = [
+  { id: 'first', title: '渡头磨剑石', text: '阿芦翻出师父寄存的一方砺石，又找来一束能让幼蜂壮翅的苇丝。她想用你的心意补一盏河灯。',
+    choices: [
+      { id: 'blade', name: '借石淬青藤', stones: 2, gear: ['vine', 'still'], study: ['sword', 2] },
+      { id: 'bees', name: '织线护蜂箱', stones: 2, gear: ['hive', 'brood'], study: ['swarm', 2], pledge: true },
+    ] },
+  { id: 'reed', title: '苇荡护蜂', text: '芦花底下躲着一群避雨的野蜂。老药客借你的蜂房引它们出泥潭，愿指点虫修。',
+    routes: ['river'], choices: [
+      { id: 'hive', name: '留钱铺一条干苇路', stones: 2, gear: ['hive'], study: ['swarm', 2] },
+      { id: 'grain', name: '借出几张干药纸', favor: 1, sand: 2, study: ['swarm', 1] },
+    ] },
+  { id: 'ferryman', title: '雨棚换锋', text: '许照水在渡口雨棚擦剑。你可留一柄剑给他试磨，也可记下镜里那道回锋。',
+    routes: ['river', 'convoy'], choices: [
+      { id: 'vine', name: '换一块潮纹砺石', stones: 3, gear: ['vine'], study: ['sword', 1] },
+      { id: 'lesson', name: '替他收伞，学一式', study: ['sword', 2] },
+    ] },
+  { id: 'kilnAsh', title: '窑下听土', text: '扫开废窑里一层薄灰，泥偶胸中还有微弱的回声。陆蒲说，保住泥偶和取出火纹只能选一项。',
+    routes: ['hills'], minAge: 22, choices: [
+      { id: 'doll', name: '补泥偶，借它护身', stones: 3, gear: ['stone'], study: ['stone', 2] },
+      { id: 'ash', name: '拓一纸火纹', sand: 2, study: ['stone', 1] },
+    ] },
+  { id: 'watch', title: '夜守谷风', text: '谷口起风时，药童忘了带归巢铃。你可借他一夜灯火，也可坐下听他复述灵蜂归巢的时刻。',
+    routes: ['hills', 'retreat'], minAge: 24, choices: [
+      { id: 'bell', name: '亮灯照路，请他铸铃', stones: 4, gear: ['bell'], study: ['swarm', 1] },
+      { id: 'watch', name: '为药童守一夜', favor: 1, study: ['swarm', 2], sand: 1 },
+    ] },
+  { id: 'craneFeather', title: '白羽试锋', text: '出关时一根白羽钉在松针间，风势只有数息。许照水在石上写了两个字：先后。',
+    routes: ['retreat', 'hills'], minAge: 32, choices: [
+      { id: 'tide', name: '取白羽换归潮剑', stones: 5, gear: ['tide'] },
+      { id: 'think', name: '借风推演两式', study: ['sword', 2], sand: 1 },
+    ] },
+  { id: 'lantern', title: '一灯借灵', text: '陆蒲把一盏将熄的聚灵盏压在洞口。她只问，你想留住这一盏，还是记住另一种添火法。',
+    routes: ['retreat'], minAge: 28, choices: [
+      { id: 'lamp', name: '补灯芯，收聚灵盏', stones: 3, gear: ['lamp'] },
+      { id: 'notes', name: '拓下添火手法', study: ['stone', 2], sand: 1 },
+    ] },
+  { id: 'incense', title: '归燕识香', text: '阿汀从祖母的船桨缝中刮出些山香。燕子循香回巢，灵蜂也认得这条路。',
+    routes: ['river', 'retreat'], minAge: 46, choices: [
+      { id: 'incense', name: '添一匣药粉制香', favor: 2, gear: ['incense'], study: ['swarm', 2] },
+      { id: 'note', name: '换一卷旧水图', stones: 2, study: ['sword', 2], sand: 2 },
+    ] },
+  { id: 'flag', title: '桥石听雷', text: '甲子潮前雷声贴着桥墩而来。一位鬓白的石匠告诉你，桥石先吃过力，雷才愿意往地里走。',
+    routes: ['hills', 'retreat'], minAge: 46, choices: [
+      { id: 'flag', name: '以三份贡献换旗布', favor: 3, gear: ['flag'], study: ['stone', 1] },
+      { id: 'listen', name: '留下听桥，抄图回洞', study: ['stone', 2], sand: 2 },
+    ] },
+  { id: 'echo', title: '一束苇丝的回信', text: '阿芦取出你十六岁给蜂箱织过的苇丝。当年河灯旁那群野蜂已经换了几代，后人把蜂纹铸在铃舌上。',
+    choices: [
+      { id: 'bell', name: '收下祖传蜂纹铃', gear: ['bell', 'return'], study: ['swarm', 2] },
+      { id: 'share', name: '把铃留给渡口药童', study: ['swarm', 3], sand: 3 },
+    ] },
+];
+
+const TRAIL_BY_ID = Object.fromEntries(TRAILS.map(event => [event.id, event]));
+const STUDY_LEVELS = [0, 2, 4, 8];
+const studyLevel = points => points >= 8 ? 3 : points >= 4 ? 2 : points >= 2 ? 1 : 0;
+const sandCap = 99;
+
+function seedHash(value) {
+  let hash = 2166136261;
+  for (const char of String(value)) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 0x7feb352d);
+  hash ^= hash >>> 15;
+  return hash >>> 0;
+}
+
+function freshGrowth(seed) {
+  return { seed, ready: false, gear: {}, study: {}, trained: {}, won: {}, sand: 0,
+    pending: null, seen: {}, last: null, foundAt: -12, roll: 0, misses: 0, pledgeMonth: null };
+}
+
+export function growthAvailable(campaign) {
+  return Boolean(campaign.choice?.essence) && campaign.board.length >= 4;
+}
+
+const bounded = (value, max) => Number.isInteger(value) && value >= 0 && value <= max ? value : 0;
+const compatible = (id, trait) => Object.hasOwn(AFFIXES, trait) && AFFIXES[trait].items.includes(id);
+
+export function restoreGrowth(campaign) {
+  const old = campaign.growth;
+  const seed = typeof old?.seed === 'string' && old.seed.length <= 80 ? old.seed :
+    'archive-' + seedHash(JSON.stringify([campaign.choice, campaign.inventory, campaign.board, campaign.timeline]));
+  const growth = freshGrowth(seed);
+  growth.ready = old?.ready === true || Object.hasOwn(old?.seen ?? {}, 'first');
+  growth.sand = bounded(old?.sand, sandCap);
+  growth.roll = bounded(old?.roll, 1000);
+  growth.misses = bounded(old?.misses, 2);
+  growth.foundAt = Math.min(campaign.months, bounded(old?.foundAt, 720));
+  growth.last = Object.hasOwn(TRAIL_BY_ID, old?.last) ? old.last : null;
+  growth.pledgeMonth = Number.isInteger(old?.pledgeMonth) && old.pledgeMonth >= 0 && old.pledgeMonth <= campaign.months ? old.pledgeMonth : null;
+  for (const event of TRAILS) {
+    const entry = old?.seen?.[event.id];
+    if (event.choices.some(option => option.id === entry) || entry === 'leave') growth.seen[event.id] = entry;
+  }
+  const pending = old?.pending;
+  if (Object.hasOwn(TRAIL_BY_ID, pending) && !growth.seen[pending]) growth.pending = pending;
+  for (const id of RELICS) {
+    const record = old?.gear?.[id];
+    if (!record || ITEMS[id].single || !campaign.inventory[id]) continue;
+    const rank = bounded(record.rank, QUALITY.length - 1);
+    const affixes = Array.isArray(record.affixes) ? [...new Set(record.affixes.filter(trait => compatible(id, trait)))].slice(0, rank) : [];
+    const source = Object.fromEntries(affixes.map(trait => [trait,
+      typeof record.source?.[trait] === 'string' ? record.source[trait].slice(0, 28) : '旧器铭文']));
+    growth.gear[id] = { rank, affixes, source, work: bounded(record.work, 1000) };
+  }
+  for (const path of Object.keys(STUDIES)) {
+    const record = old?.study?.[path];
+    if (record) growth.study[path] = { points: bounded(record.points, 8),
+      branch: Object.hasOwn(STUDIES[path].branches, record.branch) && studyLevel(record.points) >= 2 ? record.branch : null };
+    growth.trained[path] = bounded(old?.trained?.[path], 720);
+  }
+  for (const id of ['toad', 'kiln', 'crane', 'rival']) if (old?.won?.[id] === true) growth.won[id] = true;
+  campaign.growth = growth;
+  if (growthAvailable(campaign) && !growth.ready && !growth.pending) growth.pending = 'first';
+  return campaign;
+}
+
+export function pathStudy(campaign, path) {
+  const { points = 0, branch = null } = campaign.growth?.study[path] ?? {};
+  const level = studyLevel(points);
+  return { points, branch, level, next: STUDY_LEVELS[level + 1] };
+}
+
+function teach(campaign, path, points) {
+  const progress = pathStudy(campaign, path);
+  const learned = Math.min(8 - progress.points, points);
+  if (!learned) return '';
+  campaign.growth.study[path] = { points: progress.points + learned, branch: progress.branch };
+  const message = STUDIES[path].name + '心得 +' + learned;
+  if (studyLevel(progress.points + learned) > progress.level) chronicle(campaign, message + '，进了一阶。');
+  return message;
+}
+
+export function selectStudy(campaign, path, branch = null) {
+  if (!growthAvailable(campaign) || !Object.hasOwn(STUDIES, path)) return false;
+  if (branch === null) {
+    if (campaign.path !== path) chronicle(campaign, '改修' + STUDIES[path].name + '，旧心得仍在。');
+    campaign.path = path;
+    return true;
+  }
+  const progress = pathStudy(campaign, path);
+  if (progress.level < 2 || !Object.hasOwn(STUDIES[path].branches, branch)) return false;
+  if (progress.branch !== branch) chronicle(campaign, STUDIES[path].name + '分支：' + STUDIES[path].branches[branch][0] + '。');
+  campaign.growth.study[path] = { points: progress.points, branch };
+  return true;
+}
+
+export function relicGrowth(campaign, id) {
+  return campaign.growth?.gear[id] ?? { rank: 0, affixes: [], source: {}, work: 0 };
+}
+
+function sand(campaign, amount) {
+  campaign.growth.sand = Math.min(sandCap, campaign.growth.sand + amount);
+}
+
+function rollTrait(campaign, id, key, excluding) {
+  const pool = Object.keys(AFFIXES).filter(trait => compatible(id, trait) && !excluding.includes(trait));
+  return pool[seedHash(campaign.growth.seed + '/' + id + '/' + key) % pool.length];
+}
+
+function inscribe(campaign, id, source, key, forced) {
+  const previous = relicGrowth(campaign, id);
+  if (previous.rank >= QUALITY.length - 1) return '';
+  const trait = forced && !previous.affixes.includes(forced) ? forced : rollTrait(campaign, id, key, previous.affixes);
+  campaign.growth.gear[id] = { ...previous, rank: previous.rank + 1,
+    affixes: [...previous.affixes, trait], source: { ...previous.source, [trait]: source } };
+  return AFFIXES[trait].name;
+}
+
+export function previewRefine(campaign, id, replace = null) {
+  if (!growthAvailable(campaign) || !campaign.growth?.ready || !campaign.inventory[id] || !RELICS.includes(id) || ITEMS[id].single) return null;
+  const gear = relicGrowth(campaign, id);
+  if (replace === null && gear.rank >= QUALITY.length - 1 ||
+      replace !== null && !gear.affixes.includes(replace)) return null;
+  const price = replace === null ? { stones: 2 + gear.rank * 2, sand: gear.rank + 1 } : { stones: 2, sand: 1 };
+  const trait = rollTrait(campaign, id, replace === null ? 'raise-' + gear.rank : 'rework-' + gear.work, gear.affixes);
+  return { ...price, trait, rank: gear.rank + (replace === null ? 1 : 0),
+    affordable: campaign.stones >= price.stones && campaign.growth.sand >= price.sand };
+}
+
+export function refineRelic(campaign, id, replace = null) {
+  const preview = previewRefine(campaign, id, replace);
+  if (!preview?.affordable) return '';
+  campaign.stones -= preview.stones;
+  campaign.growth.sand -= preview.sand;
+  const gear = relicGrowth(campaign, id);
+  if (replace === null) inscribe(campaign, id, '洞府温养', 'raise-' + gear.rank);
+  else {
+    const source = { ...gear.source, [preview.trait]: '洞府改铭' };
+    delete source[replace];
+    campaign.growth.gear[id] = { ...gear, affixes: gear.affixes.map(trait => trait === replace ? preview.trait : trait), source, work: gear.work + 1 };
+  }
+  const message = ITEMS[id].name + ' · ' + QUALITY[preview.rank] + ' · ' + AFFIXES[preview.trait].name;
+  chronicle(campaign, '养器：' + message + '。');
+  return message;
+}
+
+function eventGear(campaign, event, option) {
+  if (!option.gear) return null;
+  const [id, forced] = option.gear;
+  const gear = relicGrowth(campaign, id);
+  if (gear.rank >= QUALITY.length - 1) return { id, sand: 2 };
+  const key = event.id + '/' + option.id;
+  return { id, rank: gear.rank + 1,
+    trait: forced && !gear.affixes.includes(forced) ? forced : rollTrait(campaign, id, key, gear.affixes) };
+}
+
+export function encounterNow(campaign) {
+  if (!growthAvailable(campaign)) return null;
+  const event = TRAIL_BY_ID[campaign.growth?.pending];
+  if (!event) return null;
+  return { ...event, choices: [...event.choices, { id: 'leave', name: '谢过离开', sand: 1 }].map(option => ({
+    ...option, result: eventGear(campaign, event, option),
+    affordable: campaign.stones >= (option.stones ?? 0) && campaign.favor >= (option.favor ?? 0),
+  })) };
+}
+
+function considerEncounter(campaign, route, from) {
+  if (!growthAvailable(campaign) || !campaign.growth.ready || campaign.growth.pending || campaign.conclusion || campaign.months === from) return;
+  const growth = campaign.growth;
+  if (growth.pledgeMonth !== null && age(campaign) >= 36 && campaign.months - growth.pledgeMonth >= 36 && !growth.seen.echo) {
+    growth.pending = 'echo';
+  } else if (campaign.months - growth.foundAt >= 9) {
+    const pool = TRAILS.filter(event => event.routes?.includes(route) && age(campaign) >= (event.minAge ?? 16) &&
+      !growth.seen[event.id] && growth.last !== event.id);
+    if (!pool.length) return;
+    const roll = seedHash(growth.seed + '/road/' + growth.roll++);
+    if (growth.misses < 2 && roll % 100 >= 44) {
+      growth.misses++;
+      return;
+    }
+    growth.pending = pool[Math.floor(roll / 100) % pool.length].id;
+  }
+  if (growth.pending) {
+    growth.foundAt = campaign.months;
+    growth.misses = 0;
+    chronicle(campaign, '遇见「' + TRAIL_BY_ID[growth.pending].title + '」。');
+  }
+}
+
+export function resolveEncounter(campaign, id, choice) {
+  const event = encounterNow(campaign);
+  const option = event?.id === id && event.choices.find(entry => entry.id === choice);
+  if (!option?.affordable) return '';
+  const growth = campaign.growth;
+  growth.seen[id] = choice;
+  growth.last = id;
+  growth.pending = null;
+  growth.ready = true;
+  if (id === 'first') growth.foundAt = campaign.months;
+  if (option.pledge) growth.pledgeMonth = campaign.months;
+  campaign.stones -= option.stones ?? 0;
+  campaign.favor -= option.favor ?? 0;
+  let message = event.title + ' · ' + option.name;
+  const result = option.result;
+  if (result && !result.sand) {
+    campaign.inventory[result.id] = 1;
+    const trait = inscribe(campaign, result.id, event.title, id + '/' + choice, result.trait);
+    message += ' · ' + ITEMS[result.id].name + ' ' + QUALITY[result.rank] + '「' + trait + '」';
+  }
+  const powder = (option.sand ?? 0) + (result?.sand ?? 0);
+  if (powder) { sand(campaign, powder); message += ' · 铭砂 +' + powder; }
+  if (option.study) {
+    const learned = teach(campaign, ...option.study);
+    if (learned) message += ' · ' + learned;
+  }
+  chronicle(campaign, message + '。');
+  return message;
+}
+
+export function newGrowthWalk(seed) {
+  const campaign = newCampaign(seed);
+  advanceOpening(campaign, 'lesson');
+  advanceOpening(campaign, 'guard');
+  makeChoice(campaign, 'essence', 'feed');
+  campaign.months = 228;
+  campaign.stones = 18;
+  campaign.favor = 5;
+  campaign.medicine = null;
+  campaign.choice.market = 'work';
+  expandBoard(campaign, 6);
+  for (const id of ['bell', 'lamp', 'flag', 'thunder', 'incense']) addRelic(campaign, id);
+  campaign.growth.sand = 6;
+  for (const path of Object.keys(STUDIES)) campaign.growth.study[path] = { points: 4, branch: null };
+  campaign.board = presetsFor(campaign).sword.board.slice();
+  campaign.path = 'sword';
+  chronicle(campaign, '三十五岁借来一套器囊，且试一段雁回游历。');
+  return campaign;
+}
+
+export function newCampaign(seed = "reference") {
   return {
     version: 1, months: 0, cultivation: 8, stones: 3, favor: 0, medicine: null,
     foundation: false, timeline: [], choice: {}, done: {}, battleCount: {}, seen: {},
     path: 'sword', tending: null, mastery: { sword: 0, swarm: 0, stone: 0 }, nurture: { hive: 0, vine: 0, stone: 0 },
     progression: true, spiritSlot: null, inventory: { twig: 1 }, board: ['twig', null],
     rivalBond: 0, boatBond: 0, rivalSawBell: false, response: null, tactic: 'guard', lastResult: null,
-    lateRun: false, conclusion: null, scouts: {},
+    lateRun: false, conclusion: null, scouts: {}, growth: freshGrowth(String(seed)),
   };
 }
 
@@ -902,7 +1370,23 @@ export function age(campaign) {
 }
 
 export function addRelic(campaign, id) {
-  campaign.inventory[id] = ITEMS[id].single ? (campaign.inventory[id] || 0) + 1 : 1;
+  const item = ITEMS[id];
+  if (item.single) {
+    campaign.inventory[id] = (campaign.inventory[id] || 0) + 1;
+    return;
+  }
+  if (campaign.inventory[id]) {
+    if (campaign.growth?.ready) {
+      sand(campaign, 1);
+      chronicle(campaign, '重得' + item.name + '，原器留存，来件换作一份铭砂。');
+    }
+    return;
+  }
+  campaign.inventory[id] = 1;
+  if (campaign.growth?.ready && ['bell', 'tide', 'lamp', 'stone', 'incense', 'flag'].includes(id)) {
+    const trait = inscribe(campaign, id, '初获鉴别', 'acquire');
+    chronicle(campaign, '鉴得良品' + item.name + '「' + trait + '」。');
+  }
 }
 
 function chronicle(campaign, text) {
@@ -931,6 +1415,13 @@ export function advanceTime(campaign, months, training = true) {
   if (oldNurture < 30 && campaign.nurture.hive >= 30) news.push('蜂后温养满三十年，多育出一只灵蜂。');
   if (oldAge < 66 && age(campaign) >= 66) news.push(campaign.boatBond ? '阿芦已将掌舵交给后辈，给你留了同一只船。' : '阿芦已离开渡口，旧船留在芦苇荡。');
   for (const line of news) chronicle(campaign, line);
+  if (training && months && growthAvailable(campaign) && campaign.growth?.ready) {
+    const total = (campaign.growth.trained[campaign.path] ?? 0) + months;
+    campaign.growth.trained[campaign.path] = total % 12;
+    const study = teach(campaign, campaign.path, Math.floor(total / 12));
+    if (study) news.unshift(study + '。');
+    considerEncounter(campaign, 'retreat', from);
+  }
   return news;
 }
 
@@ -997,6 +1488,9 @@ export function makeChoice(campaign, event, option) {
   }
   chronicle(campaign, CHOICES[event].options.find(entry => entry.id === option).name + '。');
   if (event === 'kiln') expandBoard(campaign, 6);
+  if (event === 'essence' && growthAvailable(campaign) && campaign.growth && !campaign.growth.ready) {
+    campaign.growth.pending = 'first';
+  }
   return '';
 }
 
@@ -1014,6 +1508,8 @@ export function canBattle(campaign, id, practice = false) {
 export function settleBattle(campaign, battle) {
   if (battle.practice || Object.hasOwn(TRIALS, battle.id) || battle.phase === 'playing' ||
       (campaign.progression && isOpening(battle.id))) return '';
+  if (battle.settled) return '';
+  battle.settled = true;
   const id = battle.id;
   campaign.seen[id] = true;
   campaign.battleCount[id] = (campaign.battleCount[id] || 0) + 1;
@@ -1035,6 +1531,22 @@ export function settleBattle(campaign, battle) {
     chronicle(campaign, ARENAS[id].name + '失利，调息一季。');
     return '调息一季。长线器物和修为仍在，此处可以换阵再来。';
   }
+  let study = '';
+  if (battle.growth && !campaign.growth.won[id] && !campaign.done[id]) {
+    const actions = battle.events.filter(event => event.side === 'you');
+    const trained = {
+      sword: actions.some(event => event.type === 'hit' && event.sword && event.target === 'body' && event.lost > 0),
+      swarm: actions.some(event => event.type === 'hit' && ['bee', 'split'].includes(event.effect) && event.lost > 0),
+      stone: actions.some(event => event.type === 'intercept') ||
+        actions.some(event => event.type === 'hit' && event.item === 'flag' && event.lost > 0),
+    };
+    campaign.growth.won[id] = true;
+    if (trained[battle.path]) {
+      study = teach(campaign, battle.path, 2);
+      if (study) chronicle(campaign, '实战参悟：' + study + '。');
+    }
+    sand(campaign, 1);
+  }
   if (!campaign.done[id]) {
     campaign.done[id] = true;
     campaign.stones += { crane: 6, toad: 4, kiln: 6, rival: 8 }[id] || 0;
@@ -1044,7 +1556,8 @@ export function settleBattle(campaign, battle) {
     if (id === 'rival') campaign.rivalBond++;
     const growth = ['toad', 'kiln'].includes(id) ? expandBoard(campaign, 6) : '';
     chronicle(campaign, ARENAS[id].name + '得胜。');
-    return '入手：' + ARENAS[id].reward + '。' + (growth ? ' ' + growth + '。' : '');
+    return '入手：' + ARENAS[id].reward + '。' + (growth ? ' ' + growth + '。' : '') +
+      (battle.growth ? ' 铭砂 +1。' : '') + (study ? ' ' + study + '。' : '');
   }
   campaign.stones += 1;
   return '复战得一枚灵石。';
@@ -1059,7 +1572,8 @@ export function buyRelic(campaign, id) {
 }
 
 export function travel(campaign, route) {
-  if (!campaign.choice.essence || campaign.conclusion) return '';
+  if (!campaign.choice.essence || campaign.conclusion || !['river', 'hills', 'convoy'].includes(route)) return '';
+  const from = campaign.months;
   if (route === 'convoy') {
     if (!campaign.lateRun) return '';
     campaign.lateRun = false;
@@ -1067,6 +1581,7 @@ export function travel(campaign, route) {
     campaign.stones += 5;
     addRelic(campaign, 'tide');
     chronicle(campaign, '用灵髓省下的时间赶上护送小会，得归潮剑。');
+    considerEncounter(campaign, route, from);
     return '赶上护送小会，得五石与归潮剑。';
   }
   const river = route === 'river';
@@ -1075,6 +1590,7 @@ export function travel(campaign, route) {
   campaign.stones += (river ? 2 : 4) + extra;
   campaign.favor += river ? 1 : 2;
   chronicle(campaign, river ? (extra ? '阿芦载你走旧水路，带回额外两石。' : '沿芦岸采药，稳稳回到渡口。') : '入山循废窑旧路，替陆蒲找齐材料。');
+  considerEncounter(campaign, route, from);
   return river ? '得' + (2 + extra) + '石与一份贡献。' : '得四石与两份贡献。';
 }
 
@@ -1114,7 +1630,7 @@ export function conclude(campaign) {
 }
 
 export function setup(ctx, players) {
-  return { player: players[0], campaign: newCampaign(), battle: null };
+  return { player: players[0], campaign: newCampaign(ctx?.random?.() ?? 'reference'), battle: null };
 }
 
 export function validateAction(state, playerId, action) {
@@ -1124,6 +1640,9 @@ export function validateAction(state, playerId, action) {
   switch (action.type) {
     case 'battle': return canBattle(campaign, action.id, action.practice);
     case 'choice': return Object.hasOwn(CHOICES, action.event) && pendingChoice(campaign) === action.event;
+    case 'encounter': return encounterNow(campaign)?.id === action.id;
+    case 'refine': return Boolean(previewRefine(campaign, action.id, action.replace)?.affordable);
+    case 'study': return growthAvailable(campaign) && Object.hasOwn(STUDIES, action.path);
     case 'advance': return Boolean(campaign.choice.essence) && Number.isInteger(action.months) && action.months > 0 && action.months <= 120;
     case 'preset': return Object.hasOwn(presetsFor(campaign), action.id);
     case 'attune': return canAttune(campaign) && (action.slot === null || inBoard(action.slot, campaign.board));
@@ -1150,6 +1669,9 @@ export function applyAction(state, playerId, action) {
       if (state.battle.phase !== 'playing') campaign.lastResult = settleBattle(campaign, state.battle);
       break;
     case 'choice': makeChoice(campaign, action.event, action.option); break;
+    case 'encounter': resolveEncounter(campaign, action.id, action.option); break;
+    case 'refine': refineRelic(campaign, action.id, action.replace); break;
+    case 'study': selectStudy(campaign, action.path, action.branch); break;
     case 'advance': advanceTime(campaign, action.months); break;
     case 'preset': {
       const preset = presetsFor(campaign)[action.id];
@@ -1168,7 +1690,7 @@ export function applyAction(state, playerId, action) {
     case 'exchange': exchangeMedicine(campaign, action.debt); break;
     case 'foundation': breakthrough(campaign); break;
     case 'conclude': conclude(campaign); break;
-    case 'restart': return setup(null, [state.player]);
+    case 'restart': return { ...setup(null, [state.player]), campaign: newCampaign(seedHash(campaign.growth.seed + '/restart')) };
   }
   return state;
 }
@@ -1272,6 +1794,20 @@ export function runSelfTests() {
   const guard = runBattle('guard', opener);
   check('third slot teaches the mirror at the bamboo strike', [guard.you.board.length,
     guard.events.some(event => event.type === 'block' && event.turn === 3)], [3, true]);
+  advanceOpening(opener, 'guard');
+  makeChoice(opener, 'essence', 'drink');
+  const quench = encounterNow(restoreGrowth(clone(opener)));
+  resolveEncounter(opener, 'first', 'blade');
+  opener.board = presetsFor(opener).sword.board;
+  const etched = startBattle('toad', opener);
+  while (etched.phase === 'playing') stepBattle(etched);
+  settleBattle(opener, etched);
+  const review = replayBattle(etched);
+  while (review.phase === 'playing') stepBattle(review);
+  check('encounter engraving, first victory insight and playback use a single rule path', [
+    quench.id, etched.rules, growthRecap(etched).find(event => event.key === 'vine/still')?.amount,
+    pathStudy(opener, 'sword').points, JSON.stringify(etched.events) === JSON.stringify(review.events),
+  ], ['first', 5, 7, 4, true]);
   let simulation = setup(null, ['player-1']);
   for (const step of referenceRoute()) {
     if (validateAction(simulation, 'player-1', step.action)) simulation = applyAction(simulation, 'player-1', step.action);

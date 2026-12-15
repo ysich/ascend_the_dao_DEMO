@@ -288,7 +288,7 @@ select { background: var(--tonal); color: var(--text); padding: 5px 7px; border-
 .attempt-comparison strong { color: var(--jade); }
 .slot.review-slot { background: var(--soil); }
 .analysis-log { max-height: 190px; overflow: auto; overscroll-behavior: contain; padding-right: 4px; }
-.toast { z-index: 5; position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); max-width: min(470px,calc(100% - 30px)); padding: 9px 15px; border-radius: 6px; background: #354b38; color: var(--text); box-shadow: 0 5px 25px #08140d99; }
+.toast { z-index: 5; position: fixed; pointer-events: none; bottom: 20px; left: 50%; transform: translateX(-50%); max-width: min(470px,calc(100% - 30px)); padding: 9px 15px; border-radius: 6px; background: #354b38; color: var(--text); box-shadow: 0 5px 25px #08140d99; }
 dialog { max-width: min(470px,calc(100% - 30px)); max-height: 85vh; overflow: auto; padding: 21px; border-radius: 9px; color: var(--text); background: var(--panel); box-shadow: 0 16px 80px #101a13; }
 dialog::backdrop { background: #101911bc; }
 dialog h2 { font-size: 25px; margin: 0 0 8px; }
@@ -451,4 +451,51 @@ dialog .actions-row { margin-top: 13px; }
     from { background: var(--gold); color: var(--ink); }
     48% { background: color-mix(in srgb,var(--jade) 35%,var(--tonal)); }
   }
+}
+
+/* The chronicle's paper, jade and ochre roles also distinguish the authored gear. */
+.growth-notice {
+  display: flex; flex-wrap: wrap; gap: 7px 12px; align-items: center;
+  margin: 12px 0; padding: 8px 11px; border-radius: 6px; background: var(--tonal);
+}
+.growth-notice div { display: grid; flex: 1 1 110px; }
+.growth-notice small, .growth-nav small, .growth-heading small, .study-row > small { color: var(--muted); font-size: 12px; }
+.growth-notice strong { color: var(--jade); font-family: var(--display); }
+.encounter-art { overflow: hidden; border-radius: 6px; margin-bottom: 12px; }
+.encounter-art svg { width: 100%; height: auto; display: block; max-height: 145px; }
+.growth-nav { margin: 0 0 12px !important; }
+.growth-nav small { margin-inline-start: auto; }
+.growth-rows, .trait-list { display: grid; gap: 8px; }
+.study-row, .relic-detail { padding-block: 11px; border-top: 1px solid var(--rim); }
+.growth-heading, .relic-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.growth-heading { margin-bottom: 6px; }
+.growth-heading h3 { margin: 0; font-family: var(--display); }
+.growth-heading > span { color: var(--jade); }
+.growth-heading > .icon { width: 26px; height: 26px; }
+.growth-heading .tag-button { margin-inline-start: auto; }
+.study-row .choice-list { margin: 6px 0; }
+.study-branch[aria-pressed="true"] { background: var(--soil); }
+.study-branch[aria-pressed="true"] strong, .growth-effect { color: var(--jade); }
+.relic-picker { margin-bottom: 10px; }
+.trait-list { padding: 0; margin: 8px 0 11px; list-style: none; }
+.trait-list li { display: flex; flex-wrap: wrap; gap: 3px 8px; color: var(--muted); font-size: 12px; }
+.trait-list strong { color: var(--gold); }
+.trait-list small { color: var(--jade); }
+.quality, .relic .quality, .slot .quality {
+  display: inline-flex; gap: 4px; align-items: center; color: var(--muted);
+  white-space: nowrap; font: 700 11px/1.4 var(--sans);
+}
+.quality[data-rank="1"] { color: var(--jade); }
+.quality[data-rank="2"] { color: var(--gold); }
+.quality i { display: inline-block; width: 8px; height: 8px; border: 1px solid currentColor; transform: rotate(45deg); }
+.quality[data-rank="1"] i { background: currentColor; }
+.quality[data-rank="2"] i { background: currentColor; box-shadow: inset 0 0 0 1px var(--panel), inset 0 0 0 2px currentColor; }
+.slot > .icon, .relic > .icon { width: 23px; height: 23px; }
+.growth-recap { margin-block: 8px; color: var(--jade); }
+.growth-recap summary { cursor: pointer; padding: 4px 0; }
+.growth-recap .choice-list { margin-top: 4px; max-height: 170px; overflow: auto; }
+@media (max-width: 500px) {
+  .growth-heading { gap: 6px; }
+  .slot > .icon, .relic > .icon { width: 20px; height: 20px; }
+  .growth-nav small { margin-inline-start: 0; }
 }

@@ -45,22 +45,64 @@ function mountain(ctx, random, y, color, light, points) {
   ctx.lineTo(coordinates.at(-1)[0], y);
   ctx.closePath();
   ctx.save();
-  ctx.fillStyle = gradient(ctx, Math.min(...coordinates.map(point => point[1])), y, [[0, color], [1, light]]);
+  const summit = Math.min(...coordinates.map(point => point[1]));
+  ctx.fillStyle = gradient(ctx, summit, y, [[0, color], [.54, light], [.81, light + '9a'], [1, light + '00']]);
   ctx.fill();
   ctx.clip();
-  for (let j = 0; j < 230; j++) {
+  for (let j = 0; j < 660; j++) {
     const x = random() * W;
     const i = coordinates.findIndex(point => point[0] > x);
     if (i < 1) continue;
     const [a, b] = [coordinates[i - 1], coordinates[i]];
     const height = a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]);
-    const top = height + (y - height) * random();
-    const length = 12 + random() * 88;
-    ctx.strokeStyle = j % 3 ? 'rgba(231,222,166,.072)' : 'rgba(6,35,37,.14)';
-    ctx.lineWidth = .5 + random() * 3;
-    ctx.beginPath(); ctx.moveTo(x, top); ctx.quadraticCurveTo(x - length * .24, top + length * .36, x - length * .67, top + length); ctx.stroke();
+    const top = height + (y - height) * random() ** 1.5;
+    const length = 7 + random() * 50;
+    ctx.globalAlpha = Math.max(0, (1 - (top - summit) / (y - summit)) * (.3 + random() * .6));
+    ctx.strokeStyle = j % 4 ? 'rgba(17,58,48,.24)' : 'rgba(241,229,177,.38)';
+    ctx.lineWidth = .4 + random() * 2.3;
+    ctx.beginPath();
+    ctx.moveTo(x, top);
+    ctx.bezierCurveTo(x + length * .14, top + length * .26, x - length * .45, top + length * .57, x - length * .61, top + length);
+    ctx.stroke();
+    if (j % 6 === 0) oval(ctx, x, top, 2 + random() * 5, 1 + random() * 2, 'rgba(35,70,51,.36)', -.18);
+  }
+  ctx.globalAlpha = 1;
+  for (let index = 1; index < coordinates.length - 1; index++) {
+    const [x, top] = coordinates[index];
+    const height = Math.min(y - top, 119);
+    ctx.strokeStyle = 'rgba(21,57,50,.13)';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(x + 6, top);
+    ctx.bezierCurveTo(x + 1, top + height * .23, x - 29, top + height * .51, x - 54, top + height * .84);
+    ctx.stroke();
   }
   ctx.restore();
+}
+
+// The vignettes reuse the ferry landscape and give each event its own ink foreground.
+const VIGNETTES = {
+  first: '<path d="M129 102 168 71 234 61 337 84 388 121 130 123Z" fill="#486d5d"/><path d="M165 104 198 78 238 72 309 85 355 107 302 111 268 104 230 115Z" fill="#76917a"/><path d="M202 96 236 83 271 85 M271 95l48 10" fill="none" stroke="#aabc90"/><path d="M171 78 337 40l17-1-11 7-166 38-10 10-14-2Z" fill="#e8d79d" stroke="#494c37"/><path d="m179 78 19 13m-27-8-17 8" stroke="#c49658" stroke-width="3"/>',
+  reed: '<path d="M179 120c29-9 122-20 153-3" fill="none" stroke="#b8a879" stroke-width="3"/><path d="M226 116q-9-20 9-32 2-17 25-18 31 2 33 21 13 15 2 27Z" fill="#ae8954" stroke="#e0bf77" stroke-width="2"/><path d="M223 104h77m-75-9h74m-69-9h61m-43 27q8-13 18 0" fill="none" stroke="#765c46"/>',
+  ferryman: '<path d="m300 71-90 36-9-2 5-6 84-33 11-9 12 1Z" fill="#e9d3a0"/><path d="m365 68-73-38-113 38 121-11Z" fill="#536b58" stroke="#c8bc86"/><path d="m291 33 10 72" stroke="#765337" stroke-width="5"/>',
+  kilnAsh: '<path d="m189 116 6-63 15-13 70-4 35 25 7 55Z" fill="#536d5b" stroke="#ab9c70" stroke-width="3"/><path d="M226 115V75q24-39 53 0v40" fill="#293f36"/><path d="m242 112 6-24 15-2 7 26m-26-25-1-11 8-7 10 2 5 10-6 6" fill="#a6956c"/><path d="M196 97h24m60-29h24m-89-13 30-2m40 50 32-2" stroke="#8a9473"/>',
+  watch: '<path d="M263 39v62m-13-50q13-18 26 0v32q-13 13-26 0Z" stroke="#a89061" stroke-width="2" fill="#d4a263"/><path d="M253 55h19m-19 25h19m-9 11v13" stroke="#efcf8a"/><path d="M209 114q40-11 74-3 36 5 81-4" stroke="#8e9c78" fill="none"/>',
+  craneFeather: '<path d="M183 100Q207 78 234 58q28-25 73-29-9 20-42 43l24-8q-14 16-52 25l-19 15Z" fill="#eee1af" stroke="#738b75"/><path d="M179 113q23-24 87-67m-50 40-2-16m20 7 29-7m-10-8 10-17" stroke="#9f9774" fill="none"/>',
+  lantern: '<path d="M211 95q38 15 76-6-5 26-39 25-30-2-37-19Zm29 18-7 10h32l-10-10Z" fill="#ae8454" stroke="#e1c189" stroke-width="2"/><path d="M239 96q-20-21 9-38 4-6 6-16 22 27 6 51-8 9-21 3Z" fill="#e6b874"/><path d="M248 99q-7-12 5-23 10 14 1 24Z" fill="#f8e2a2"/>',
+  incense: '<path d="M230 104h60l-12 14h-37Z" fill="#8e774f" stroke="#d5b982"/><path d="m254 103-3-21m12 21 4-28m-18 4q-21-10-7-19 11-7 4-24m21 38q13-14 2-20" stroke="#e1d29e" stroke-width="2" fill="none"/><path d="M290 51q12-10 24 1 4-12 17-15-12 11-15 20l4 6-13-5Z" fill="#496b5b"/>',
+  flag: '<path d="M226 119V35m0 3q38-13 86 1-14 13 0 33-45-10-86 3" fill="#687d61" stroke="#bda570" stroke-width="3"/><path d="m273 39-15 16h12l-13 14 27-18h-12l6-12" fill="#e5c88c"/><path d="M184 120q32-22 62 0m35 0 30-13 40 13" fill="#557868"/>',
+  echo: '<path d="M266 31v18m-12-1q14-9 24 0 9 12 10 32l9 14q-29 13-62 0l10-13q-1-22 9-33Zm3 52q6 19 14 0" fill="#b48a53" stroke="#e3c489" stroke-width="2"/><path d="m264 60 6-4 7 4v8l-7 4-6-4Zm-13 9 6-4 6 4v8l-6 4-6-4Z" fill="none" stroke="#ead19b"/>',
+};
+
+export function encounterArt(id) {
+  return '<svg viewBox="0 0 500 134" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">' +
+    '<defs><linearGradient id="paper-dawn" x2="0" y2="1"><stop stop-color="#8ca094"/><stop offset=".72" stop-color="#d6c899"/><stop offset="1" stop-color="#80927a"/></linearGradient>' +
+    '<linearGradient id="paper-hill" x2="0" y2="1"><stop stop-color="#5c7e6d"/><stop offset="1" stop-color="#a1ae86" stop-opacity=".24"/></linearGradient></defs>' +
+    '<path d="M0 0h500v134H0Z" fill="url(#paper-dawn)"/><circle cx="363" cy="36" r="21" fill="#e6d5a2"/>' +
+    '<path d="M0 64Q46 43 69 54T133 38T194 65Q214 49 249 71T306 75Q352 97 391 53T443 51Q467 29 500 33v71H0Z" fill="url(#paper-hill)"/>' +
+    '<path d="M0 74Q80 66 180 86T377 92Q453 80 500 83M0 93q96-4 186 8m234-2 80-5m-101 20h-75" fill="none" stroke="#e4d9ac" stroke-opacity=".6"/>' +
+    '<path d="M0 134V103l40-12 68 26 36-4 29 21Zm500 0v-35l-42-2-76 28-43 9Z" fill="#4b6a57"/>' +
+    '<path d="M17 115q0-22-9-33m20 30q5-26 15-38m-6 37q10-14 20-18m399 23q-9-16-17-21m23 20 4-35m5 32q4-15 18-24" fill="none" stroke="#c1af79" stroke-width="2"/>' +
+    (VIGNETTES[id] ?? VIGNETTES.first) + '</svg>';
 }
 
 function pine(ctx, x, y, scale, lean, random, ink = '#183432') {
@@ -99,7 +141,7 @@ function boat(ctx, x, y, scale, sail = true) {
   ctx.restore();
 }
 
-function scenery(ctx, mode, evening) {
+function scenery(ctx, mode, evening, reflection) {
   const random = rng(mode === 'valley' ? 422 : 309);
   const valley = mode === 'valley';
   ctx.fillStyle = gradient(ctx, 0, H, [[0, '#607b73'], [.31, '#c8c29b'], [.57, '#b2b58c'], [1, '#395748']]);
@@ -126,7 +168,22 @@ function scenery(ctx, mode, evening) {
     ctx.save(); ctx.translate(x, y); ctx.scale(4, .56); ctx.translate(-x, -y);
     ctx.fillStyle = fog; ctx.fillRect(x - 100, y - 100, 200, 200); ctx.restore();
   }
-  path(ctx, 'M0 426Q222 405 450 415Q560 398 709 419Q948 418 1200 405V597H0Z', gradient(ctx, 405, 590, [[0, 'rgba(169,182,141,.66)'], [.29, '#a0aa84'], [1, '#506b59']]));
+  const reflected = reflection.getContext('2d');
+  reflected.clearRect(0, 0, W, H);
+  for (let offset = 0; offset < 117; offset += 2) {
+    const shift = Math.sin(offset * .28) * (1 + offset * .048);
+    reflected.drawImage(ctx.canvas, 0, Math.max(0, 415 - offset * 3), W, 4, shift, offset, W, 2);
+  }
+  path(ctx, 'M0 425Q222 413 450 417Q560 410 709 422Q948 421 1200 414V597H0Z',
+    gradient(ctx, 410, 590, [[0, 'rgba(204,204,154,.49)'], [.35, '#9da886'], [1, '#426658']]));
+  ctx.save();
+  ctx.globalAlpha = .42;
+  ctx.drawImage(reflection, 0, 416);
+  ctx.restore();
+  ctx.fillStyle = gradient(ctx, 418, 538, [[0, '#bdc5a124'], [.42, '#bbbe963a'], [1, '#749076a8']]);
+  ctx.fillRect(0, 418, W, 120);
+  path(ctx, 'M-10 442Q101 434 218 439T459 441Q565 436 625 443 M771 458q151-8 354-4 M191 472q110-6 253-2',
+    null, '#d7d5a58a', 1.2);
   for (let i = 0; i < 420; i++) {
     const y = 421 + Math.pow(random(), 1.6) * 158;
     const x = random() * W;
@@ -135,9 +192,9 @@ function scenery(ctx, mode, evening) {
     ctx.fillRect(x, y, length, .4 + random() * 1.5);
   }
   if (!valley) {
-    boat(ctx, 824, 461, .88, true);
-    boat(ctx, 661, 424, .27, true);
-    boat(ctx, 1054, 439, .29, false);
+    boat(ctx, 1038, 421, .63, true);
+    boat(ctx, 620, 425, .29, true);
+    boat(ctx, 458, 440, .24, false);
   }
   path(ctx, 'M0 532L84 505 161 527 235 513 326 544 394 529 485 549 577 536 674 552 768 526 825 543 958 518 1045 523 1200 472V650H0Z', '#3b5848');
   path(ctx, 'M0 566L108 536 174 561 277 539 352 567 484 556 551 572 677 557 751 571 824 558 927 534 1023 542 1121 509 1200 526V650H0Z', gradient(ctx, 525, H, [[0, '#746e51'], [.46, '#4a5746'], [1, '#1b332f']]));
@@ -172,6 +229,21 @@ function scenery(ctx, mode, evening) {
       ctx.restore();
     }
   }
+  for (const [x, y, scale] of [[43, 621, 1.2], [174, 608, .7], [400, 605, .55], [952, 606, .62], [1145, 612, 1.35]]) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale);
+    path(ctx, 'M-62 8Q-35-10-17-7L-3-12 42-7 53 4 17 14-33 12Z', '#40584a', '#909472', 1);
+    path(ctx, 'M-53 6-19 0-8-6 12-7 39-3M-32 10 23 7 48 3', null, '#829476', 1.1);
+    for (let blade = 0; blade < 12; blade++) {
+      const root = -32 + random() * 65;
+      const height = 18 + random() * 48;
+      const lean = -34 + random() * 72;
+      ctx.strokeStyle = blade % 3 ? '#7f996b' : '#b2ae72';
+      ctx.lineWidth = .9 + random() * 1.4;
+      ctx.beginPath(); ctx.moveTo(root, 5); ctx.quadraticCurveTo(root + lean * .12, -height * .65, root + lean, -height); ctx.stroke();
+      if (blade % 4 === 0) oval(ctx, root + lean - 1, -height - 3, 2.3, 7.8, '#b7a775', lean * .021);
+    }
+    ctx.restore();
+  }
   pine(ctx, 68, 586, 1.52, 1, random);
   pine(ctx, 1144, 557, 1.42, -1, random, '#193731');
   pine(ctx, 1086, 510, .67, -1, random);
@@ -191,9 +263,9 @@ function person(ctx, x, y, scale, flip, variant, pose, time, recoil = 0) {
   const gold = variant === 'rival';
   const wind = variant === 'wind';
   const moving = reducedMotion.matches ? 0 : Math.sin(time * 4 + (gold ? 2 : 0));
-  const cloth = wind ? '#77969a' : gold ? '#926747' : '#92bea2';
-  const light = wind ? '#b4cfc1' : gold ? '#c89866' : '#c4d6a9';
-  const shade = wind ? '#355a59' : gold ? '#403c30' : '#457d70';
+  const cloth = wind ? '#77969a' : gold ? '#a07250' : '#59a18c';
+  const light = wind ? '#b4cfc1' : gold ? '#e1b479' : '#e2dfb2';
+  const shade = wind ? '#355a59' : gold ? '#563b34' : '#28675c';
   ctx.save(); ctx.translate(x, y); ctx.scale(scale * flip, scale);
   oval(ctx, 0, -1, 46, 9, 'rgba(18,38,30,.43)');
   const reach = Math.max(0, pose);
@@ -207,10 +279,18 @@ function person(ctx, x, y, scale, flip, variant, pose, time, recoil = 0) {
   } else path(ctx, 'M-25 -46Q-28 -22 -36 -6L-51 -1Q-53 4 -42 6L-20 1 -7 -31 9 -24 18 -6 38 -2Q43 0 40 5L14 5 -5 -12Z', '#253d34', '#182e29', 2.7);
   path(ctx, 'M-18 -82Q-32 -60 -31 -45L-49 -14Q-27 -12 -12 -21L-1 -39 5 -14Q24 -9 41 -19L24 -58 20 -84Z', cloth, '#2b4b40', 2.2);
   path(ctx, 'M-17 -53L-28 -24 -39 -15 M-8 -52L-15 -25 M11 -47L23 -18 M18 -60L34 -24', null, shade, 2.7);
+  path(ctx, 'M-23-55Q-21-38-36-18L-47-16M-10-53Q-18-28-20-24M15-54Q28-29 38-20', null, light, 1.5);
+  path(ctx, 'M-18-60Q-17-24-46-1L-19-8Q1-24-1-51Z', shade, '#243d34', 1.2);
+  path(ctx, 'M-9-49Q-17-24-36-11', null, '#d6bd81', 1.1);
   path(ctx, 'M-23 -58Q-3 -52 23 -57L23 -50Q3 -45 -25 -52Z', gold ? '#474639' : '#304d43', '#e1c182', 1.6);
   path(ctx, 'M-17 -106Q-1 -113 10 -104L24 -94 19 -68Q3 -58 -18 -68L-27 -88Z', cloth, '#27443a', 2.2);
   path(ctx, 'M-11 -108Q2 -100 15 -97L2 -73 -7 -60 M-2 -111L10 -98 -11 -82', null, light, 3);
   path(ctx, 'M10 -101Q21 -102 29 -92L43 -78 38 -63Q31 -62 27 -71L12 -81 8 -94Z', cloth, '#345c4d', 2);
+  path(ctx, 'M17-97q7 14 23 18l-4 12q-15-9-24-20Z', light, shade, 1.4);
+  path(ctx, 'M36-80l-6 9m10-7-5 11M15-94l11 8', null, '#a48c60', 1.2);
+  path(ctx, 'M-13-104 0-97-8-78-19-83Z', '#254a40', '#bca46e', 1);
+  path(ctx, 'M-6-103 4-110 13-102 6-90Z', light, shade, 1.2);
+  oval(ctx, 1, -53, 4, 3.5, '#d6bd81');
   path(ctx, 'M42 -78L52 -78 58 -74 55 -68 46 -67 39 -71Z', '#d8b884', '#534e40', 1.3);
   path(ctx, 'M-20 -102Q-37 -98 -39 -82L-34 -72 -23 -73 -15 -88Z', shade, '#29493f', 2);
   path(ctx, 'M-12 -117Q-17 -134 -6 -140Q11 -145 19 -134L20 -128 25 -123 19 -120 16 -113Q7 -109 1 -117L-3 -108Z', '#d6b889', '#303e33', 1.6);
@@ -505,6 +585,13 @@ function castEffect(ctx, event, progress, fromX, toX, ground, unitPositions) {
   }
   if ((event.lost ?? event.amount) > 0 && !['wind', 'split'].includes(event.effect)) {
     ctx.globalAlpha = 1;
+    if (event.effect === 'sword' && impact(progress)) {
+      ctx.save();
+      ctx.translate(toX, cy);
+      ctx.globalAlpha = impact(progress);
+      path(ctx, 'M0-13 3-3 16 0 3 3 0 13-3 3-16 0-3-3Z', '#ffedba', '#ba9059', 1);
+      ctx.restore();
+    }
     if (event.effect !== 'bee' || event.defeated) burst(ctx, toX, cy, progress, direction,
       event.effect === 'lightning' ? '#fff0a6' : '#f2cf82', heavy(event));
     else if (impact(progress)) {
@@ -564,6 +651,9 @@ export function createScenery(canvas, getFrame) {
   backdrop.width = canvas.width = W;
   backdrop.height = canvas.height = H;
   const painted = backdrop.getContext('2d');
+  const reflection = document.createElement('canvas');
+  reflection.width = W;
+  reflection.height = 117;
   let key = '';
   let last = 0;
   let fps = 60;
@@ -577,7 +667,7 @@ export function createScenery(canvas, getFrame) {
     last = now;
     const next = mode + evening;
     if (next !== key) {
-      scenery(painted, mode, evening);
+      scenery(painted, mode, evening, reflection);
       key = next;
     }
     const ctx = context;
@@ -638,7 +728,7 @@ export function createScenery(canvas, getFrame) {
     ctx.save();
     ctx.translate(shake, 0);
     ctx.globalAlpha = battle?.you.hp === 0 && progress >= CONTACT ? 1 - .65 * clamp((progress - CONTACT) * 3) : 1;
-    person(ctx,left,front+27,state.opening?1.52:1.24,1,'you',poses.you,time,struck.you);
+    person(ctx,left,front+27,state.opening?1.52:1.37,1,'you',poses.you,time,struck.you);
     ctx.globalAlpha = 1;
     if (state.opening) {
       relicBox(ctx, 939, front+28, 1.17, Math.sin(time*3)*.6);
@@ -650,7 +740,7 @@ export function createScenery(canvas, getFrame) {
       else if (state.encounter === 'reedscreen') person(ctx,right,front+24,1.2,-1,'wind',poses.foe,time,struck.foe);
       else if (state.encounter === 'furnace') furnace(ctx,right + struck.foe * 12,front+27,poses.foe,charged ? 1 : 0,battle?.foe.enraged);
       else if (state.encounter === 'kiln') golem(ctx,right,front+20,-1,poses.foe);
-      else if (state.encounter !== 'toad') person(ctx,right,front+24,1.19,-1,'rival',poses.foe,time,struck.foe);
+      else if (state.encounter !== 'toad') person(ctx,right,front+24,1.31,-1,'rival',poses.foe,time,struck.foe);
       ctx.globalAlpha = 1;
     } else if (mode !== 'home') {
       person(ctx, 902, front+22, .88, -1, 'rival', 0, time);

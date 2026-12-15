@@ -158,6 +158,7 @@ try {
   await mobile.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
   const existing = newCampaign();
   delete existing.progression;
+  delete existing.growth;
   existing.board = ['vine', null, 'mirror', null, 'hive', null, null, null];
   existing.months = 360;
   existing.stones = 37;
@@ -174,7 +175,9 @@ try {
   const phone = controls(mobile, true);
   await phone.click('continue');
   const before = await phone.save();
-  assert.deepEqual(JSON.parse(before).campaign, existing);
+  const { growth, ...migrated } = JSON.parse(before).campaign;
+  assert.deepEqual(migrated, existing);
+  assert.equal(growth.pending, 'first');
   await phone.click('trial');
   await phone.click('trial-foe', 'furnace');
   await phone.click('preset', 'stone');
@@ -202,7 +205,7 @@ try {
   assert.ok(await mobile.$('[data-action="tab"][data-id="routes"][aria-pressed="true"]'));
   await mobile.reload();
   await phone.click('continue');
-  assert.deepEqual(JSON.parse(await phone.save()).campaign, existing);
+  assert.deepEqual(JSON.parse(await phone.save()).campaign, { ...existing, growth });
   console.log('390×844 touch: reduced motion, pause, second boss win, prior tab and byte-for-byte old save retained after reload.');
 
   assert.deepEqual(issues, []);
