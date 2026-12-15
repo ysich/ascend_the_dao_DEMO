@@ -13,6 +13,7 @@ export const ITEMS = {
   mirror: { name: '护身镜', mark: '镜', kind: 'guard', cost: 1, text: '展开二十四点护体，持续本息及下一息。' },
   flag: { name: '蓄雷阵旗', mark: '旗', kind: 'stone', cost: 3, span: 2, text: '占相连两格。蓄势后雷击本体二十八点，并打击在场随从。' },
   seal: { name: '封铃符', mark: '封', kind: 'talisman', cost: 1, single: true, text: '封住对方下一次发声法器，最长八息。触发后消耗一张。' },
+  twig: { name: '青竹剑', mark: '剑', kind: 'sword', cost: 1, text: '耗一气，直伤本体二十四点。每圈配一格吐纳，可一直出手。' },
   reeds: { name: '竹哨', cost: 1, text: '教习出手' },
   gale: { name: '扫谷罡风', cost: 1, text: '击散所有在场灵蜂' },
   gulp: { name: '吞苗', cost: 1, text: '灵蜂离场时啃食药苗' },
@@ -21,7 +22,7 @@ export const ITEMS = {
   needle: { name: '芦针', cost: 2, text: '从护卫身后刺出，石傀可拦' },
   surge: { name: '翻潮重槌', cost: 2, text: '提前一息蓄力，裂炉后可越过前排' },
 };
-export const RELICS = Object.keys(ITEMS).slice(0, 12);
+export const RELICS = [...Object.keys(ITEMS).slice(0, 12), 'twig'];
 export const PATHS = { sword: '听潮剑诀', swarm: '养蜂经', stone: '叠山阵法' };
 export const ARENAS = {
   lesson: { name: '渡口试手', foe: '许照水', place: '雁回渡', hp: 64, max: 8, danger: [3, 4], board: [null, null, 'reeds', null, null, null, 'reeds', null], notes: ['许照水让你三招。此战输赢都可继续。', '第三息竹哨起手。第二息留空回气，第三息让护身镜与竹哨同息亮起。'], reward: '三枚灵石 · 打开蜂箱' },
@@ -30,6 +31,63 @@ export const ARENAS = {
   crane: { name: '玉髓芝之争', foe: '守谷鹤妖', place: '药谷', hp: 90, max: 8, danger: [4, 4], board: [null, null, null, 'gale', null, null, null, null], notes: ['第四息风起，凡在场的灵蜂尽数吹散。归巢的蜂躲得过。', '第八息末鹤妖衔芝飞走。此战只争主药，鹤妖无普通攻击。'], reward: '玉髓芝 · 六枚灵石 · 两份贡献' },
   rival: { name: '潮前再约', foe: '许照水', place: '雁回渡', hp: 136, max: 32, danger: [5, 6], board: ['mirror', null, null, 'cut', null, 'cut', null, null], notes: ['许照水以镜护起手，第四、六息断水斩向本体。', '筑基后可多带一器。先用石傀稳住，或借聚灵盏维持连剑。'], reward: '潮上回信 · 八枚灵石' },
 };
+export const OPENING = {
+  lesson: { ...ARENAS.lesson, hp: 42, max: 4, danger: [3, 3], board: [null, null, 'reeds', null],
+    notes: ['剑耗一气，空格回一气。两格走完，就回到起点。', '许照水第三息才出手。试完即开第三格，输赢都能继续。'] },
+  guard: { name: '渡口照镜', foe: '许照水', place: '雁回渡', hp: 64, max: 6, danger: [3, 3],
+    board: [null, null, 'reeds', null, null, null],
+    notes: ['第三息竹哨攻来。镜先于伤害结算，第二、三息亮镜都能挡。', '把镜放到第一格再试，看看竹哨落下时护体是否还在。'], reward: '开第四格 · 取青藤剑' },
+};
+const GROWTH = {
+  3: '第三格开启 · 得护身镜，可预判下一招',
+  4: '第四格开启 · 得青藤剑，可试飞剑与蜂群',
+  6: '第五、六格开启 · 得石傀与一道聚灵印',
+  8: '第七、八格开启 · 可带第四件常驻法器',
+};
+export const isOpening = id => Object.hasOwn(OPENING, id);
+export function arenaFor(id, campaign) {
+  if (!campaign.progression) return ARENAS[id];
+  if (isOpening(id)) return OPENING[id];
+  if (id === 'toad') return { ...ARENAS.toad, hp: 78 };
+  if (id === 'rival') return { ...ARENAS.rival, hp: 126, guardHp: 34, danger: [4, 6],
+    board: ['mirror', null, null, 'cut', null, 'surge', null, null],
+    notes: ['芦卫拦普通攻击，飞剑直击本体，阵旗可以同时打两处。', '第四息断水，第五息蓄力，第六息重槌。过半血线后重槌直击本体。'] };
+  return ARENAS[id];
+}
+
+export const growthText = slots => GROWTH[slots] || '';
+export function expandBoard(campaign, slots) {
+  if (!campaign.progression || slots <= campaign.board.length) return '';
+  campaign.board = campaign.board.concat(Array(slots - campaign.board.length).fill(null));
+  for (const id of { 3: ['mirror'], 4: ['vine'], 6: ['stone'], 8: [] }[slots]) addRelic(campaign, id);
+  const text = growthText(slots);
+  chronicle(campaign, text + '。');
+  return text;
+}
+
+export function advanceOpening(campaign, id) {
+  if (!isOpening(id) || campaign.done[id]) return '';
+  campaign.done[id] = true;
+  campaign.seen[id] = true;
+  if (id === 'lesson') {
+    campaign.stones += 3;
+    for (const item of ['hive', 'drum']) addRelic(campaign, item);
+    chronicle(campaign, '渡口试手毕，阿芦把湿漉漉的蜂箱交给了你。');
+    return expandBoard(campaign, 3) || '取得蜂房与花鼓，许照水留下三枚灵石。';
+  }
+  return expandBoard(campaign, 4);
+}
+
+export function newOpening() {
+  return newCampaign();
+}
+
+export function attune(campaign, slot) {
+  if (!campaign.progression || campaign.board.length < 6 || (slot !== null &&
+      (!inBoard(slot, campaign.board) || boardCells(campaign.board)[slot]))) return false;
+  campaign.spiritSlot = campaign.spiritSlot === slot ? null : slot;
+  return true;
+}
 export const TRIALS = {
   reedscreen: { name: '芦关双阵', foe: '青蓑风师', place: '试剑台', hp: 110, max: 16, danger: [4, 4],
     board: ['mirror', null, null, 'gust', null, null, 'needle', null], guardHp: 56,
@@ -71,34 +129,62 @@ export const MILESTONES = [
   { year: 46, name: '玉髓芝花期' }, { year: 56, name: '阿芦修船' }, { year: 76, name: '甲子潮' },
 ];
 const other = side => side === 'you' ? 'foe' : 'you';
-const nextSlot = index => (index + 1) % 8;
-const emptyBoard = () => Array(8).fill(null);
+const nextSlot = (index, board) => (index + 1) % board.length;
 const clone = value => JSON.parse(JSON.stringify(value));
-const inBoard = slot => Number.isInteger(slot) && slot >= 0 && slot < 8;
+const inBoard = (slot, board) => Number.isInteger(slot) && slot >= 0 && slot < board.length;
 
 export function boardCells(board) {
   return board.map((id, index) => {
     if (id) return { id, start: index, charge: ITEMS[id]?.span === 2 };
-    const previous = (index + 7) % 8;
+    const previous = (index + board.length - 1) % board.length;
     return ITEMS[board[previous]]?.span === 2 ? { id: board[previous], start: previous, follow: true } : null;
   });
 }
 
 export function boardError(board, campaign) {
+  if (board.length !== campaign.board.length) return '周天盘格数不符。';
   const equipped = board.filter(Boolean);
   const singles = equipped.filter(id => ITEMS[id]?.single).length;
   if (equipped.some(id => !campaign.inventory[id])) return '器囊里没有这件法器。';
   if (new Set(equipped).size !== equipped.length) return '同一件器物只能放一次。';
   if (singles > 1) return '周天盘只容一张一次性符箓。';
   if (equipped.length - singles > (campaign.formationSlots ?? (campaign.foundation ? 4 : 3))) return '神识已满，先收下一件常驻法器。';
-  if (board.some((id, slot) => ITEMS[id]?.span === 2 && board[nextSlot(slot)])) return '大件须占相邻两格，腾出后一格再试。';
+  if (board.some((id, slot) => ITEMS[id]?.span === 2 && board[nextSlot(slot, board)])) return '大件须占相邻两格，腾出后一格再试。';
   return '';
+}
+
+export function presetsFor(campaign) {
+  if (!campaign.progression) return PRESETS;
+  const length = campaign.board.length;
+  const fill = (...cells) => cells.concat(Array(length - cells.length).fill(null));
+  if (length === 2) return {
+    trial: { name: '先出剑', board: fill('twig', null) },
+    breathe: { name: '先吐纳', board: fill(null, 'twig') },
+  };
+  if (length === 3) return {
+    guard: { name: '第三息举镜', board: fill('twig', null, 'mirror') },
+    early: { name: '第一息举镜', board: fill('mirror', null, 'twig') },
+  };
+  if (length === 4) return {
+    sword: { name: '青藤直取', board: fill(null, 'twig', null, 'vine') },
+    swarm: { name: '蜂鼓守苗', board: fill('hive', null, 'drum', null) },
+  };
+  if (length === 6) return {
+    sword: { name: '轻重双剑', board: fill('vine', null, 'twig', null, campaign.inventory.thunder ? 'thunder' : null, null) },
+    swarm: { name: '归巢追击', board: fill('hive', null, 'bell', null, 'drum', null) },
+    stone: { name: '石傀守前', board: fill('stone', null, null, 'vine', null, null) },
+  };
+  return {
+    counter: { name: '石傀接剑', board: [null, null, 'twig', null, 'mirror', 'stone', null, 'vine'] },
+    ...PRESETS,
+  };
 }
 
 export function arrange(campaign, source, target) {
   const board = campaign.board.slice();
   const cells = boardCells(board);
-  const origin = inBoard(source) ? cells[source]?.start : null;
+  if (target !== null && !inBoard(target, board)) return { error: '这一格还未开通。' };
+  const origin = inBoard(source, board) ? cells[source]?.start : null;
   const id = typeof source === 'string' ? source : board[origin];
   if (!id) return { error: '先点选要移动的法器。' };
   if (target === null) {
@@ -114,55 +200,59 @@ export function arrange(campaign, source, target) {
   return error ? { error } : { board };
 }
 
-export function predict(board) {
-  let qi = 2;
-  return boardCells(board).map((cell, index) => {
-    let missing = 0;
-    if (!cell) qi = Math.min(4, qi + 1);
-    else if (!cell.charge && !(cell.follow && index === 0)) {
-      const cost = ITEMS[cell.id].cost;
-      if (cost > qi) missing = cost - qi;
-      else qi = Math.min(4, qi - cost + (cell.id === 'lamp' ? 3 : 0));
-    }
-    return { qi, missing };
-  });
-}
-
-function sideState(hp, board) {
-  return { hp, maxHp: hp, qi: 2, shield: 0, shieldUntil: 0, sealUntil: 0, markUntil: 0, brand: 0, units: [], spent: [], skip: {}, charged: null, board: board.slice() };
-}
-
-function battleFoe(id, hp, board) {
-  const foe = sideState(hp, board);
-  if (TRIALS[id]?.guardHp) {
-    const life = TRIALS[id].guardHp;
-    foe.units.push({ id: 1, kind: 'guard', hp: life, maxHp: life, returnAt: 0 });
+export function predict(campaign, id) {
+  const battle = startBattle(id, campaign, true);
+  const first = [];
+  const next = [];
+  for (let i = 0; i < battle.you.board.length * 2 && battle.phase === 'playing'; i++) {
+    const before = battle.you.qi;
+    stepBattle(battle);
+    const event = playerTurnOutcomes(battle).find(row => row.slot === battleSlot(battle, 'you'));
+    const row = { before, qi: battle.you.qi, type: event?.type, missing: event?.missing, amount: event?.amount };
+    (i < battle.you.board.length ? first : next).push(row);
   }
+  return { first, next };
+}
+
+export const battleSlot = (battle, side = 'you') => (battle.turn - 1) % battle[side].board.length;
+const battleRound = (battle, side) => Math.floor((battle.turn - 1) / battle[side].board.length);
+export const recoveryAt = (team, slot, cell) => !cell && team.spiritSlot === slot ? 2 : 1;
+
+function sideState(hp, board, spiritSlot = null) {
+  return { hp, maxHp: hp, qi: 2, shield: 0, shieldUntil: 0, sealUntil: 0, markUntil: 0, brand: 0, units: [], spent: [], skip: {}, charged: null, board: board.slice(), spiritSlot };
+}
+
+function battleFoe(hp, board, life) {
+  const foe = sideState(hp, board);
+  if (life) foe.units.push({ id: 1, kind: 'guard', hp: life, maxHp: life, returnAt: 0 });
   return foe;
 }
 
 export function startBattle(id, campaign, practice = false) {
-  const arena = ARENAS[id];
+  const arena = arenaFor(id, campaign);
   const board = arena.board.slice();
   const ward = id === 'rival' && campaign.rivalSawBell;
   if (ward) board[2] = 'seal';
   if (id === 'rival' && campaign.rivalBond < 0) board[7] = 'tide';
-  const baseHp = id === 'lesson' ? 86 : 90 + (campaign.foundation ? 32 : 0);
+  const baseHp = isOpening(id) ? 86 : 90 + (campaign.foundation ? 32 : 0);
   return {
-    id, rules: 2, turn: 0, phase: 'playing', reason: '', practice: practice || Object.hasOwn(TRIALS, id), events: [], history: [], ward,
-    crop: id === 'toad' ? 2 : null, nextUnit: arena.guardHp ? 2 : 1, swarmSize: campaign.nurture.hive >= 30 ? 3 : 2,
+    id, rules: campaign.progression ? 3 : 2, turn: 0, phase: 'playing', reason: '',
+    practice: practice || Object.hasOwn(TRIALS, id), events: [], history: [], ward,
+    limit: arena.max, guardHp: arena.guardHp, crop: id === 'toad' ? 2 : null, nextUnit: arena.guardHp ? 2 : 1,
+    swarmSize: campaign.nurture.hive >= 30 ? 3 : 2,
     path: campaign.path, mastery: campaign.mastery[campaign.path], response: campaign.foundation && campaign.response,
     stoneLife: Math.min(10, Math.floor(campaign.nurture.stone / 3)),
     swordEdge: Math.min(6, Math.floor(campaign.nurture.vine / 5)),
-    tactic: campaign.tactic, you: sideState(baseHp, campaign.board), foe: battleFoe(id, arena.hp, board),
+    tactic: campaign.tactic, you: sideState(baseHp, campaign.board, campaign.spiritSlot), foe: battleFoe(arena.hp, board, arena.guardHp),
   };
 }
 
 export function replayBattle(battle) {
+  const guardHp = battle.guardHp ?? TRIALS[battle.id]?.guardHp;
   return {
-    ...battle, turn: 0, phase: 'playing', reason: '', practice: true, events: [], history: [], nextUnit: TRIALS[battle.id]?.guardHp ? 2 : 1,
-    crop: battle.id === 'toad' ? 2 : null, you: sideState(battle.you.maxHp, battle.you.board),
-    foe: battleFoe(battle.id, battle.foe.maxHp, battle.foe.board),
+    ...battle, turn: 0, phase: 'playing', reason: '', practice: true, events: [], history: [], nextUnit: guardHp ? 2 : 1,
+    crop: battle.id === 'toad' ? 2 : null, you: sideState(battle.you.maxHp, battle.you.board, battle.you.spiritSlot),
+    foe: battleFoe(battle.foe.maxHp, battle.foe.board, guardHp),
   };
 }
 
@@ -187,13 +277,13 @@ function prepareBeat(battle, side, slot) {
     }
   }
   const cell = boardCells(team.board)[slot];
-  if (!cell || team.spent.includes(cell.id) || team.skip[cell.id] === Math.floor((battle.turn - 1) / 8)) {
+  if (!cell || team.spent.includes(cell.id) || team.skip[cell.id] === battleRound(battle, side)) {
     if (!cell || team.spent.includes(cell.id)) {
       const before = team.qi;
-      team.qi = Math.min(4, team.qi + 1);
+      team.qi = Math.min(4, team.qi + recoveryAt(team, slot, cell));
       const amount = team.qi - before;
-      const source = cell ? ITEMS[cell.id].name + '已用，' : '空位运转，';
-      log(battle, 'qi', side, source + (amount ? '回一气。' : '灵气已满。'), { slot, item: cell?.id ?? null, amount });
+      const source = cell ? ITEMS[cell.id].name + '已用，' : team.spiritSlot === slot ? '聚灵位运转，' : '空位运转，';
+      log(battle, 'qi', side, source + (amount ? '回' + amount + '气。' : '灵气已满。'), { slot, item: cell?.id ?? null, amount });
     } else {
       log(battle, 'skip', side, ITEMS[cell.id].name + '本周已提前发动，此格静置。', { slot, item: cell.id });
     }
@@ -231,7 +321,7 @@ function pay(battle, side, id, slot) {
   }
   team.qi -= item.cost;
   if (item.single) team.spent.push(id);
-  log(battle, 'cast', side, item.name + '发动，消耗' + item.cost + '气。', source);
+  log(battle, 'cast', side, item.name + '发动，消耗' + item.cost + '气。', { ...source, amount: -item.cost });
   return true;
 }
 
@@ -252,10 +342,12 @@ function support(battle, side, id, slot) {
       team.shieldSlot = slot;
       log(battle, 'shield', side, '镜光成屏，护体廿四。');
       break;
-    case 'lamp':
-      team.qi = Math.min(4, team.qi + 3);
-      log(battle, 'lamp', side, '聚灵盏回返三气。');
+    case 'lamp': {
+      const amount = Math.min(3, 4 - team.qi);
+      team.qi += amount;
+      log(battle, 'lamp', side, '聚灵盏回' + amount + '气。', { amount, slot, item: id });
       break;
+    }
     case 'incense':
       enemy.markUntil = battle.turn + 2;
       log(battle, 'mark', side, '引路香标记敌方本体。');
@@ -302,18 +394,19 @@ function magic(battle, hits, side, id, slot) {
   const enemy = battle[other(side)];
   const hit = (amount, effect, direct = true, target, traits) => strike(battle, hits, side, { amount, effect, direct, target, ...traits });
   switch (id) {
+    case 'twig':
     case 'vine':
     case 'tide': {
       const brand = team.brand === battle.turn;
       const mastery = side === 'you' && battle.id !== 'crane' && battle.path === 'sword' ? Math.min(8, Math.floor(battle.mastery / 3)) : 0;
       const edge = id === 'vine' && side === 'you' && battle.id !== 'crane' ? battle.swordEdge : 0;
-      hit(30 + (brand ? 12 : 0) + mastery + edge, 'sword', true, undefined, battle.rules ? { sword: true, slot } : undefined);
+      hit((id === 'twig' ? 24 : 30 + mastery + edge) + (brand ? 12 : 0), 'sword', true, undefined, battle.rules ? { sword: true, slot } : undefined);
       if (brand) log(battle, 'mark', side, '飞剑牵动雷印，多伤十二点。');
       break;
     }
     case 'thunder':
       hit(30, 'lightning');
-      if (['vine', 'tide'].includes(team.board[nextSlot(slot)])) team.brand = battle.turn + 1;
+      if (['twig', 'vine', 'tide'].includes(team.board[nextSlot(slot, team.board)])) team.brand = battle.turn + 1;
       break;
     case 'flag': {
       const charge = enemy.intent;
@@ -352,9 +445,11 @@ function magic(battle, hits, side, id, slot) {
     case 'needle':
       hit(27, 'needle', false);
       break;
-    case 'surge':
-      hit(team.enraged ? 64 : 51, 'hammer', Boolean(team.enraged));
+    case 'surge': {
+      const rematch = battle.id === 'rival';
+      hit(team.enraged ? (rematch ? 46 : 64) : (rematch ? 36 : 51), 'hammer', Boolean(team.enraged));
       break;
+    }
     case 'gulp': {
       const bee = active(enemy, 'bee', battle.turn)[0];
       if (bee) hit(5, 'gulp', true, bee.id);
@@ -384,6 +479,8 @@ function applyHits(battle, hits) {
     const defending = battle[targetSide];
     const attacking = battle[hit.side];
     let amount = hit.amount;
+    let lost;
+    let defeated;
     if (hit.target === 'body') {
       const focus = attacking.edge;
       if (battle.rules && hit.sword && focus?.turn < battle.turn && focus.turn >= battle.turn - 2 &&
@@ -408,14 +505,18 @@ function applyHits(battle, hits) {
           if (!defending.shield) log(battle, 'shatter', targetSide, '护体崩散。');
         }
       }
-      defending.hp = Math.max(0, defending.hp - amount);
+      lost = Math.min(amount, defending.hp);
+      defeated = lost > 0 && lost === defending.hp;
+      defending.hp -= lost;
     } else {
       const unit = defending.units.find(entry => entry.id === hit.target);
       if (!unit) continue;
-      unit.hp = Math.max(0, unit.hp - amount);
+      lost = Math.min(amount, unit.hp);
+      defeated = lost > 0 && lost === unit.hp;
+      unit.hp -= lost;
       if (battle.rules && hit.intercept && unit.kind === 'stone' && unit.hp > 0) unit.heldAt = battle.turn;
     }
-    log(battle, 'hit', hit.side, (hit.target === 'body' ? '本体' : '随从') + '受伤' + amount + '点。', { ...hit, amount });
+    log(battle, 'hit', hit.side, (hit.target === 'body' ? '本体' : '随从') + '受伤' + amount + '点。', { ...hit, amount, lost, defeated });
   }
 }
 
@@ -429,7 +530,7 @@ function judge(battle) {
 
 function announceIntent(battle, slot) {
   if (!battle.rules) return;
-  const item = battle.foe.board[nextSlot(slot)];
+  const item = battle.foe.board[nextSlot(slot, battle.foe.board)];
   if ((item === 'cut' || item === 'surge') && battle.foe.qi >= ITEMS[item].cost) {
     battle.foe.intent = { item, due: battle.turn + 1 };
     log(battle, 'intent', 'foe', ITEMS[item].name + '蓄势，下息发动。', { item });
@@ -438,20 +539,21 @@ function announceIntent(battle, slot) {
 
 function checkFurnace(battle) {
   const foe = battle.foe;
-  if (battle.id === 'furnace' && !foe.enraged && foe.hp > 0 && foe.hp <= foe.maxHp / 2) {
+  if ((battle.id === 'furnace' || (battle.id === 'rival' && battle.rules === 3)) && !foe.enraged && foe.hp > 0 && foe.hp <= foe.maxHp / 2) {
     foe.enraged = true;
-    if (foe.shield) log(battle, 'shatter', 'foe', '炉甲崩裂，余下护体消散。');
+    const phase = battle.id === 'rival' ? '许照水换手立势' : '炉甲崩裂';
+    if (foe.shield) log(battle, 'shatter', 'foe', '余下护体消散。');
     foe.shield = 0;
-    log(battle, 'phase', 'foe', '炉甲崩裂。此后重槌越过前排，直击本体。');
+    log(battle, 'phase', 'foe', phase + '。此后重槌越过前排，直击本体。');
   }
 }
 
 function resolveBeat(battle) {
-  const slot = (battle.turn - 1) % 8;
-  const round = Math.floor((battle.turn - 1) / 8);
-  const actions = { you: prepareBeat(battle, 'you', slot), foe: prepareBeat(battle, 'foe', slot) };
+  const slots = { you: battleSlot(battle), foe: battleSlot(battle, 'foe') };
+  const round = battleRound(battle, 'you');
+  const actions = { you: prepareBeat(battle, 'you', slots.you), foe: prepareBeat(battle, 'foe', slots.foe) };
   const sides = ['you', 'foe'];
-  announceIntent(battle, slot);
+  announceIntent(battle, slots.foe);
   const bellSlot = battle.you.board.indexOf('bell');
   if (battle.response === 'recall' && ['gale', 'gust'].includes(actions.foe) && bellSlot !== -1 && battle.you.skip.bell !== round && actions.you !== 'bell') {
     if (active(battle.you, 'bee', battle.turn).length && battle.you.qi >= ITEMS.bell.cost && battle.you.sealUntil < battle.turn) {
@@ -461,7 +563,7 @@ function resolveBeat(battle) {
     }
   }
   // Counter-spells, shields and deployment resolve before offensive hits.
-  for (const id of SUPPORT) for (const side of sides) if (actions[side] === id) support(battle, side, id, slot);
+  for (const id of SUPPORT) for (const side of sides) if (actions[side] === id) support(battle, side, id, slots[side]);
   const hits = [];
   const drum = {};
   for (const side of sides) {
@@ -469,8 +571,8 @@ function resolveBeat(battle) {
     if (!id || SUPPORT.includes(id)) continue;
     const intent = battle[side].intent;
     if (intent?.item === id && intent.due === battle.turn && intent.broken) {
-      log(battle, 'skip', side, ITEMS[id].name + '已被震断。', { slot, item: id });
-    } else drum[side] = magic(battle, hits, side, id, slot);
+      log(battle, 'skip', side, ITEMS[id].name + '已被震断。', { slot: slots[side], item: id });
+    } else drum[side] = magic(battle, hits, side, id, slots[side]);
   }
   applyHits(battle, hits);
   if (judge(battle)) return battle;
@@ -482,7 +584,7 @@ function resolveBeat(battle) {
     const guard = returning?.length && active(enemy, 'guard', battle.turn)[0];
     if (returning?.length) {
       link(battle, side, 'swarm', guard ? '灵蜂返场分群，牵开芦卫至下一息。' : '灵蜂返场分群，追加叮刺直取本体。',
-        { slot, sourceSlot: returning[0].bellSlot });
+        { slot: slots[side], sourceSlot: returning[0].bellSlot });
     }
     for (const unit of allies) {
       if (unit.stunUntil >= battle.turn) continue;
@@ -490,7 +592,7 @@ function resolveBeat(battle) {
       const marked = enemy.markUntil >= battle.turn;
       const direct = bee && (marked || (side === 'you' && battle.tactic === 'flank'));
       const bonus = battle.id !== 'crane' && side === 'you' && battle.path === 'swarm' && battle.mastery >= 18 ? 1 : 0;
-      const payload = { amount: bee ? 5 + (marked ? 2 : 0) + bonus : unit.kind === 'guard' ? 5 : 8,
+      const payload = { amount: bee ? 5 + (marked ? 2 : 0) + bonus : unit.kind === 'guard' ? (battle.id === 'rival' ? 4 : 5) : 8,
         effect: bee ? 'bee' : unit.kind, from: unit.id, direct };
       strike(battle, attacks, side, payload);
       if (bee && drum[side]) {
@@ -503,17 +605,18 @@ function resolveBeat(battle) {
   applyHits(battle, attacks);
   if (judge(battle)) return battle;
   checkFurnace(battle);
-  if (battle.turn >= 25 && ARENAS[battle.id].max > 8) {
+  const limit = battle.limit ?? ARENAS[battle.id].max;
+  if (battle.turn >= 25 && limit > 8) {
     const pressure = 8 + (battle.turn - 25) * 3;
     for (const side of sides) battle[side].hp = Math.max(0, battle[side].hp - pressure);
     log(battle, 'pressure', 'foe', '周天灵压加深，双方均失' + pressure + '血。');
     if (judge(battle)) return battle;
   }
-  if (battle.turn === ARENAS[battle.id].max) {
+  if (battle.turn === limit) {
     if (battle.id === 'crane') {
       [battle.phase, battle.reason] = ['loss', 'fled'];
       log(battle, 'fled', 'foe', '鹤妖衔芝飞走。');
-    } else if (battle.id === 'toad' || (battle.id === 'lesson' && battle.you.hp >= battle.foe.hp)) {
+    } else if (battle.id === 'toad' || (isOpening(battle.id) && battle.you.hp > 0 && battle.foe.hp < battle.foe.maxHp && battle.you.hp >= battle.foe.hp)) {
       [battle.phase, battle.reason] = ['win', battle.id === 'toad' ? 'guarded' : 'sparred'];
     } else {
       [battle.phase, battle.reason] = ['draw', 'timeout'];
@@ -525,8 +628,10 @@ function resolveBeat(battle) {
 export function stepBattle(battle) {
   if (battle.phase !== 'playing') return battle;
   battle.turn++;
+  const hpBefore = battle.you.hp;
+  const enemyHpBefore = battle.foe.hp;
   resolveBeat(battle);
-  (battle.history ??= []).push({ turn: battle.turn, qi: battle.you.qi, enemyQi: battle.foe.qi });
+  (battle.history ??= []).push({ turn: battle.turn, qi: battle.you.qi, enemyQi: battle.foe.qi, hpBefore, enemyHpBefore });
   return battle;
 }
 
@@ -534,7 +639,7 @@ const SLOT_OUTCOMES = new Set(['qi', 'charge', 'empty', 'dry', 'sealed', 'cast',
 
 export function playerTurnOutcomes(battle) {
   if (!battle.turn) return [];
-  const slot = (battle.turn - 1) % 8;
+  const slot = battleSlot(battle);
   const outcomes = battle.events.filter(event => event.turn === battle.turn && event.side === 'you' && SLOT_OUTCOMES.has(event.type));
   if (!outcomes.length && battle.you.board[slot] === 'bell' && battle.events.some(event =>
     event.type === 'response' && event.side === 'you' && event.turn >= battle.turn - slot && event.turn < battle.turn)) {
@@ -562,15 +667,22 @@ export function reviewBattle(battle) {
   const you = battle.events.filter(event => event.side === 'you');
   const wind = battle.events.find(event => event.type === 'gale');
   const combo = you.find(event => event.type === 'link');
-  if (combo) return '第' + combo.turn + '息，' + combo.text;
-  if (battle.reason === 'sparred') return '护身镜罩住了竹哨的出手，青藤剑给你抢下了先势。';
+  if (battle.rules === 3 && battle.id === 'lesson') return you.some(event => event.effect === 'sword' && event.amount)
+    ? '剑花一气，吐纳补回一气。两息一周，下一周还能出剑。' : '从器囊点选青竹剑，放到第一格。再留一格吐纳，就能持续出剑。';
+  if (battle.id === 'guard') {
+    const block = you.find(event => event.type === 'block');
+    return block ? '第三息镜光挡住了' + block.amount + '点伤害。换到第一格试试，镜光只能护两息。' :
+      '竹哨在第三息命中。把护身镜移到第三格，让镜光在竹哨响时还亮着。';
+  }
+  if (combo && battle.phase === 'win') return '第' + combo.turn + '息，' + combo.text;
+  if (battle.reason === 'sparred') return '竹哨和飞剑交手过了。下次可试试在竹哨响时举镜。';
   if (battle.reason === 'guarded') return '第八息药苗仍在。留在场上的随从给守苗争取了时间。';
   if (battle.id === 'reedscreen' && wind?.count) return '第' + wind.turn + '息有' + wind.count + '只灵蜂被吹散。让铃声先到，返场同息击鼓。';
   if (battle.id === 'furnace' && battle.events.some(event => event.type === 'hit' && event.effect === 'hammer' && event.amount > 0)) {
     return '翻潮重槌落地。让石傀先挡断水，再让阵旗赶在重槌前结算。';
   }
   if (battle.id === 'crane' && wind?.count && battle.phase !== 'win') return '第四息' + wind.count + '只在场灵蜂被风吹散。把归巢铃移到第三息，让蜂群第五息返场。';
-  if (battle.reason === 'fled') return '到第八息仍差' + battle.foe.hp + '点伤害。第七格补一张引雷符，或用双剑轮击。';
+  if (battle.reason === 'fled') return '到第八息仍差' + battle.foe.hp + '点伤害。在气足的空位补一张引雷符，或用双剑轮击。';
   if (battle.id === 'crane' && battle.phase === 'win') return you.some(event => event.type === 'return')
     ? '归巢躲过罡风，蜂群返场后继续追击，拿下了玉髓芝。' : '赶在鹤妖衔芝前打足九十点，玉髓芝留在了谷中。';
   const miss = you.find(event => event.type === 'dry');
@@ -639,7 +751,7 @@ export function newCampaign() {
     version: 1, months: 0, cultivation: 8, stones: 3, favor: 0, medicine: null,
     foundation: false, timeline: [], choice: {}, done: {}, battleCount: {}, seen: {},
     path: 'sword', tending: null, mastery: { sword: 0, swarm: 0, stone: 0 }, nurture: { hive: 0, vine: 0, stone: 0 },
-    inventory: { vine: 1, mirror: 1 }, board: PRESETS.trial.board.slice(),
+    progression: true, spiritSlot: null, inventory: { twig: 1 }, board: ['twig', null],
     rivalBond: 0, boatBond: 0, rivalSawBell: false, response: null, tactic: 'guard', lastResult: null,
     lateRun: false, conclusion: null, scouts: {},
   };
@@ -687,7 +799,7 @@ export function nextYear(campaign) {
 }
 
 export function pendingChoice(campaign) {
-  if (campaign.done.lesson && !campaign.choice.essence) return 'essence';
+  if (campaign.done.lesson && (!campaign.progression || campaign.done.guard) && !campaign.choice.essence) return 'essence';
   if (!campaign.choice.essence) return null;
   if (age(campaign) >= 26 && !campaign.choice.market) return 'market';
   if (age(campaign) >= 36 && !campaign.choice.kiln) return 'kiln';
@@ -744,21 +856,24 @@ export function makeChoice(campaign, event, option) {
       break;
   }
   chronicle(campaign, CHOICES[event].options.find(entry => entry.id === option).name + '。');
+  if (event === 'kiln') expandBoard(campaign, 6);
   return '';
 }
 
 export function canBattle(campaign, id, practice = false) {
-  if (!Object.hasOwn(ARENAS, id) || Object.hasOwn(TRIALS, id) || campaign.conclusion) return false;
+  if ((!Object.hasOwn(ARENAS, id) && id !== 'guard') || Object.hasOwn(TRIALS, id) || campaign.conclusion) return false;
   if (practice) return Boolean(campaign.seen[id]);
+  if (id === 'guard') return campaign.progression && campaign.done.lesson && !campaign.done.guard;
   if (id === 'lesson') return !campaign.done.lesson;
   if (id === 'toad') return Boolean(campaign.choice.essence);
   if (id === 'kiln') return age(campaign) >= 26;
-  if (id === 'crane') return age(campaign) >= 46;
+  if (id === 'crane') return age(campaign) >= 46 && (!campaign.progression || campaign.board.length >= 6);
   return campaign.foundation;
 }
 
 export function settleBattle(campaign, battle) {
-  if (battle.practice || Object.hasOwn(TRIALS, battle.id) || battle.phase === 'playing') return '';
+  if (battle.practice || Object.hasOwn(TRIALS, battle.id) || battle.phase === 'playing' ||
+      (campaign.progression && isOpening(battle.id))) return '';
   const id = battle.id;
   campaign.seen[id] = true;
   campaign.battleCount[id] = (campaign.battleCount[id] || 0) + 1;
@@ -787,8 +902,9 @@ export function settleBattle(campaign, battle) {
     if (id === 'crane' && !campaign.medicine) campaign.medicine = '鹤妖谷亲采';
     if (id === 'kiln') addRelic(campaign, 'flag');
     if (id === 'rival') campaign.rivalBond++;
+    const growth = ['toad', 'kiln'].includes(id) ? expandBoard(campaign, 6) : '';
     chronicle(campaign, ARENAS[id].name + '得胜。');
-    return '入手：' + ARENAS[id].reward + '。';
+    return '入手：' + ARENAS[id].reward + '。' + (growth ? ' ' + growth + '。' : '');
   }
   campaign.stones += 1;
   return '复战得一枚灵石。';
@@ -832,9 +948,10 @@ export function exchangeMedicine(campaign, debt = false) {
 }
 
 export function breakthrough(campaign) {
-  if (campaign.foundation || campaign.cultivation < 84 || age(campaign) < 46 || !campaign.medicine) return false;
+  if ((campaign.progression && campaign.board.length < 6) || campaign.foundation || campaign.cultivation < 84 || age(campaign) < 46 || !campaign.medicine) return false;
   campaign.foundation = true;
   campaign.response = 'recall';
+  expandBoard(campaign, 8);
   chronicle(campaign, '服下以玉髓芝炼成的丹药，在洞府筑成道基。');
   return true;
 }
@@ -868,8 +985,10 @@ export function validateAction(state, playerId, action) {
     case 'battle': return canBattle(campaign, action.id, action.practice);
     case 'choice': return Object.hasOwn(CHOICES, action.event) && pendingChoice(campaign) === action.event;
     case 'advance': return Boolean(campaign.choice.essence) && Number.isInteger(action.months) && action.months > 0 && action.months <= 120;
-    case 'preset': return Object.hasOwn(PRESETS, action.id);
-    case 'arrange': return (inBoard(action.source) || RELICS.includes(action.source)) && (action.target === null || inBoard(action.target));
+    case 'preset': return Object.hasOwn(presetsFor(campaign), action.id);
+    case 'attune': return action.slot === null || inBoard(action.slot, campaign.board);
+    case 'opening-next': return campaign.progression && isOpening(state.battle?.id) && !state.battle.practice && state.battle.phase !== 'playing';
+    case 'arrange': return (inBoard(action.source, campaign.board) || RELICS.includes(action.source)) && (action.target === null || inBoard(action.target, campaign.board));
     case 'buy': return GOODS.some(good => good.id === action.id);
     case 'travel': return ['river', 'hills', 'convoy'].includes(action.id);
     case 'exchange':
@@ -892,9 +1011,13 @@ export function applyAction(state, playerId, action) {
       break;
     case 'choice': makeChoice(campaign, action.event, action.option); break;
     case 'advance': advanceTime(campaign, action.months); break;
-    case 'preset':
-      if (!boardError(PRESETS[action.id].board, campaign)) campaign.board = PRESETS[action.id].board.slice();
+    case 'preset': {
+      const preset = presetsFor(campaign)[action.id];
+      if (preset && !boardError(preset.board, campaign)) campaign.board = preset.board.slice();
       break;
+    }
+    case 'opening-next': advanceOpening(campaign, state.battle.id); break;
+    case 'attune': attune(campaign, action.slot); break;
     case 'arrange': {
       const result = arrange(campaign, action.source, action.target);
       if (result.board) campaign.board = result.board;
@@ -925,11 +1048,14 @@ export function viewFor(state) {
 
 export function referenceRoute() {
   const route = [{ type: 'battle', id: 'lesson' }, ...Array.from({ length: 8 }, () => ({ type: 'beat' })),
+    { type: 'opening-next' }, { type: 'preset', id: 'guard' }, { type: 'battle', id: 'guard' },
+    ...Array.from({ length: 6 }, () => ({ type: 'beat' })), { type: 'opening-next' },
     { type: 'choice', event: 'essence', option: 'feed' },
     { type: 'advance', months: 120 }, { type: 'choice', event: 'market', option: 'bid' },
     { type: 'advance', months: 120 }, { type: 'choice', event: 'kiln', option: 'share' }, { type: 'advance', months: 120 },
-    { type: 'preset', id: 'swarm' }, { type: 'battle', id: 'crane' }, ...Array.from({ length: 8 }, () => ({ type: 'beat' })),
-    { type: 'arrange', source: 4, target: 2 }, { type: 'battle', id: 'crane' }, ...Array.from({ length: 8 }, () => ({ type: 'beat' })),
+    { type: 'preset', id: 'swarm' }, { type: 'arrange', source: 'bell', target: 5 }, { type: 'battle', id: 'crane' }, ...Array.from({ length: 8 }, () => ({ type: 'beat' })),
+    { type: 'arrange', source: 5, target: 2 },
+    { type: 'attune', slot: 3 }, { type: 'arrange', source: 'thunder', target: 5 }, { type: 'battle', id: 'crane' }, ...Array.from({ length: 8 }, () => ({ type: 'beat' })),
     { type: 'foundation' }, { type: 'buy', id: 'tide' }, { type: 'preset', id: 'sword' }, { type:'arrange', source:'mirror', target:5 },
     { type: 'battle', id: 'rival' }, ...Array.from({ length: 32 }, () => ({ type: 'beat' })),
     { type: 'advance', months: 120 }, { type: 'choice', event: 'boat', option: 'repair' },
@@ -946,6 +1072,7 @@ export function runSelfTests() {
     report[name] = { pass: received === wanted, detail: 'Expected ' + wanted + ', received ' + received + '.' };
   }
   const base = newCampaign();
+  delete base.progression;
   base.inventory = Object.fromEntries(RELICS.map(id => [id, 1]));
   base.board = PRESETS.swarm.board.slice();
   base.nurture.hive = 30;
@@ -972,7 +1099,7 @@ export function runSelfTests() {
   battle = runBattle('toad', early);
   check('stone protects the seedlings', [battle.phase, battle.crop > 0, battle.events.some(event => event.type === 'intercept')], ['win', true, true]);
   const unarmed = clone(early);
-  unarmed.board = emptyBoard();
+  unarmed.board = Array(8).fill(null);
   battle = runBattle('toad', unarmed);
   check('empty formation loses the seedlings', [battle.phase, battle.reason, battle.turn], ['loss', 'crop', 6]);
   unarmed.board[7] = 'stone';
@@ -985,13 +1112,26 @@ export function runSelfTests() {
   battle = runBattle('crane', bright);
   check('insufficient qi does not postpone the sword', [battle.events.some(event => event.type === 'dry' && event.turn === 2), battle.events.some(event => event.type === 'mark' && event.turn === 6)], [true, true]);
   const campaign = newCampaign();
-  campaign.done.lesson = true;
+  advanceOpening(campaign, 'lesson');
+  advanceOpening(campaign, 'guard');
   makeChoice(campaign, 'essence', 'feed');
-  advanceTime(campaign, 360);
+  advanceTime(campaign, 120);
+  makeChoice(campaign, 'market', 'talisman');
+  advanceTime(campaign, 120);
+  makeChoice(campaign, 'kiln', 'share');
+  advanceTime(campaign, 120);
+  campaign.stones = campaign.favor = 0;
   check('thirty years of feeding change the swarm', [age(campaign), campaign.nurture.hive, startBattle('crane', campaign).swarmSize], [46, 30, 3]);
   check('there is a medicine fallback with zero funds', [exchangeMedicine(campaign, true), breakthrough(campaign), campaign.foundation], [true, true, true]);
-  const lesson = runBattle('lesson', newCampaign());
-  check('tutorial shield blocks the first bamboo strike', [lesson.phase, lesson.events.some(event => event.type === 'block' && event.turn === 3)], ['win', true]);
+  const opener = newCampaign();
+  const lesson = runBattle('lesson', opener);
+  check('two-beat opening repeats a sword and a breath', [lesson.phase, lesson.you.board.length,
+    lesson.events.filter(event => event.side === 'you' && event.type === 'cast').map(event => event.turn)], ['win', 2, [1, 3]]);
+  advanceOpening(opener, 'lesson');
+  opener.board = presetsFor(opener).guard.board;
+  const guard = runBattle('guard', opener);
+  check('third slot teaches the mirror at the bamboo strike', [guard.you.board.length,
+    guard.events.some(event => event.type === 'block' && event.turn === 3)], [3, true]);
   let simulation = setup(null, ['player-1']);
   for (const step of referenceRoute()) {
     if (validateAction(simulation, 'player-1', step.action)) simulation = applyAction(simulation, 'player-1', step.action);

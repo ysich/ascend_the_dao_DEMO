@@ -28,7 +28,7 @@ function controls(page, touch = false) {
       const target = selector(action, id);
       await page.waitForSelector(target, { visible: true, timeout: 5000 });
       if (touch) await page.tap(target);
-      else await page.locator(target).setTimeout(4500).click();
+      else await page.click(target);
     },
     state: () => page.evaluate(() => window.__omGame.getState()),
     phase: phase => page.waitForFunction(expected => window.__omGame.getState().phase === expected, { timeout: 30000 }, phase),
@@ -123,6 +123,7 @@ try {
   await desktop.click('trial-foe', 'furnace');
   assert.equal((await desktop.state()).board[0], 'hive', 'Changing opponent preserves the formation for comparison');
   await desktop.click('start');
+  await desktop.click('speed', '4');
   await desktop.phase('loss');
   await desktop.click('retry', 'same');
   await desktop.click('preset', 'stone');
@@ -156,6 +157,8 @@ try {
   await mobile.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   await mobile.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
   const existing = newCampaign();
+  delete existing.progression;
+  existing.board = ['vine', null, 'mirror', null, 'hive', null, null, null];
   existing.months = 360;
   existing.stones = 37;
   existing.favor = 7;

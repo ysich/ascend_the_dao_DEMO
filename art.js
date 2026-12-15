@@ -187,7 +187,7 @@ function scenery(ctx, mode, evening) {
   }
 }
 
-function person(ctx, x, y, scale, flip, variant, pose, time) {
+function person(ctx, x, y, scale, flip, variant, pose, time, recoil = 0) {
   const gold = variant === 'rival';
   const wind = variant === 'wind';
   const moving = reducedMotion.matches ? 0 : Math.sin(time * 4 + (gold ? 2 : 0));
@@ -196,11 +196,15 @@ function person(ctx, x, y, scale, flip, variant, pose, time) {
   const shade = wind ? '#355a59' : gold ? '#403c30' : '#457d70';
   ctx.save(); ctx.translate(x, y); ctx.scale(scale * flip, scale);
   oval(ctx, 0, -1, 46, 9, 'rgba(18,38,30,.43)');
-  ctx.translate(pose * 21, moving * 1.2);
-  ctx.rotate(pose * .13);
+  const reach = Math.max(0, pose);
+  ctx.translate(reach * 33 - recoil * 29, moving * 1.2 + reach * 14 + Math.max(0, -pose) * 7);
+  ctx.rotate(pose * .23 - recoil * .24);
   path(ctx, 'M-11 -111Q-45 -61 -54 -32L-79 -16Q-56 -20 -42 -32L-16 -56 4 -99Z', shade, '#233d36', 2.5);
   path(ctx, 'M-9 -95Q-31 -72 -47 -66L-74 -62Q-42 -51 -23 -66L8 -83Z', light, '#264942', 2);
-  path(ctx, 'M-25 -46Q-28 -22 -36 -6L-51 -1Q-53 4 -42 6L-20 1 -7 -31 9 -24 18 -6 38 -2Q43 0 40 5L14 5 -5 -12Z', '#253d34', '#182e29', 2.7);
+  if (reach > .28) {
+    path(ctx, 'M-16 -45Q-29 -28 -46 -15L-69 -10 -73 -3 -38 -3 -13 -19 6 -31 26 -19 42 -3 64 -4 65 3 35 8 13 -6 -3 -15Z',
+      '#253d34', '#182e29', 2.7);
+  } else path(ctx, 'M-25 -46Q-28 -22 -36 -6L-51 -1Q-53 4 -42 6L-20 1 -7 -31 9 -24 18 -6 38 -2Q43 0 40 5L14 5 -5 -12Z', '#253d34', '#182e29', 2.7);
   path(ctx, 'M-18 -82Q-32 -60 -31 -45L-49 -14Q-27 -12 -12 -21L-1 -39 5 -14Q24 -9 41 -19L24 -58 20 -84Z', cloth, '#2b4b40', 2.2);
   path(ctx, 'M-17 -53L-28 -24 -39 -15 M-8 -52L-15 -25 M11 -47L23 -18 M18 -60L34 -24', null, shade, 2.7);
   path(ctx, 'M-23 -58Q-3 -52 23 -57L23 -50Q3 -45 -25 -52Z', gold ? '#474639' : '#304d43', '#e1c182', 1.6);
@@ -220,9 +224,14 @@ function person(ctx, x, y, scale, flip, variant, pose, time) {
     path(ctx, 'M51 -94Q92 -137 113 -111Q96 -79 51 -83Z', '#bdd0a8', '#395e56', 2.3);
     path(ctx, 'M52 -88 104 -110 M71 -96 80 -114 M84 -103 97 -118', null, '#668f7e', 1.6);
   } else {
+    ctx.save();
+    ctx.translate(48, -74);
+    ctx.rotate(-Math.max(0, -pose) * .9 + reach * .36);
+    ctx.translate(-48, 74);
     path(ctx, 'M43 -73L62 -68 M48 -69L70 -76', null, '#504b37', 4.5);
     path(ctx, 'M60 -70L115 -108 122 -108 116 -100 65 -67Z', '#c1ceae', '#526d5d', 1.2);
     path(ctx, 'M63 -70L115 -105', null, '#f6e6b5', 1.5);
+    ctx.restore();
   }
   ctx.restore();
 }
@@ -344,7 +353,12 @@ function furnace(ctx, x, y, pose, charged, cracked) {
 const clamp = value => Math.max(0, Math.min(1, value));
 const mix = (a, b, ratio) => a + (b - a) * ratio;
 const actionArc = progress => Math.sin(Math.PI * clamp(progress));
-const impact = progress => clamp(1 - Math.abs(progress - .56) / .25);
+const CONTACT = .38;
+const impact = progress => progress < CONTACT ? 0 : Math.max(0, 1 - (progress - CONTACT) / .34);
+const attackPose = progress => progress < .13 ? -.58 * actionArc(progress / .26) :
+  progress < CONTACT ? mix(-.58, 1, clamp((progress - .13) / (CONTACT - .13)) ** .72) :
+  (1 - clamp((progress - CONTACT) / .47)) ** 2;
+const heavy = event => event.defeated || event.effect === 'quake' || event.effect === 'hammer' || event.amount >= 38;
 
 function shieldRing(ctx, x, y, opacity) {
   ctx.save(); ctx.globalAlpha = opacity;
@@ -359,12 +373,31 @@ function strokeArc(ctx, x, y, rx, ry, from, to, color, width) {
   ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
 }
 
-function sparks(ctx, x, y, progress, color, count = 5) {
-  const scale = (progress - .4) * 65;
-  for (let i = 0; i < count; i++) {
-    const angle = i * TAU / count;
-    oval(ctx, x + Math.cos(angle) * scale, y + Math.sin(angle) * scale, 3.2, 1.8, color, angle);
+function burst(ctx, x, y, progress, direction, color, strong = false) {
+  const decay = impact(progress);
+  if (!decay) return;
+  const time = (progress - CONTACT) / .34;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(direction || 1, 1);
+  ctx.globalAlpha = decay;
+  for (let i = 0; i < (strong ? 13 : 8); i++) {
+    const angle = -.98 + i * .26;
+    const distance = (14 + i % 4 * 8) + time * (38 + i % 3 * 35);
+    ctx.save();
+    ctx.rotate(angle);
+    path(ctx, 'M' + distance + ' -2l' + (12 + i % 3 * 7) + ' 2 -9 3Z', i % 3 ? color : '#fff5cc');
+    ctx.restore();
   }
+  if (strong) {
+    ctx.lineWidth = 5 * decay + 1;
+    ctx.strokeStyle = '#e7bd74';
+    ctx.beginPath();
+    ctx.ellipse(8 + time * 24, 0, 22 + time * 86, 52 + time * 41, -.17, 0, TAU);
+    ctx.stroke();
+    strokeArc(ctx, 15 + time * 30, 0, 26 + time * 100, 57 + time * 47, -1.2, 1.2, '#38443c', 7 * decay);
+  }
+  ctx.restore();
 }
 
 function castEffect(ctx, event, progress, fromX, toX, ground, unitPositions) {
@@ -384,7 +417,17 @@ function castEffect(ctx, event, progress, fromX, toX, ground, unitPositions) {
     }
     ctx.restore();
   }
-  if (event.type === 'shield' || event.type === 'block') shieldRing(ctx, fromX, ground, event.type === 'shield' ? .65 * actionArc(progress) : impact(progress));
+  if (event.type === 'shield') shieldRing(ctx, fromX, ground, .65 * actionArc(progress));
+  if (event.type === 'block' && impact(progress)) {
+    ctx.save();
+    ctx.globalAlpha = impact(progress);
+    for (let i = 0; i < 2; i++) {
+      const spread = (progress - CONTACT) * (90 + i * 35);
+      strokeArc(ctx, fromX, ground - 65, 58 + spread + i * 12, 82 + spread + i * 10, 0, TAU,
+        i ? '#bde5ce' : '#fff2c5', 4 - i);
+    }
+    ctx.restore();
+  }
   if (event.type === 'shatter' || event.type === 'interrupt') {
     ctx.save(); ctx.globalAlpha = impact(progress);
     const x = event.type === 'shatter' ? fromX : toX;
@@ -396,16 +439,24 @@ function castEffect(ctx, event, progress, fromX, toX, ground, unitPositions) {
     }
     ctx.restore();
   }
-  if (event.type !== 'hit' || event.amount <= 0) return;
+  if (event.type !== 'hit' || (event.lost ?? event.amount) <= 0 && event.effect !== 'sword') return;
   ctx.save(); ctx.globalAlpha = actionArc(progress);
   const cy = touch ? touch.y : ground - 91;
   const direction = Math.sign(toX - fromX);
   if (event.effect === 'sword' || event.effect === 'needle') {
-    const outbound = clamp((progress - .11) / .43);
-    const returnTrip = clamp((progress - .57) / .43);
-    const position = mix(fromX + direction * 59, toX, outbound - returnTrip);
+    const outbound = clamp((progress - .12) / (CONTACT - .12));
+    const returnTrip = clamp((progress - .56) / .42);
+    const position = mix(fromX + direction * 59, toX, (1 - (1 - outbound) ** 2) - returnTrip);
     const y = cy - actionArc(outbound) * (event.folded ? 88 : 48) - actionArc(returnTrip) * 36;
     ctx.save(); ctx.translate(position, y); ctx.scale(direction * (progress > .57 ? -1 : 1), 1);
+    if (event.effect === 'sword' && !reducedMotion.matches && progress >= .14 && progress < .62) {
+      const fade = progress > CONTACT ? impact(progress) : outbound;
+      ctx.globalAlpha = fade * .92;
+      path(ctx, 'M-172 38Q-64 -59 32 -26Q64 -16 21 32Q37 0 8 -7Q-60 -38 -172 38Z',
+        event.folded ? '#addec5' : '#e9da9a');
+      path(ctx, 'M-167 42Q-65 -33 16 -16 M-149 51Q-68 -11 -17 -14', null, '#8bc4ae', 3);
+      ctx.globalAlpha = actionArc(progress);
+    }
     const width = event.effect === 'needle' ? .59 : 1;
     ctx.scale(width, width);
     path(ctx, 'M-90 10Q-28 -9 37 -5L52 0 35 5Q-31 4 -90 10Z', event.folded ? '#c5efdc' : '#f7e9b2');
@@ -435,6 +486,11 @@ function castEffect(ctx, event, progress, fromX, toX, ground, unitPositions) {
     strokeArc(ctx, toX, ground - 29, 80, 75, Math.PI, TAU, '#edac76', 7);
     strokeArc(ctx, toX, ground + 5, 88, 15, 0, TAU, '#f8d997', 4);
   }
+  if (event.effect === 'stone' && impact(progress)) {
+    ctx.globalAlpha = impact(progress);
+    const travel = (progress - CONTACT) * 200;
+    strokeArc(ctx, toX, ground + 4, 42 + travel, 10 + travel * .12, 0, TAU, '#cfb37b', 4);
+  }
   if (event.effect === 'split') {
     ctx.globalAlpha *= .79;
     const offset = (event.from % 3) * 16;
@@ -442,9 +498,14 @@ function castEffect(ctx, event, progress, fromX, toX, ground, unitPositions) {
     ctx.quadraticCurveTo(toX + direction * 49, cy - 132 + offset, toX, cy - 3 + offset);
     ctx.strokeStyle = '#f6d68f'; ctx.lineWidth = 2.8; ctx.stroke();
   }
-  if (progress > .4 && !['wind', 'split'].includes(event.effect)) {
-    ctx.globalAlpha = impact(progress);
-    sparks(ctx, toX, cy, progress, '#f8da8d', touch ? 3 : 5);
+  if ((event.lost ?? event.amount) > 0 && !['wind', 'split'].includes(event.effect)) {
+    ctx.globalAlpha = 1;
+    if (event.effect !== 'bee' || event.defeated) burst(ctx, toX, cy, progress, direction,
+      event.effect === 'lightning' ? '#fff0a6' : '#f2cf82', heavy(event));
+    else if (impact(progress)) {
+      ctx.globalAlpha = impact(progress);
+      oval(ctx, toX + (event.from % 3 - 1) * 15, cy + event.from % 4 * 6, 6, 3, '#f8d47c', -.4);
+    }
   }
   ctx.restore();
 }
@@ -477,23 +538,29 @@ export function createScenery(canvas, getFrame) {
     const left = state.opening ? 839 : 322;
     const right = 853;
     const events = state.events ?? [];
-    const progress = reducedMotion.matches && events.length ? .59 : state.progress ?? 1;
+    const progress = reducedMotion.matches && events.length
+      ? (state.progress >= CONTACT && state.progress < .72 ? .48 : state.progress < CONTACT ? 0 : 1)
+      : state.progress ?? 1;
     const gust = events.some(event=>event.type==='gale') ? 1-progress : 0;
     const leave = battle?.reason === 'fled' ? .4 + progress * .6 : 0;
     const roar = events.some(event=>event.type==='return') ? actionArc(progress) * 3 : 0;
     const poses = { you: 0, foe: 0 };
     const struck = { you: 0, foe: 0 };
     for (const event of events) {
-      if (['sword', 'needle', 'hammer', 'split'].includes(event.effect)) poses[event.side] = actionArc(progress);
-      if (event.target === 'body' && event.type === 'hit' && event.amount > 0) struck[event.side === 'you' ? 'foe' : 'you'] = impact(progress);
+      if (['sword', 'needle', 'hammer'].includes(event.effect) && !reducedMotion.matches) poses[event.side] = attackPose(progress);
+      if (event.target === 'body' && event.type === 'hit' && (event.lost ?? event.amount) > 0) {
+        const side = event.side === 'you' ? 'foe' : 'you';
+        if (!reducedMotion.matches) struck[side] = Math.max(struck[side], (heavy(event) ? 1 : .63) * impact(progress));
+      }
     }
     const guard = battle?.foe.units.find(unit => unit.kind === 'guard');
     const charged = battle && battle.foe.intent?.due === battle.turn + 1 && !battle.foe.intent.broken;
     const recently = (type, id) => id != null && events.some(event => event.type === type && (event.unit === id || event.target === id));
-    const showGuard = state.encounter === 'reedscreen' && (!battle || guard?.hp || recently('hit', guard?.id));
+    const showGuard = (state.encounter === 'reedscreen' || state.rivalGuard) && (!battle || guard?.hp || recently('hit', guard?.id));
     const guardMoves = recently('intercept', guard?.id) || events.some(event => event.effect === 'guard');
-    const guardPose = guardMoves ? actionArc(progress) : 0;
-    const guardX = right - 139 - guardPose * 35;
+    const guardRecoil = reducedMotion.matches || !recently('hit', guard?.id) ? 0 : 24 * impact(progress);
+    const guardPose = guardMoves && !reducedMotion.matches ? actionArc(progress) : 0;
+    const guardX = right - 139 - guardPose * 35 + guardRecoil;
     const random = rng(35);
     for (let i=0;i<31;i++) {
       const x=(random()*W+time*(5+i%3)*1.8)%W;
@@ -507,28 +574,32 @@ export function createScenery(canvas, getFrame) {
       path(ctx,'M616 536L735 533 753 550 626 553Z',null,'#b9a371',1);
       path(ctx,'M668 523Q663 514 672 505L689 505Q701 515 693 523Z','#a89462','#d1b979',2);
     }
-    ctx.globalAlpha = battle?.you.hp === 0 ? .35 : 1;
-    person(ctx,left,front+27,state.opening?1.52:1.24,1,'you',poses.you - struck.you * .41,time);
+    const shake = reducedMotion.matches ? 0 : events.some(event => event.type === 'hit' && heavy(event))
+      ? Math.sin((progress - CONTACT) * 132) * impact(progress) * 4 : 0;
+    ctx.save();
+    ctx.translate(shake, 0);
+    ctx.globalAlpha = battle?.you.hp === 0 && progress >= CONTACT ? 1 - .65 * clamp((progress - CONTACT) * 3) : 1;
+    person(ctx,left,front+27,state.opening?1.52:1.24,1,'you',poses.you,time,struck.you);
     ctx.globalAlpha = 1;
     if (state.opening) {
       relicBox(ctx, 939, front+28, 1.17, Math.sin(time*3)*.6);
       for (let i=0;i<3;i++) bee(ctx, 915+i*27+Math.sin(time*1.9+i)*8, front-69+Math.cos(time*2+i)*16, time,i);
       crane(ctx, 1045, 304, .67, time, 0, 0);
     } else if (state.encounter) {
-      ctx.globalAlpha = battle?.foe.hp === 0 ? .38 : 1;
-      if (state.encounter === 'crane') crane(ctx, right,front+10,1.36,time,gust,leave);
-      else if (state.encounter === 'toad') toad(ctx,right,front+24,1.45);
-      else if (state.encounter === 'reedscreen') person(ctx,right + struck.foe * 10,front+24,1.2,-1,'wind',poses.foe,time);
+      ctx.globalAlpha = battle?.foe.hp === 0 && progress >= CONTACT ? 1 - .62 * clamp((progress - CONTACT) * 3) : 1;
+      if (state.encounter === 'crane') crane(ctx, right + struck.foe * 21,front+10+struck.foe*8,1.36,time,gust,leave);
+      else if (state.encounter === 'toad') toad(ctx,right + struck.foe * 18,front+24-struck.foe*8,1.45);
+      else if (state.encounter === 'reedscreen') person(ctx,right,front+24,1.2,-1,'wind',poses.foe,time,struck.foe);
       else if (state.encounter === 'furnace') furnace(ctx,right + struck.foe * 12,front+27,poses.foe,charged ? 1 : 0,battle?.foe.enraged);
       else if (state.encounter === 'kiln') golem(ctx,right,front+20,-1,poses.foe);
-      else person(ctx,right,front+24,1.19,-1,'rival',poses.foe,time);
+      else person(ctx,right,front+24,1.19,-1,'rival',poses.foe,time,struck.foe);
       ctx.globalAlpha = 1;
     } else if (mode !== 'home') {
       person(ctx, 902, front+22, .88, -1, 'rival', 0, time);
     }
     const unitPositions = {};
     if (showGuard) {
-      ctx.globalAlpha = guard?.hp === 0 ? 1 - progress : 1;
+      ctx.globalAlpha = guard?.hp === 0 ? 1 - clamp((progress - CONTACT) * 2) : 1;
       reedGuard(ctx, guardX, front + 28, guardPose,
         Boolean(guard && (guard.openUntil >= battle.turn || guard.stunUntil === battle.turn)));
       ctx.globalAlpha = 1;
@@ -549,11 +620,11 @@ export function createScenery(canvas, getFrame) {
           if (unit.returnAt>battle.turn && !events.some(event=>event.type==='recall'&&event.side===side&&progress<.3)) return;
           if (unit.kind === 'guard') return;
           if (unit.kind==='stone') {
-            const advance = recently('intercept', unit.id) ? actionArc(progress) * 53 : 0;
-            const x=home+(105 + advance)*direction;
+            const advance = !reducedMotion.matches && recently('intercept', unit.id) ? actionArc(progress) * 53 : 0;
+            const x=home+(105 + advance - (recentlyHit && !reducedMotion.matches ? 26 * impact(progress) : 0))*direction;
             const y=front+25;
             unitPositions[unit.id]={x,y:y-52};
-            golem(ctx,x,y,direction,actionArc(progress));
+            golem(ctx,x,y,direction,reducedMotion.matches ? 0 : actionArc(progress));
             if (advance) strokeArc(ctx, x + direction * 24, y - 48, 27, 51, -Math.PI / 2, Math.PI / 2, '#d2d0a3', 3);
             return;
           }
@@ -561,7 +632,7 @@ export function createScenery(canvas, getFrame) {
             events.find(event=>event.from===unit.id && event.type === 'hit');
           const hitX = unitPositions[hit?.target]?.x ?? target;
           const orbit = .29 + index * .077;
-          const approach = actionArc(progress);
+          const approach = reducedMotion.matches ? 0 : progress < CONTACT ? clamp(progress / CONTACT) : impact(progress);
           const plunge = hit && progress < 1 ? approach * (1 - orbit) : 0;
           const perch = events.some(event=>event.type==='recall'&&event.side===side) ? clamp(progress*3) :
             recently('return', unit.id) ? clamp(1-progress*4) : 0;
@@ -579,7 +650,7 @@ export function createScenery(canvas, getFrame) {
         const quakeOrigin = event.effect === 'quake' && battle[event.side].units.find(unit => unit.kind === 'stone');
         castEffect(ctx, event, progress, unitPositions[quakeOrigin?.id]?.x ?? (event.side === 'you' ? left : right),
           event.side === 'you' ? right : left, front + 23, unitPositions);
-        if (event.target==='body' && event.type==='hit') totals[event.side]+=event.amount;
+        if (event.target==='body' && event.type==='hit') totals[event.side]+=event.lost ?? event.amount;
       }
       for (const side of ['you','foe']) {
         if (!totals[side] || progress < .44 || progress >= 1 || reducedMotion.matches) continue;
@@ -589,6 +660,7 @@ export function createScenery(canvas, getFrame) {
         ctx.globalAlpha=1;
       }
     }
+    ctx.restore();
     const shade=ctx.createLinearGradient(0,0,W,0);
     shade.addColorStop(0,state.opening?'rgba(12,34,30,.56)':'rgba(15,36,31,.14)');
     shade.addColorStop(.54,'rgba(16,36,30,0)');

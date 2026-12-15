@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  applyAction, arrange, boardError, canBattle, isGameOver, newCampaign, newTrial, playerTurnOutcomes, referenceRoute, replayBattle,
+  advanceOpening, advanceTime, applyAction, arrange, attune, battleSlot, boardError, breakthrough, canBattle, exchangeMedicine,
+  isGameOver, makeChoice, newCampaign, newTrial, playerTurnOutcomes, predict, presetsFor, referenceRoute, replayBattle,
   reviewBattle, runBattle, runSelfTests, settleBattle, setup, startBattle, stepBattle, validateAction, viewFor,
 } from '../logic.js';
 
@@ -10,6 +11,15 @@ for (const [name, result] of Object.entries(runSelfTests())) {
 }
 
 const playerId = 'player-1';
+
+function legacyCampaign() {
+  const campaign = newCampaign();
+  delete campaign.progression;
+  delete campaign.spiritSlot;
+  campaign.inventory = { vine: 1, mirror: 1 };
+  campaign.board = ['vine', null, 'mirror', null, null, null, null, null];
+  return campaign;
+}
 
 test('the reference campaign reaches Foundation and the ending at age seventy-six', () => {
   let state = setup(null, [playerId]);
@@ -32,23 +42,128 @@ test('a fresh campaign waits for the player at age sixteen', () => {
 
 const outcomes = battle => playerTurnOutcomes(battle).map(({ type, slot, item }) => [type, slot, item]);
 
-test('current outcomes follow the beat in the opening fight and replay', () => {
-  const battle = startBattle('lesson', newCampaign());
+test('current outcomes repeat over two opening slots and replay from the same start', () => {
+  const campaign = newCampaign();
+  const battle = startBattle('lesson', campaign);
   assert.deepEqual(outcomes(battle), []);
-  const firstThree = [[['cast', 0, 'vine']], [['qi', 1, null]], [['cast', 2, 'mirror']]];
+  const firstThree = [[['cast', 0, 'twig']], [['qi', 1, null]], [['cast', 0, 'twig']]];
   for (const expected of firstThree) assert.deepEqual(outcomes(stepBattle(battle)), expected);
+  assert.equal(battle.phase, 'win');
+  assert.deepEqual(battle.history.map(row => row.qi), [1, 2, 1]);
   assert.equal(battle.events.some(event => event.turn === 3 && event.side === 'foe' && event.item === 'reeds'), true);
-  while (battle.turn < 7) stepBattle(battle);
-  assert.deepEqual(outcomes(battle), [['qi', 6, null]]);
-  assert.equal(playerTurnOutcomes(battle)[0].amount, 1);
-  stepBattle(battle);
-  assert.equal(playerTurnOutcomes(battle)[0].amount, 0);
-
   const replay = replayBattle(battle);
-  assert.deepEqual(outcomes(replay), []);
   for (const expected of firstThree) assert.deepEqual(outcomes(stepBattle(replay)), expected);
-  for (const event of replay.events) delete event.slot;
-  assert.deepEqual(outcomes(replay), [['cast', 2, 'mirror']]);
+  assert.deepEqual(replay.events, battle.events);
+  const reversed = { ...campaign, board: presetsFor(campaign).breathe.board };
+  const retry = runBattle('lesson', reversed);
+  assert.deepEqual(retry.events.filter(event => event.side === 'you' && event.type === 'cast').map(event => event.turn), [2, 4]);
+});
+
+test('opening retries do not pay out or grow the board until the player continues', () => {
+  const campaign = newCampaign();
+  campaign.board = [null, null];
+  const loss = startBattle('lesson', campaign);
+  while (loss.phase === 'playing') stepBattle(loss);
+  const before = JSON.stringify(campaign);
+  assert.notEqual(loss.phase, 'win');
+  settleBattle(campaign, loss);
+  assert.equal(JSON.stringify(campaign), before);
+  assert.match(advanceOpening(campaign, 'lesson'), /第三格/);
+  assert.equal(campaign.board.length, 3);
+  assert.equal(campaign.inventory.mirror, 1);
+  assert.equal(advanceOpening(campaign, 'lesson'), '');
+  for (const [id, blocked] of [['guard', 21], ['early', undefined]]) {
+    campaign.board = presetsFor(campaign)[id].board;
+    const guard = runBattle('guard', campaign);
+    assert.equal(guard.events.find(event => event.type === 'block' && event.turn === 3)?.amount, blocked);
+    assert.equal(battleSlot(guard), 2);
+  }
+  assert.match(advanceOpening(campaign, 'guard'), /第四格/);
+  assert.equal(campaign.board.length, 4);
+});
+
+test('both four-slot styles finish the seedling encounter and open the sixth slot', () => {
+  for (const preset of ['sword', 'swarm']) {
+    const campaign = newCampaign();
+    advanceOpening(campaign, 'lesson');
+    advanceOpening(campaign, 'guard');
+    makeChoice(campaign, 'essence', 'gift');
+    campaign.board = presetsFor(campaign)[preset].board;
+    const fight = startBattle('toad', campaign);
+    while (fight.phase === 'playing') stepBattle(fight);
+    assert.equal(fight.phase, 'win');
+    assert.ok(fight.events.some(event => event.side === 'you' && event.turn === 5 && event.slot === 0));
+    assert.match(settleBattle(campaign, fight), /第五、六格/);
+    assert.equal(campaign.board.length, 6);
+    assert.equal(campaign.inventory.stone, 1);
+  }
+});
+
+test('moving one spirit mark changes a six-slot cast, and preview, replay and spent spells agree', () => {
+  const campaign = newCampaign();
+  advanceOpening(campaign, 'lesson');
+  advanceOpening(campaign, 'guard');
+  makeChoice(campaign, 'essence', 'feed');
+  advanceTime(campaign, 120);
+  makeChoice(campaign, 'market', 'bid');
+  advanceTime(campaign, 120);
+  makeChoice(campaign, 'kiln', 'share');
+  advanceTime(campaign, 120);
+  campaign.board = ['hive', null, 'bell', null, 'drum', 'thunder'];
+  assert.equal(attune(campaign, 0), false);
+  assert.equal(predict(campaign, 'crane').first[5].missing, 1);
+  const before = runBattle('crane', campaign);
+  assert.equal(before.events.find(event => event.turn === 6 && event.side === 'you').type, 'dry');
+  assert.equal(attune(campaign, 3), true);
+  assert.equal(predict(campaign, 'crane').first[3].amount, 2);
+  assert.equal(predict(campaign, 'crane').first[5].type, 'cast');
+  const after = runBattle('crane', campaign);
+  assert.ok(after.events.some(event => event.turn === 6 && event.type === 'cast' && event.item === 'thunder'));
+  const replay = replayBattle(after);
+  while (replay.phase === 'playing') stepBattle(replay);
+  assert.deepEqual(replay.events, after.events);
+  assert.equal(attune(campaign, 1), true);
+  assert.equal(campaign.spiritSlot, 1);
+  assert.equal(attune(campaign, 1), true);
+  assert.equal(campaign.spiritSlot, null);
+  campaign.board = ['stone', null, null, 'thunder', null, null];
+  assert.equal(attune(campaign, 1), false);
+  assert.equal(predict(campaign, 'kiln').first[1].type, 'cast');
+  assert.equal(predict(campaign, 'kiln').next[3].type, 'qi');
+});
+
+test('medicine routes and the eight-slot rematch preserve branch progress and legacy boards', () => {
+  for (const essence of ['drink', 'feed', 'gift']) {
+    const campaign = newCampaign();
+    advanceOpening(campaign, 'lesson');
+    advanceOpening(campaign, 'guard');
+    makeChoice(campaign, 'essence', essence);
+    advanceTime(campaign, 120);
+    makeChoice(campaign, 'market', 'work');
+    advanceTime(campaign, 120);
+    makeChoice(campaign, 'kiln', essence === 'drink' ? 'keep' : 'share');
+    advanceTime(campaign, 120);
+    assert.equal(campaign.board.length, 6);
+    assert.equal(exchangeMedicine(campaign, essence === 'drink'), true);
+    assert.equal(breakthrough(campaign), true);
+    assert.equal(campaign.board.length, 8);
+    const rematch = startBattle('rival', campaign);
+    assert.equal(rematch.foe.units[0].kind, 'guard');
+    assert.equal(rematch.foe.board[5], 'surge');
+    campaign.board = presetsFor(campaign).counter.board;
+    const fight = runBattle('rival', campaign);
+    assert.equal(fight.phase, 'win');
+    assert.ok(fight.events.some(event => event.type === 'phase'));
+    assert.ok(fight.events.some(event => event.side === 'you' && event.turn >= 8 && event.slot === 7));
+  }
+  const campaign = legacyCampaign();
+  const original = campaign.board.slice();
+  campaign.cultivation = 100;
+  campaign.months = 360;
+  campaign.medicine = '药';
+  assert.equal(breakthrough(campaign), true);
+  assert.deepEqual(campaign.board, original);
+  assert.equal(startBattle('rival', campaign).foe.units.length, 0);
 });
 
 test('insufficient qi and no active target leave the slot uncast', () => {
@@ -104,7 +219,7 @@ test('a mirror hit primes the next two beats, and a folded sword shatters the ne
 });
 
 test('a dry sword cannot fold, and guarding and striking in the same beat is too early', () => {
-  const campaign = newCampaign();
+  const campaign = legacyCampaign();
   campaign.board = [null, null, 'mirror', 'vine', null, null, null, null];
   const ready = runBattle('lesson', campaign);
   assert.equal(links(ready, 'sword')[0].turn, 4);
@@ -184,7 +299,7 @@ test('the main encounters also resolve the new combinations and keep the old rou
   assert.equal(links(runBattle('kiln', stone), 'stone')[0].turn, 6);
   const bees = newTrial('swarm');
   assert.equal(links(runBattle('crane', bees), 'swarm')[0].turn, 5);
-  const legacy = startBattle('lesson', newCampaign());
+  const legacy = startBattle('lesson', legacyCampaign());
   delete legacy.rules;
   stepBattle(legacy);
   const restored = JSON.parse(JSON.stringify(legacy));

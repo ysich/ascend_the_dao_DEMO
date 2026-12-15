@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -7,7 +7,8 @@ import puppeteer from 'puppeteer-core';
 
 const [artifact, evidence] = process.argv.slice(2);
 if (!artifact || !evidence) throw new Error('Pass the standalone HTML and a screenshot directory.');
-const executablePath = process.env.SHANZHONG_BROWSER;
+const executablePath = process.env.SHANZHONG_BROWSER || (process.platform === 'darwin'
+  ? '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge' : undefined);
 if (!executablePath) throw new Error('Set SHANZHONG_BROWSER to a Chromium browser executable.');
 await mkdir(evidence, { recursive: true });
 const profile = await mkdtemp(join(tmpdir(), 'shanzhong-edge-'));
@@ -61,7 +62,13 @@ try {
     await page.click(select);
   };
   const state = () => page.evaluate(() => window.__omGame.getState());
-  const phase = name => page.waitForFunction(expected=>window.__omGame.getState().phase===expected,{timeout:26000},name);
+  const phase = async name => {
+    try {
+      await page.waitForFunction(expected => window.__omGame.getState().phase === expected, { timeout: 14000 }, name);
+    } catch (error) {
+      throw new Error('Expected ' + name + ', received ' + JSON.stringify(await state()) + ' with page errors ' + issues.join(', '), { cause: error });
+    }
+  };
   const battleTurn = turn => page.waitForFunction(number=>window.__omGame.getState().beat>=number,{timeout:20000},turn);
   const text = () => page.$eval('#side', node=>node.textContent);
   const year = async expected => {
@@ -77,60 +84,127 @@ try {
     await click('speed',4);
   }
 
-  await click('new');
-  await year(16);
-  await click('prep','lesson');
   const guide = '#battle-guide[open]';
   const stepText = () => page.$eval(guide + ' .guide-step', node => node.textContent);
   const snapshot = () => page.evaluate(() => localStorage.getItem('shanzhong-yijiazi-chronicle-v1'));
-  const initialSave = await snapshot();
-  await page.waitForSelector(guide);
-  assert.match(await stepText(), /青藤剑.*灵气\s*2 → 0/s);
-  await page.click(guide + ' .guide-title button');
-  await page.waitForSelector(guide, {hidden:true});
-  assert.equal(await snapshot(), initialSave);
-  await page.reload();
-  await click('continue');
-  assert.equal((await state()).view, 'prep');
-  assert.equal(await page.$(guide), null, 'Skipping the guide must persist on reload');
+  const capture = name => page.screenshot({ path: join(evidence, name) });
+  const slots = length => page.waitForFunction(expected => document.querySelectorAll('.wheel .slot').length === expected, {}, length);
 
-  await click('slot',2);
+  // Record the game canvas and synthesized sound in the regular browser playback.
+  const prepareRecording = () => page.evaluate(() => {
+    const canvas = document.querySelector('canvas');
+    if (!window.MediaRecorder || !canvas.captureStream) return false;
+    const connect = AudioNode.prototype.connect;
+    const video = canvas.captureStream(30);
+    const track = video.getVideoTracks()[0];
+    const chunks = [];
+    window.activeGameAudio = { contacts: 0 };
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (...args) {
+      window.activeGameAudio.contacts++;
+      return start.apply(this, args);
+    };
+    AudioNode.prototype.connect = function (destination, ...args) {
+      if (destination === this.context.destination) {
+        if (!window.activeGameAudio.destination) window.activeGameAudio.destination = this.context.createMediaStreamDestination();
+        connect.call(this, window.activeGameAudio.destination);
+      }
+      return connect.call(this, destination, ...args);
+    };
+    window.recordBattle = () => {
+      const audio = window.activeGameAudio.destination?.stream.getAudioTracks()[0];
+      const recorder = new MediaRecorder(new MediaStream(audio ? [track, audio] : [track]), {
+        mimeType: 'video/webm', videoBitsPerSecond: 4_000_000,
+      });
+      recorder.ondataavailable = event => chunks.push(event.data);
+      recorder.start(500);
+      window.finishRecording = () => new Promise(resolve => {
+        recorder.onstop = () => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result.split(',')[1]);
+          reader.readAsDataURL(new Blob(chunks, { type: 'video/webm' }));
+        };
+        recorder.stop();
+        track.stop();
+      });
+    };
+    return true;
+  });
+
+  await click('new');
+  await year(16);
+  await click('prep','lesson');
+  await slots(2);
+  assert.equal(await page.$(guide), null);
+  await layout(page, 'Desktop two-slot formation');
+  await capture('01-两格开局.png');
+  const openingSave = await snapshot();
   await page.click('#side ' + selector('guide'));
-  await click('guide-beat',1);
-  assert.match(await stepText(), /0 → 1.*回 1 气/s);
-  await click('guide-beat',2);
-  assert.match(await stepText(), /1 → 0.*竹哨.*挡下 21/s);
-  await page.screenshot({path:join(evidence,'05-斗法入门桌面.png')});
-  await click('guide-variant','early');
-  assert.match(await stepText(), /0 → 1.*竹哨.*掉 21/s);
-  await click('guide-beat',1);
-  assert.match(await stepText(), /0 → 0.*护身镜跳过/s);
-  await click('guide-beat',7);
-  assert.match(await stepText(), /第八格.*八息走完/s);
-  await page.keyboard.press('Escape');
-  await page.waitForSelector(guide, {hidden:true});
-  assert.equal(await snapshot(), initialSave, 'The guide must never modify the current save');
-  assert.equal(await page.$eval(selector('slot',2), node => node.getAttribute('aria-pressed')), 'true');
-  assert.equal(await page.evaluate(() => document.activeElement?.dataset.action), 'guide');
-
-  await click('menu');
-  await page.click('#modal ' + selector('guide'));
-  await page.waitForSelector(guide);
-  await page.click(guide + ' .guide-title button');
-  assert.ok(await page.$('#modal[open]'), 'Closing the guide should return to the open help menu');
-  await click('close');
-  await layout(page,'Desktop formation');
-  await launchFast();
-  await battleTurn(2);
+  assert.equal((await page.$$(guide + ' [data-action="guide-beat"]')).length, 2);
+  assert.match(await stepText(), /2 → 1.*青竹剑.*24/s);
+  await click('guide-close');
+  assert.equal(await snapshot(), openingSave);
+  await click('preset','breathe');
+  assert.deepEqual((await state()).board, [null, 'twig']);
+  await page.reload();
+  const recordingEnabled = await prepareRecording();
+  await click('continue');
+  await slots(2);
+  assert.deepEqual((await state()).board, [null, 'twig']);
+  await click('preset','trial');
+  await click('start');
+  if (recordingEnabled) await page.evaluate(() => window.recordBattle());
+  await battleTurn(1);
+  await page.waitForFunction(() => {
+    const bar = document.querySelector('.health.enemy .gauge');
+    const visible = parseFloat(bar?.style.getPropertyValue('--hp-now'));
+    const trail = parseFloat(bar?.style.getPropertyValue('--hp-trail'));
+    return visible < trail;
+  });
+  await capture('02-青竹剑命中.png');
   await click('pause');
   const held = (await state()).beat;
-  await wait(680);
-  assert.equal((await state()).beat,held);
+  await wait(450);
+  assert.equal((await state()).beat, held);
   await click('pause');
   await phase('win');
-  assert.match(await text(),/竹哨/);
-  await click('return');
+  const recorded = await page.evaluate(() => window.finishRecording?.());
+  if (recordingEnabled) assert.ok(await page.evaluate(() => window.activeGameAudio.contacts > 4 && window.activeGameAudio.destination.stream.getAudioTracks().length === 1));
+  if (recorded) {
+    const video = Buffer.from(recorded, 'base64');
+    assert.ok(video.length > 10_000, 'The recording must contain captured media');
+    await writeFile(join(evidence, '渡口首战.webm'), video);
+  }
+  await click('opening-next');
+  await slots(3);
+  assert.match(await text(), /第三格开启/);
+  await capture('03-第三格与护身镜.png');
+
+  await page.click('#side ' + selector('guide'));
+  assert.match(await stepText(), /镜光挡住.*21/s);
+  await click('guide-variant','early');
+  assert.match(await stepText(), /竹哨打掉 21/);
+  await click('guide-close');
+  await click('preset','early');
+  await launchFast();
+  await phase('win');
+  assert.equal((await state()).playerHp, 65);
+  await click('retry','same');
+  await click('preset','guard');
+  await launchFast();
+  await phase('win');
+  assert.equal((await state()).playerHp, 86);
+  await click('opening-next');
+  assert.equal((await state()).board.length, 4);
   await click('choice','essence.feed');
+  await click('prep','toad');
+  await slots(4);
+  await click('preset','swarm');
+  await launchFast();
+  await phase('win');
+  assert.equal((await state()).board.length, 6);
+  await click('return');
+  await click('tab','routes');
   await click('travel','river');
   await click('tab','story');
   await advance();
@@ -144,54 +218,69 @@ try {
   assert.equal((await state()).nurture,30);
 
   await click('prep','crane');
+  await slots(6);
   await click('preset','swarm');
-  assert.equal((await state()).board[4],'bell');
-  await click('start');
-  await click('speed',1);
-  await battleTurn(4);
-  await wait(155);
-  await page.screenshot({path:join(evidence,'02-第四息鹤妖罡风.png')});
-  await click('speed',4);
-  await phase('loss');
-  assert.equal((await state()).beat,8);
-  assert.equal((await state()).enemyHp,45);
-  assert.match(await text(),/吹散/);
-  await click('retry','same');
-  await click('slot',4);
+  await click('relic','thunder');
+  await click('slot',5);
+  assert.match(await page.$eval(selector('slot',5), node => node.textContent), /差1气/);
+  await click('spirit');
+  await click('slot',3);
+  assert.equal((await state()).spiritSlot, 3);
+  assert.match(await page.$eval(selector('slot',5), node => node.textContent), /耗1 · 余0/);
+  await capture('04-六格聚灵印.png');
+  await click('spirit-clear');
+  await click('slot',5);
+  await click('remove');
   await click('slot',2);
-  assert.equal((await state()).board[2],'bell');
-  await page.screenshot({path:join(evidence,'03-第三息归巢布阵.png')});
+  await click('slot',5);
+  await launchFast();
+  await phase('loss');
+  assert.match(await text(), /吹散/);
+  await click('retry','same');
+  await click('slot',5);
+  await click('slot',2);
+  await click('spirit');
+  await click('slot',3);
+  await click('relic','thunder');
+  await click('slot',5);
   await launchFast();
   await phase('win');
-  assert.equal((await state()).beat,7);
   assert.equal((await state()).medicine,'鹤妖谷亲采');
-  assert.match(await text(),/返场/);
-  console.log('Crane: late bell lost on beat 8 with 45 HP left, early bell won on beat 7.');
-
   await page.reload();
-  await page.waitForSelector(selector('continue'));
   await click('continue');
   await phase('win');
   await click('return');
   await click('foundation');
-  assert.equal((await state()).foundation,true);
-  await click('tab','shop');
-  await click('buy','tide');
+  assert.equal((await state()).board.length, 8);
   await click('prep','rival');
-  assert.match(await text(),/封铃符/);
-  await click('preset','sword');
-  await click('relic','mirror');
-  await click('slot',5);
-  assert.equal((await state()).board[5],'mirror');
-  await click('slot',5);
-  await click('remove');
-  assert.equal((await state()).board[5],null);
-  await click('relic','mirror');
-  await click('slot',5);
+  await slots(8);
+
+  // The campaign reached the rematch with the swarm. The stone preset is available
+  // even for players who never spent a stone on the travelling merchant's relics.
+  await click('preset','counter');
+  assert.equal((await state()).board[7], 'vine');
+  await capture('05-八格潮前再约.png');
   await launchFast();
   await phase('win');
-  console.log('Foundation rematch won at beat', (await state()).beat);
-
+  const beforeReplay = await snapshot();
+  await page.click('#dock summary');
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText(text) { window.copiedReplay = text; return Promise.resolve(); },
+    } });
+  });
+  await click('copy-replay');
+  const copied = await page.evaluate(() => window.copiedReplay);
+  assert.match(copied, /shanzhong-replay-v1/);
+  await click('menu');
+  await click('paste-replay');
+  await page.locator('#replay-text').fill(copied);
+  await click('play-pasted');
+  await click('speed',4);
+  await phase('win');
+  assert.equal(await snapshot(), beforeReplay);
+  await click('return');
+  await phase('win');
   await click('return');
   await advance();
   await year(56);
@@ -201,73 +290,52 @@ try {
   await year(76);
   await click('conclude');
   await phase('ending');
-  assert.match(await text(),/旧山门内/);
-  assert.match(await text(),/阿汀/);
-  await click('new-prompt');
-  await click('new');
-  await year(16);
-  assert.equal((await state()).foundation,false);
+  assert.match(await text(),/旧山门内.*阿汀/s);
+  console.log('Desktop: 2→3→4→6→8, guard contrast, root mark, crane retry, copied replay and full campaign passed.');
 
   const mobile = await browser.newPage();
   await mobile.setViewport({width:390,height:844,isMobile:true,hasTouch:true,deviceScaleFactor:1});
+  await mobile.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
   await pageAudit(mobile);
   await mobile.goto(url);
   await layout(mobile,'390×844 touch title');
-  await mobile.tap(selector('continue'));
-  await mobile.tap(selector('prep','lesson'));
-  await layout(mobile,'390×844 touch formation');
-  await mobile.tap('#side ' + selector('guide'));
-  await mobile.tap(selector('guide-beat',2));
-  assert.match(await mobile.$eval(guide + ' .guide-step', node => node.textContent), /竹哨.*挡下 21/s);
-  assert.ok(await mobile.$eval(guide, node => node.scrollWidth <= node.clientWidth));
-  await mobile.screenshot({path:join(evidence,'06-斗法入门触屏.png')});
-  await mobile.tap(guide + ' .guide-topics details:last-child summary');
-  assert.ok(await mobile.$(guide + ' .guide-topics details:last-child[open]'));
-  await mobile.tap(guide + ' .actions-row button');
+  const original = await mobile.evaluate(() => localStorage.getItem('shanzhong-yijiazi-chronicle-v1'));
+  await mobile.tap(selector('opening-trial'));
+  await mobile.tap(selector('preset','breathe'));
+  await mobile.tap(selector('mute'));
+  assert.match(await mobile.$eval('#audio-label', node => node.textContent), /静音/);
+  await layout(mobile,'390×844 touch opening');
+  await mobile.screenshot({path:join(evidence,'06-手机两格.png')});
+  await mobile.tap(selector('start'));
+  await mobile.tap(selector('speed',4));
+  await mobile.waitForSelector('.battle-end');
+  await mobile.tap(selector('opening-next'));
+  assert.equal((await mobile.$$('.slot')).length, 3);
   await mobile.tap(selector('slot',2));
-  await mobile.tap(selector('slot',3));
-  assert.equal(await mobile.evaluate(()=>window.__omGame.getState().board[3]),'mirror');
-  const narrow = await browser.newPage();
-  await narrow.setViewport({width:1280,height:720,deviceScaleFactor:1});
-  await pageAudit(narrow);
-  await narrow.goto(url);
-  await layout(narrow,'1280×720 title');
-  await narrow.click(selector('continue'));
-  await layout(narrow,'1280×720 active game');
-  await page.bringToFront();
-  await click('prep','lesson');
-  await launchFast();
-  await phase('win');
-  await click('return');
-  await click('choice','essence.drink');
-  await click('travel','convoy');
-  await click('tab','shop');
-  await click('buy','stone');
-  await click('buy','lamp');
-  await click('tab','routes');
-  await click('prep','toad');
-  await click('preset','clear');
-  const item = await page.waitForSelector(selector('relic','stone'));
-  const destination = await page.waitForSelector(selector('slot',0));
-  await item.scrollIntoView();
-  const from = await item.boundingBox();
-  const to = await destination.boundingBox();
-  assert.ok(to.y >= 0 && from.y + from.height < 900, 'Both drag endpoints must be visible');
-  await page.setDragInterception(true);
-  await page.mouse.dragAndDrop({x:from.x+from.width/2,y:from.y+from.height/2},{x:to.x+to.width/2,y:to.y+to.height/2},{delay:90});
-  await page.setDragInterception(false);
-  assert.equal((await state()).board[0],'stone');
-  await click('preset','stone');
-  await launchFast();
-  await phase('win');
-  assert.match(await text(),/药苗仍在/);
-  await click('replay','same');
-  await phase('win');
-  assert.match(await text(),/推演记录/);
-  console.log('Convoy and stone route passed, with native drag placement and a cost-free replay.');
-  assert.deepEqual(network,[], 'Standalone game requested external network access');
-  assert.deepEqual(issues,[], 'Unexpected browser console or request errors');
-  console.log('No page errors or blocked external requests. Passed new game, pause, speed, crane loss/retry/win, save/reload, Foundation, rematch, ending, restart and touch placement.');
+  await mobile.tap(selector('slot',1));
+  assert.equal(await mobile.evaluate(() => window.__omGame.getState().board[1]), 'mirror');
+  await mobile.screenshot({path:join(evidence,'07-手机第三格.png')});
+  await mobile.tap(selector('return'));
+  assert.equal(await mobile.evaluate(() => localStorage.getItem('shanzhong-yijiazi-chronicle-v1')), original);
+
+  const legacy = JSON.parse(beforeReplay);
+  delete legacy.campaign.progression;
+  delete legacy.campaign.spiritSlot;
+  legacy.campaign.board = ['vine', null, 'mirror', null, 'hive', null, null, null];
+  legacy.view = 'world';
+  legacy.battle = null;
+  const savePath = join(profile, 'legacy.json');
+  await writeFile(savePath, JSON.stringify(legacy));
+  await mobile.tap(selector('menu'));
+  const file = await mobile.$('#save-import');
+  await file.uploadFile(savePath);
+  await mobile.waitForFunction(() => window.__omGame.getState().view === 'world');
+  assert.deepEqual(await mobile.evaluate(() => window.__omGame.getState().board), legacy.campaign.board);
+  const imported = JSON.parse(await mobile.evaluate(() => localStorage.getItem('shanzhong-yijiazi-chronicle-v1')));
+  assert.deepEqual(imported.campaign, JSON.parse(await readFile(savePath, 'utf8')).campaign);
+  assert.deepEqual(network, [], 'Standalone game requested external network access');
+  assert.deepEqual(issues, [], 'Unexpected browser console or request errors');
+  console.log('Phone: reduced motion, mute, touch positioning, independent practice and eight-slot legacy import passed.');
 } finally {
   await browser?.close();
   await rm(profile,{recursive:true,force:true});
