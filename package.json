@@ -1,0 +1,14 @@
+{
+  "name": "shanzhong-yijiazi-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tools/game.test.mjs",
+    "test:offline": "node tools/play-offline.mjs",
+    "build:offline": "node tools/offline.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "puppeteer-core": "25.16.0"
+  }
+}

@@ -1,0 +1,5 @@
+node_modules/
+test-screenshots/
+.env
+.env.*
+.DS_Store

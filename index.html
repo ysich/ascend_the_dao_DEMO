@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="雁回渡的六十年。一卷关于洞府、周天布阵和旧约的原创修仙单机游戏。">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./game.css">
+  <title>山中一甲子 · 雁回渡</title>
+</head>
+<body>
+  <header class="mast">
+    <div class="wordmark"><span class="seal" aria-hidden="true">山<br>中</span><div><strong>山中一甲子</strong><span>卷一 · 雁回渡</span></div></div>
+    <div class="top-resources" id="resources"></div>
+    <div class="header-actions">
+      <button type="button" data-action="mute" aria-label="声音" title="开关声音"><span id="audio-mark" class="icon"></span><span id="audio-label">静音</span></button>
+      <button type="button" data-action="menu" aria-label="存档与帮助" title="存档与帮助"><span class="icon" id="menu-mark"></span></button>
+    </div>
+  </header>
+  <main id="game" data-view="title">
+    <div class="game-grid">
+      <section id="stage" class="stage" aria-label="横版场景">
+        <canvas id="landscape" role="img" aria-label="青绿山水中的雁回渡与修士"></canvas>
+        <div id="stage-ui"></div>
+      </section>
+      <aside id="side" class="side"></aside>
+    </div>
+    <section id="dock" class="dock" aria-label="游戏操作"></section>
+  </main>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <dialog id="modal" aria-labelledby="dialog-title"></dialog>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
