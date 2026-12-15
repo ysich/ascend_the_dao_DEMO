@@ -374,7 +374,9 @@ dialog .actions-row { margin-top: 13px; }
   .battle-caption { gap: 5px; }
   .battle-event { padding: 3px 5px; gap: 3px; }
   .battle-event .icon svg { width: 14px; height: 14px; }
+  .battle-caption:has(.battle-event + .battle-event) { padding-bottom: 4px; }
   .battle-cue:has(.battle-event + .battle-event) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .battle-cue:has(.battle-event + .battle-event) .battle-event { padding-block: 2px; }
   .battle-cue:has(.battle-event + .battle-event) .battle-event > span:last-child { display: grid; line-height: 1.15; }
   .battle-end { left: 11px; bottom: 41px; }
   .battle-end strong { font-size: 23px; }
