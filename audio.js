@@ -87,6 +87,24 @@ export function createSound() {
     if (events.some(event => event.type === 'recall')) { tone(768, .31 / speed, .05); tone(1190, .22 / speed, .024); }
   }
 
+  function chest(stage) {
+    if (stage === 'unlock') {
+      rush(860, .10, .13);
+      tone(262, .15, .075, 'triangle', .85);
+    } else if (stage === 'rising') {
+      tone(330, .31, .063, 'triangle', 1.9);
+      tone(495, .36, .042, 'sine', 1.65);
+    } else if (stage === 'revealed') {
+      tone(165, .27, .1, 'triangle', .78);
+      tone(660, .38, .08, 'sine', 1.16);
+      tone(990, .29, .05);
+      rush(1760, .23, .086);
+    } else {
+      tone(784, .26, .065);
+      tone(1180, .36, .033);
+    }
+  }
+
   function contact(events, phase, speed) {
     const has = effect => events.some(event => event.effect === effect && (event.lost ?? event.amount) > 0);
     const did = type => events.some(event => event.type === type);
@@ -98,10 +116,15 @@ export function createSound() {
       tone(finisher ? 1730 : 1260, time(finisher ? .23 : .11), .086, 'triangle', .58);
       rush(2300, time(.11), finisher ? .24 : .17);
     }
-    if (has('lightning')) {
+    if (has('lightning') || events.some(event => event.effect === 'skyBolt' && event.type === 'hit')) {
       tone(103, time(.28), .1, 'triangle', .37);
       rush(2400, time(.17), .19);
     }
+    if (events.some(event => event.power === 'union' && !event.missed)) {
+      tone(494, time(.31), .052, 'sine', 1.2);
+      tone(660, time(.24), .046, 'triangle', .88);
+    }
+    if (events.some(event => event.power === 'mandate' && !event.missed)) tone(392, time(.38), .068, 'sine', 2);
     if (has('stone') || has('hammer') || has('quake')) {
       tone(has('stone') ? 118 : 83, time(.33), .15, 'triangle', .52);
       rush(325, time(.25), .19, 'lowpass');
@@ -109,6 +132,11 @@ export function createSound() {
     if (has('bee') || has('split')) tone(288, time(.16), .072, 'triangle', 1.57);
     if (has('needle') || has('guard')) rush(760, time(.15), .12);
     if (did('gale')) { rush(670, time(.36), .15); tone(133, time(.29), .06, 'sine', .49); }
+    for (const event of events.filter(row => row.power === 'pet')) {
+      const pitch = { fox:697, turtle:196, hawk:882, deer:523 }[event.treasureId];
+      tone(pitch, time(.24), .078, event.treasureId === 'turtle' ? 'triangle' : 'sine', event.timing === 'strike' ? 1.42 : .85);
+      tone(pitch * 1.5, time(.29), .042);
+    }
     if (did('block')) {
       tone(precise ? 1047 : 845, time(precise ? .41 : .26), .073, 'sine', 1.17);
       tone(precise ? 1568 : 1337, time(.17), .036);
@@ -132,7 +160,7 @@ export function createSound() {
     if (did('return') || did('summon')) tone(197, time(.22), .04, 'triangle', 1.57);
     if (phase === 'win' || phase === 'loss') tone(phase === 'win' ? 72 : 102, time(.41), .14, 'sine', .64);
   }
-  return {
+  return { chest,
     play, prepare, contact, silence, muted: () => muted,
     setPaused(value) {
       effectsPaused = value;

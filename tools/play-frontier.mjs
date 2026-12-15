@@ -1,13 +1,10 @@
 import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createBrowserJourney, firstVolume, copyReplay, importArchive } from './browser-journey.mjs';
 
-const [target, evidence, mode = 'full', archives = evidence] = process.argv.slice(2);
-const { open, browser, issues } = await createBrowserJourney(target, evidence);
-await mkdir(archives, { recursive:true });
-
-async function port(game) {
+export async function port(game) {
   const { click, fight, select, text } = game;
   await click('journey-continue');
   await click('journey-road','river');
@@ -77,7 +74,7 @@ async function verifyCopy(game, expectedPower) {
   assert.equal(await game.save(), original);
 }
 
-async function sequel(game, { lateBranch = 'river', tryLoss = false } = {}) {
+export async function sequel(game, { lateBranch = 'river', tryLoss = false, atVoid, atVoidWin } = {}) {
   const { click, fight, text, state, shot, fit, page, save } = game;
   const current = JSON.parse(await save()).campaign;
   if (!current.inventory.tide) {
@@ -158,10 +155,12 @@ async function sequel(game, { lateBranch = 'river', tryLoss = false } = {}) {
   assert.match(await text('.realm-tools .power-forecast'),/听雨蓑耗 2 气回响/);
   await fit();
   await shot('07-炼虚回响预演',true);
+  await atVoid?.(game);
   await fight('win');
   await page.click('.growth-recap:last-of-type summary');
   assert.match(await text('#side'),/听雨蓑耗 2 气回响/);
   await shot('08-炼虚终局复盘',true);
+  await atVoidWin?.(game);
   await verifyCopy(game, 'imprint');
   await click('return');
   await click('prep','finalSky');
@@ -172,7 +171,7 @@ async function sequel(game, { lateBranch = 'river', tryLoss = false } = {}) {
   console.log('Complete late route',lateBranch,(await state()).age,'years; Sect inheritance, saved fork, both promotions, after-promotion trials, exact exported replay and ranked rematch.');
 }
 
-async function touch(target) {
+async function touch(open, target, evidence, archives) {
   const game = await open(target, true);
   const { click, fit, text, state, shot, save, page, fight, select } = game;
   if (archives !== evidence) {
@@ -241,65 +240,72 @@ async function touch(target) {
   console.log('390×844 touch with reduced motion: both rifts and two River Well boss wins, sect inheritance, both realm previews and wins, pause/resume, unchanged main save.');
 }
 
-try {
-  if (mode === 'archive') {
-    const game = await open(target);
-    await firstVolume(game, { capture:true, archiveDir:archives });
-    await port(game);
-    await game.writeSave(join(archives,'archive-port.json'));
-    const phase = await game.state();
-    assert.equal(phase.realm,'nascent');
-    console.log('Actual previous-release browser saves at age 46 and Nascent landing, plus battle rules 5 report.', phase.age);
-  } else if (mode === 'touch') {
-    await touch(target);
-  } else if (mode === 'archive-smoke') {
-    const game = await open(target, true);
-    await importArchive(game,'archive-unfinished.json',archives);
-    assert.equal((await game.state()).age,46);
-    await game.click('tab','home','#dock ');
-    await game.click('exchange','favor');
-    await game.click('foundation');
-    await chooseSect(game,'star');
-    await game.click('commission','survey');
-    await game.click('tab','rift','#dock ');
-    await game.click('rift-start','marsh');
-    await game.click('rift-node','loot');
-    await game.click('rift-node','rest');
-    await game.click('rift-leave');
-    await game.click('tab','sect','#dock ');
-    await game.click('sect-claim','survey');
-    await game.click('sect-learn');
-    await game.click('tab','home','#dock ');
-    await game.click('growth-open');
-    await game.click('growth-tab','relic');
-    await game.fit();
-    await game.click('close',null,'#modal ');
-    await importArchive(game,'archive-rule5-result.json',archives);
-    assert.equal((await copyReplay(game)).battle.rules,5);
-    await game.click('replay','same');
-    await game.click('speed',4);
-    await game.phase('win');
-    await game.click('return');
-    await importArchive(game,'archive-port.json',archives);
-    assert.match(await game.text('#side'),/灯下归来/);
-    await game.click('tab','home','#dock ');
-    await game.click('port-ending');
-    await game.click('close',null,'#modal ');
-    await game.click('beyond',null,'#dock ');
-    await game.click('journey-road','ridge');
-    await game.page.reload();
-    await game.click('continue');
-    assert.match(await game.text('#side'),/先下九曲苇井/);
-    await game.shot('手机-上版归港接续',true);
-    console.log('Imported real previous-release unfinished, port and rules 5 battle saves; cultivation, sect, rift and ridge branch reached through browser controls.');
-  } else {
-    const game = await open(target);
-    await game.shot('00-首页');
-    if (mode === 'release') await importArchive(game,'archive-port.json',archives);
-    else { await firstVolume(game); await port(game); }
-    await sequel(game,{tryLoss:mode === 'full'});
+async function main() {
+  const [target, evidence, mode = 'full', archives = evidence] = process.argv.slice(2);
+  const { open, browser, issues } = await createBrowserJourney(target, evidence);
+  await mkdir(archives, { recursive:true });
+  try {
+    if (mode === 'archive') {
+      const game = await open(target);
+      await firstVolume(game, { capture:true, archiveDir:archives });
+      await port(game);
+      await game.writeSave(join(archives,'archive-port.json'));
+      const phase = await game.state();
+      assert.equal(phase.realm,'nascent');
+      console.log('Actual previous-release browser saves at age 46 and Nascent landing, plus battle rules 5 report.', phase.age);
+    } else if (mode === 'touch') {
+      await touch(open, target, evidence, archives);
+    } else if (mode === 'archive-smoke') {
+      const game = await open(target, true);
+      await importArchive(game,'archive-unfinished.json',archives);
+      assert.equal((await game.state()).age,46);
+      await game.click('tab','home','#dock ');
+      await game.click('exchange','favor');
+      await game.click('foundation');
+      await chooseSect(game,'star');
+      await game.click('commission','survey');
+      await game.click('tab','rift','#dock ');
+      await game.click('rift-start','marsh');
+      await game.click('rift-node','loot');
+      await game.click('rift-node','rest');
+      await game.click('rift-leave');
+      await game.click('tab','sect','#dock ');
+      await game.click('sect-claim','survey');
+      await game.click('sect-learn');
+      await game.click('tab','home','#dock ');
+      await game.click('growth-open');
+      await game.click('growth-tab','relic');
+      await game.fit();
+      await game.click('close',null,'#modal ');
+      await importArchive(game,'archive-rule5-result.json',archives);
+      assert.equal((await copyReplay(game)).battle.rules,5);
+      await game.click('replay','same');
+      await game.click('speed',4);
+      await game.phase('win');
+      await game.click('return');
+      await importArchive(game,'archive-port.json',archives);
+      assert.match(await game.text('#side'),/灯下归来/);
+      await game.click('tab','home','#dock ');
+      await game.click('port-ending');
+      await game.click('close',null,'#modal ');
+      await game.click('beyond',null,'#dock ');
+      await game.click('journey-road','ridge');
+      await game.page.reload();
+      await game.click('continue');
+      assert.match(await game.text('#side'),/先下九曲苇井/);
+      await game.shot('手机-上版归港接续',true);
+      console.log('Imported real previous-release unfinished, port and rules 5 battle saves; cultivation, sect, rift and ridge branch reached through browser controls.');
+    } else {
+      const game = await open(target);
+      await game.shot('00-首页');
+      if (mode === 'release') await importArchive(game,'archive-port.json',archives);
+      else { await firstVolume(game); await port(game); }
+      await sequel(game,{tryLoss:mode === 'full'});
+    }
+    assert.deepEqual(issues,[]);
+  } finally {
+    await browser.close();
   }
-  assert.deepEqual(issues,[]);
-} finally {
-  await browser.close();
 }
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

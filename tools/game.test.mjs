@@ -9,6 +9,10 @@ import {
   restoreBattleRealm, restoreJourney, tuneJourney, walkJourney,
   RIFTS, SECTS, exchangeSectSand, patrolTarget, activeLineage, chooseRiftNode, claimCommission, continueBeyond, enterRift, entryFee, joinSect, learnLineage,
   leaveRift, newFrontierTrial, restoreFrontier, riftEncounter, riftMap, riftOptions, riftVault, sectRank, takeCommission,
+  applySkyPreset, ASCENT_ROADS, beginTribulation, chooseTribulationAid, continueSkyward, newSkyTrial,
+  planAscent, TRIBULATIONS, tribulationAids,
+  CACHES, PETS, TREASURES, befriendPet, claimCache, equipPet, equipTreasure, exchangeTreasure,
+  newTreasureTrial, openCache, restoreBattleTreasure, restoreTreasure, trainPet, treasureSlots,
 } from '../logic.js';
 
 function firstEnding() {
@@ -1159,4 +1163,387 @@ test('inner disciples alternate repeatable patrols and can spend the earned bala
   const record = structuredClone(campaign);
   restoreFrontier(record);
   assert.deepEqual(record.frontier.houses.ridge,house);
+});
+
+function completedSky(campaign, id, practice = false) {
+  const battle = startBattle(id, campaign, practice);
+  while (battle.phase === 'playing') stepBattle(battle);
+  return battle;
+}
+
+test('union links the current paying relic before imprint, spends once, and replaces independent echo', () => {
+  const campaign = newSkyTrial('union');
+  campaign.board = ['twig', null, 'vine', null, null, 'mirror', null, null];
+  campaign.spiritSlot = 1;
+  Object.assign(campaign.journey, { bond:null, field:null, echo:{ kind:'guard', slot:2 },
+    imprint:{ item:'twig', slot:2 }, union:{ kind:'join', slot:2 } });
+  const battle = completedSky(campaign, 'joinedCrossing');
+  const events = battle.events.filter(event => event.side === 'you' && event.turn === 3);
+  assert.deepEqual(events.filter(event => event.type === 'realm').map(event => [event.power, event.amount, Boolean(event.missed)]),
+    [['union', 48, false], ['imprint', undefined, true]]);
+  assert.equal(events.filter(event => event.type === 'cast').length, 1);
+  assert.equal(battle.history[2].qi, 0);
+  assert.deepEqual(predict(campaign, 'joinedCrossing').first[2].powers.filter(event => event.side === 'you' && event.type === 'realm'),
+    events.filter(event => event.type === 'realm'));
+  tuneJourney(campaign, 'union', null);
+  assert.ok(completedSky(campaign, 'joinedCrossing').events.some(event => event.power === 'echo' && !event.missed));
+});
+
+test('two-slot relics combine on settlement and missing qi or a missing cast give distinct reports', () => {
+  const campaign = newSkyTrial('union');
+  campaign.board = [null, 'stone', null, null, null, 'vine', 'mirror', null];
+  campaign.spiritSlot = null;
+  Object.assign(campaign.journey, { bond:null, echo:null, field:null, imprint:null, union:{ kind:'join', slot:2 } });
+  const combined = completedSky(campaign, 'joinedCrossing').events.find(event => event.power === 'union');
+  assert.deepEqual([combined.item, combined.turn, combined.timing, combined.amount], ['stone', 3, 'ward', 42]);
+  campaign.journey.union.slot = 1;
+  assert.match(completedSky(campaign, 'joinedCrossing').events.find(event => event.power === 'union').text, /本格无成功/);
+  campaign.board = ['vine', null, null, null, 'mirror', null, null, null];
+  campaign.journey.union.slot = 0;
+  assert.match(completedSky(campaign, 'joinedCrossing').events.find(event => event.power === 'union').text, /须余 1 气/);
+});
+
+test('Grand Dao power charges only on a real cast or breath and can fire in a human rematch', () => {
+  const campaign = newSkyTrial('grand');
+  campaign.board = ['stone', null, null, null, 'mirror', null, 'vine', null];
+  campaign.spiritSlot = null;
+  Object.assign(campaign.journey, { bond:null, field:null, echo:null, imprint:null, union:null,
+    mandate:{ kind:'ward', slot:2 } });
+  const weak = completedSky(campaign, 'rival');
+  assert.ok(weak.events.some(event => event.power === 'mandate' && event.dao === 2 && event.missed));
+  campaign.journey.mandate.slot = 4;
+  const charged = completedSky(campaign, 'rival');
+  const filled = charged.events.find(event => event.power === 'mandate');
+  assert.deepEqual([filled.dao, filled.amount, filled.timing, filled.turn], [4, 60, 'ward', 5]);
+  campaign.journey.mandate.kind = 'strike';
+  const strike = completedSky(campaign, 'rival');
+  assert.ok(strike.events.some(row => row.effect === 'mandate' && row.amount === 64 && row.target === 'body'));
+  assert.equal(strike.history[4].qi, charged.history[4].qi);
+});
+
+test('a failed lightning formation retains the ordeal and the rebuilt formation settles only once', () => {
+  const campaign = newSkyTrial('ordeal');
+  const original = campaign.stones;
+  campaign.board.fill(null);
+  Object.assign(campaign.journey, { field:null, union:null, mandate:null, echo:null, imprint:null });
+  const loss = completedSky(campaign, 'cloudBolt');
+  assert.deepEqual([loss.phase, loss.reason, loss.objective.protected], ['loss', 'lightning', 0]);
+  assert.match(settleBattle(campaign, loss), /当前关已保留/);
+  assert.equal(campaign.sky.leg, 0);
+  assert.equal(campaign.stones, original);
+  assert.ok(applySkyPreset(campaign, 'cloudBolt'));
+  const victory = completedSky(campaign, 'cloudBolt');
+  const parallel = completedSky(campaign, 'cloudBolt');
+  assert.deepEqual([victory.phase, victory.objective.protected], ['win', 2]);
+  assert.match(settleBattle(campaign, victory), /下一劫/);
+  assert.equal(settleBattle(campaign, victory), '');
+  assert.equal(settleBattle(campaign, parallel), '');
+  assert.equal(campaign.battleCount.cloudBolt, 2);
+  assert.equal(campaign.sky.leg, 1);
+  assert.equal(canBattle(campaign, 'cloudBolt', true), true);
+  assert.equal(canBattle(campaign, 'cloudBolt'), false);
+});
+
+test('intermission and an active ordeal restore progression, legal aid and deterministic playback', () => {
+  const campaign = newSkyTrial('ordeal');
+  campaign.conclusion = { title:'Archived ending', foundation:true };
+  assert.deepEqual(tribulationAids(campaign), ['breath', 'ward']);
+  assert.equal(chooseTribulationAid(campaign, 'rift'), false);
+  applySkyPreset(campaign, 'cloudBolt');
+  settleBattle(campaign, completedSky(campaign, 'cloudBolt'));
+  campaign.frontier.cleared.stars = true;
+  assert.equal(chooseTribulationAid(campaign, 'rift'), true);
+  const loaded = JSON.parse(JSON.stringify(campaign));
+  restoreJourney(loaded);
+  restoreFrontier(loaded);
+  assert.deepEqual(loaded.sky, campaign.sky);
+  assert.equal(journeyStep(loaded).sky, 'ordeal');
+  assert.equal(canBattle(loaded, 'hollowWind'), true);
+  assert.ok(applySkyPreset(loaded, 'hollowWind'));
+  const partial = startBattle('hollowWind', loaded);
+  stepBattle(partial);
+  stepBattle(partial);
+  const resumed = JSON.parse(JSON.stringify(partial));
+  while (resumed.phase === 'playing') stepBattle(resumed);
+  const replayed = replayBattle(resumed);
+  while (replayed.phase === 'playing') stepBattle(replayed);
+  assert.ok(resumed.events.some(event => event.power === 'ordeal' && event.amount > 0));
+  assert.ok(resumed.events.some(event => event.text.includes('秘境印护体')));
+  assert.equal(JSON.stringify(replayed.events), JSON.stringify(resumed.events));
+  assert.equal(settleBattle(loaded, replayed), '');
+  settleBattle(loaded, resumed);
+  assert.equal(loaded.sky.leg, 2);
+});
+
+test('defeating the shadow early does not bypass lamp protection', () => {
+  const campaign = newSkyTrial('ordeal');
+  campaign.sky.leg = 2;
+  campaign.board = ['vine', null, null, null, null, null, null, null];
+  Object.assign(campaign.journey, { bond:null, union:null, imprint:null, field:null, echo:null, mandate:null });
+  const battle = startBattle('oldFlame', campaign);
+  battle.foe.hp = 1;
+  while (battle.phase === 'playing') stepBattle(battle);
+  assert.deepEqual([battle.foe.hp, battle.phase, battle.reason, battle.objective.lamp], [0, 'loss', 'lamp-out', 0]);
+  applySkyPreset(campaign, 'oldFlame');
+  const saved = completedSky(campaign, 'oldFlame');
+  assert.deepEqual([saved.phase, saved.turn, saved.objective.lamp], ['win', 8, 2]);
+});
+
+test('both ascension roads retain heritage, unlock distinct trials, and pay first wins only once', () => {
+  const campaign = newSkyTrial('ascent');
+  for (const [road, heritage, effect] of [['lamp','seed','回照'], ['blade','oar','开霁']]) {
+    const { arena, trial } = ASCENT_ROADS[road];
+    assert.ok(planAscent(campaign, road, heritage));
+    assert.ok(canBattle(campaign, arena));
+    assert.equal(canBattle(campaign, trial), false);
+    applySkyPreset(campaign, arena, 'swarm', true);
+    const crossing = completedSky(campaign, arena);
+    assert.equal(crossing.phase, 'win');
+    assert.ok(crossing.events.some(event => event.power === 'heritage' && event.text.startsWith(heritage === 'seed' ? '苇灯种' : '桨痕')));
+    if (road === 'blade') {
+      const closed = crossing.events.find(event => event.type === 'hit' && event.effect === 'bee' && event.turn === 1);
+      assert.equal(closed.amount, 1);
+    }
+    settleBattle(campaign, crossing);
+    assert.equal(campaign.sky.lineages[road].heritage, heritage);
+    assert.ok(canBattle(campaign, trial));
+    applySkyPreset(campaign, trial, 'swarm', true);
+    const challenge = completedSky(campaign, trial);
+    assert.equal(challenge.phase, 'win');
+    assert.ok(challenge.events.some(event => event.power === 'heritage' && event.text.startsWith(effect)));
+    const balance = campaign.stones;
+    settleBattle(campaign, challenge);
+    const record = structuredClone(campaign.sky.best[trial]);
+    assert.deepEqual([record.turn, record.hp, record.heritage], [challenge.turn, challenge.you.hp, heritage]);
+    settleBattle(campaign, completedSky(campaign, trial));
+    assert.equal(campaign.stones, balance + 8);
+    assert.deepEqual(campaign.sky.best[trial], record);
+  }
+  assert.deepEqual(Object.keys(campaign.sky.lineages), ['lamp', 'blade']);
+  assert.ok(campaign.timeline.some(row => row.text.includes('许照水')));
+});
+
+test('formerly finished and unfinished Void profiles migrate without replacing their ending or board', () => {
+  const template = newSkyTrial('union');
+  template.conclusion = { title:'The human chronicle', foundation:true };
+  delete template.sky;
+  delete template.journey.skyward;
+  delete template.done.joinSelf;
+  const archivalBoard = structuredClone(template.board);
+  const unfinished = structuredClone(template);
+  delete unfinished.done.lastFerry;
+  restoreJourney(unfinished);
+  assert.equal(unfinished.journey.rank, 'void');
+  assert.equal(continueSkyward(unfinished), false);
+  assert.equal(journeyStep(unfinished).arena, 'lastFerry');
+  restoreJourney(template);
+  assert.equal(journeyStep(template).complete, true);
+  assert.ok(canBattle(template, 'finalSky'));
+  assert.ok(continueSkyward(template));
+  assert.equal(continueSkyward(template), false);
+  assert.equal(journeyStep(template).route, 'union');
+  assert.deepEqual(template.board, archivalBoard);
+  assert.equal(template.conclusion.title, 'The human chronicle');
+});
+
+test('all five editable school recommendations can demonstrate both new powers without advanced gear', () => {
+  for (const school of Object.keys(JOURNEY_PRESETS)) {
+    for (const [chapter, id, power] of [['union','joinedCrossing','union'], ['grand','vowWatch','mandate']]) {
+      const campaign = newSkyTrial(chapter);
+      campaign.nurture.hive = 0;
+      assert.ok(applySkyPreset(campaign, id, school, true));
+      const battle = completedSky(campaign, id);
+      assert.equal(battle.phase, 'win', school + ' / ' + id);
+      assert.ok(battle.events.some(event => event.power === power && !event.missed));
+    }
+  }
+});
+
+test('independently initialized temporary chapters have distinct campaigns and proper action availability', () => {
+  const trialA = newSkyTrial('ordeal');
+  const trialB = newSkyTrial('ascent');
+  const reference = structuredClone(trialB);
+  const state = { player:'player', campaign:trialA, battle:null };
+  const action = { type:'sky-aid', id:'ward' };
+  assert.equal(validateAction(state,'player', action), true);
+  assert.equal(validateAction(state,'player', { type:'sky-ascent', road:'lamp', heritage:'seed' }), false);
+  applyAction(state, 'player', action);
+  assert.equal(trialA.sky.aid, 'ward');
+  assert.equal(beginTribulation(trialA), false);
+  assert.deepEqual(trialB, reference);
+  assert.deepEqual(TRIBULATIONS.filter(id => canBattle(trialA, id)), ['cloudBolt']);
+});
+
+function treasureFormation(board, relics, pet = null) {
+  const campaign = newTreasureTrial();
+  campaign.board = board;
+  for (const id of board.filter(Boolean)) campaign.inventory[id] = 1;
+  campaign.treasure.owned = Object.fromEntries([...new Set([...relics, 'stoneClock', 'porcelain', 'swordKnot'])].map(id => [id, 'exchange']));
+  campaign.treasure.equipped = [relics[0] ?? null,relics[1] ?? null];
+  if (pet) {
+    campaign.treasure.pets[pet] = 0;
+    campaign.treasure.active = pet;
+    if (pet === 'fox') campaign.treasure.boxes.welcome = 0;
+  }
+  return campaign;
+}
+
+test('four slots and previous Foundation archives qualify for one gift with a fixed pending reveal', () => {
+  const campaign = newCampaign('one-gift');
+  restoreTreasure(campaign);
+  assert.equal(campaign.treasure, undefined);
+  advanceOpening(campaign, 'lesson');
+  advanceOpening(campaign, 'guard');
+  restoreTreasure(campaign);
+  assert.equal(campaign.treasure.boxes.welcome, 1);
+  const old = firstEnding();
+  delete old.treasure;
+  restoreTreasure(old);
+  assert.equal(old.treasure.boxes.welcome, 1);
+  assert.equal(openCache(old, 'welcome'), true);
+  assert.equal(openCache(old, 'welcome'), false);
+  assert.equal(old.treasure.boxes.welcome, 0);
+  const original = structuredClone(old.treasure.offer);
+  const reloaded = JSON.parse(JSON.stringify(old));
+  restoreTreasure(reloaded);
+  assert.deepEqual(reloaded.treasure.offer, original);
+  assert.equal(claimCache(reloaded, 1000, 'swordKnot'), '');
+  assert.match(claimCache(reloaded, original.serial, 'swordKnot'), /白狐已同行/);
+  assert.equal(claimCache(reloaded, original.serial, 'swordKnot'), '');
+  assert.equal(reloaded.treasure.dust, CACHES.welcome.dust);
+  assert.equal(reloaded.treasure.active, 'fox');
+  restoreTreasure(reloaded);
+  assert.equal(reloaded.treasure.boxes.welcome, 0);
+  assert.equal(reloaded.treasure.offer, null);
+  assert.equal(openCache(reloaded, 'welcome'), false);
+});
+
+test('two independently played cache tiers guarantee a fresh option and respect rarity pity', () => {
+  const campaign = newTreasureTrial();
+  for (const tier of ['reed','sky']) {
+    campaign.treasure.boxes[tier] = 7;
+    campaign.treasure.pity[tier] = CACHES[tier].pity - 1;
+    for (let i = 0; i < 7; i++) {
+      const { owned } = campaign.treasure;
+      assert.equal(openCache(campaign, tier), true);
+      const { offer } = campaign.treasure;
+      assert.equal(new Set(offer.relics).size, 3);
+      const rare = offer.relics.some(id => TREASURES[id].tier === 'rare');
+      if (i === 0) assert.equal(rare, true);
+      if (Object.keys(owned).length < 12) assert.ok(offer.relics.some(id => !owned[id]));
+      const id = offer.relics.find(id => !owned[id]) ?? offer.relics[0];
+      assert.ok(claimCache(campaign, offer.serial, id));
+    }
+  }
+  assert.equal(Object.keys(campaign.treasure.owned).length, 12);
+  const balance = campaign.treasure.dust;
+  campaign.treasure.boxes.reed++;
+  assert.ok(openCache(campaign, 'reed'));
+  const { offer } = campaign.treasure;
+  const id = offer.relics[0];
+  assert.match(claimCache(campaign, offer.serial, id), /重复/);
+  assert.equal(campaign.treasure.dust - balance, CACHES.reed.dust + (TREASURES[id].tier === 'rare' ? 4 : 2));
+});
+
+test('targeted exchange, bonds and equipment slots preserve ownership and cap spend', () => {
+  const campaign = newTreasureTrial();
+  const state = campaign.treasure;
+  state.dust = 33;
+  assert.ok(exchangeTreasure(campaign, 'swordKnot'));
+  assert.equal(exchangeTreasure(campaign, 'swordKnot'), false);
+  assert.ok(exchangeTreasure(campaign, 'pawPact'));
+  assert.ok(exchangeTreasure(campaign, 'honeyPot'));
+  assert.equal(treasureSlots(campaign), 1);
+  assert.equal(equipTreasure(campaign, 1, 'swordKnot'), false);
+  campaign.board.length = 8;
+  assert.equal(treasureSlots(campaign), 2);
+  assert.ok(equipTreasure(campaign, 0, 'swordKnot'));
+  assert.ok(equipTreasure(campaign, 1, 'swordKnot'));
+  assert.deepEqual(state.equipped, [null, 'swordKnot']);
+  assert.ok(equipTreasure(campaign, 0, 'pawPact'));
+  assert.equal(equipPet(campaign, 'deer'), false);
+  assert.ok(befriendPet(campaign, 'deer'));
+  assert.ok(equipPet(campaign, 'deer'));
+  assert.ok(trainPet(campaign, 'deer'));
+  assert.ok(trainPet(campaign, 'deer'));
+  assert.equal(trainPet(campaign, 'deer'), false);
+  assert.equal(state.pets.deer, 2);
+  assert.equal(state.dust, 6);
+  assert.deepEqual(restoreBattleTreasure({relics:['fake','pawPact','pawPact','swordKnot','porcelain'],pet:'deer',rank:999}),
+    {relics:['pawPact','swordKnot'],pet:'deer',rank:0});
+});
+
+test('all twelve trinkets perform distinct, bounded actions on real battle turns', () => {
+  const encounters = {
+    swordKnot: { board:[null,'vine',null,'mirror'], timing:'strike' },
+    swordShard: { board:[null,null,'mirror','vine'], timing:'strike' },
+    swarmBell: { board:['hive','bell',null,'vine',null,null,null,null], timing:'strike' },
+    honeyPot: { board:['hive',null,'drum','mirror'], timing:'qi' },
+    stonePlate: { board:['stone',null,null,'vine',null,null,null,null], timing:'ward' },
+    stoneClock: { board:['stone',null,null,'vine',null,null,null,null], timing:'qi' },
+    inkTwin: { board:['paper',null,null,'vine'], timing:'strike' },
+    paperCurtain: { board:['paper',null,'vine',null], timing:'ward' },
+    thunderNeedle: { board:['coil',null,'bolt',null], timing:'ward' },
+    thunderGourd: { board:['coil',null,null,null], timing:'heal' },
+    porcelain: { board:[null,null,null,null], timing:'heal', hp:45 },
+    pawPact: { board:[null,'vine',null,'mirror'], timing:'pact', pet:'fox' },
+  };
+  assert.deepEqual(Object.keys(encounters), Object.keys(TREASURES));
+  for (const [id, { board,timing,hp,pet }] of Object.entries(encounters)) {
+    const campaign = treasureFormation(board, [id], pet);
+      const battle = startBattle('treasureDuel',campaign,true);
+    if (hp) battle.you.hp = hp;
+    while (battle.phase === 'playing') stepBattle(battle);
+    const triggered = battle.events.filter(event => event.treasureId === id);
+    assert.equal(triggered.filter(event => event.timing === timing).length, 1, id);
+    if (id === 'pawPact') assert.ok(triggered.some(event => event.timing === 'ward' && event.turn === triggered[0].turn + 1));
+    assert.ok(battle.you.qi >= 0 && battle.you.qi <= 4, id);
+  }
+});
+
+test('four pets act once, gear changes a paired reaction, and a lower-rank battle can be replayed', () => {
+  const fox = treasureFormation([null,'vine',null,'mirror'], ['swordKnot'], 'fox');
+  const match = completedSky(fox, 'treasureDuel', true);
+  const plain = completedSky({ ...fox, treasure:null }, 'treasureDuel', true);
+  const lone = treasureFormation([null,'vine',null,'mirror'], [], 'fox');
+  const withFoxOnly = completedSky(lone, 'treasureDuel', true);
+  const bite = row => row.events.filter(event => event.treasureId === 'fox');
+  assert.deepEqual([bite(match)[0].amount, bite(withFoxOnly)[0].amount], [22,14]);
+  assert.equal(bite(match).length, 1);
+  assert.notEqual(plain.phase, match.phase);
+  const replay = replayBattle(match);
+  while (replay.phase === 'playing') stepBattle(replay);
+  assert.deepEqual(replay.events, match.events);
+  assert.equal(settleBattle(fox, replay), '');
+  const turtle = treasureFormation(['stone',null,null,'vine',null,null,null,null], [], 'turtle');
+  const guard = completedSky(turtle, 'treasureDuel', true);
+  assert.deepEqual(guard.events.filter(row => row.treasureId === 'turtle').map(row => [row.turn,row.amount]), [[3,30]]);
+  const hawk = treasureFormation(['pin',null,'hive','bell',null,null,null,null], ['swarmBell'], 'hawk');
+  // A marked breath funds both the hive and recall after the pin provides one line.
+  hawk.spiritSlot = 1;
+  const returning = completedSky(hawk, 'treasureDuel', true);
+  const wing = returning.events.filter(row => row.treasureId === 'hawk');
+  assert.equal(wing.length, 1);
+  assert.equal(wing[0].amount, 26);
+  assert.match(wing[0].text, /未耗雷纹/);
+  const stag = treasureFormation([null,null,null,null], [], 'deer');
+  const healing = completedSky(stag, 'treasureDuel', true).events.filter(row => row.treasureId === 'deer');
+  assert.equal(healing.length, 1);
+  assert.equal(healing[0].timing, 'heal');
+  assert.deepEqual(Object.keys(PETS), ['fox','turtle','hawk','deer']);
+});
+
+test('trinkets never affect empty old battle records or isolated collections', () => {
+  const original = newTreasureTrial();
+  const save = JSON.stringify(original);
+  const rehearsal = newTreasureTrial();
+  assert.ok(openCache(rehearsal, 'welcome'));
+  claimCache(rehearsal, 1, 'swordKnot');
+  equipTreasure(rehearsal, 0, 'swordKnot');
+  assert.equal(JSON.stringify(original), save);
+  const old = completedSky(original, 'treasureDuel', true);
+  assert.ok(old.rules < 9);
+  const replay = replayBattle(old);
+  while (replay.phase === 'playing') stepBattle(replay);
+  assert.deepEqual(replay.events, old.events);
 });

@@ -1,7 +1,7 @@
 // The browser and OpenGame's deterministic runner share this rule module.
 export const meta = { minPlayers: 1, maxPlayers: 1, tickRate: 1 };
-export const CURRENT_BATTLE_RULES = 7;
-export const MAX_MONTHS = 12000;
+export const CURRENT_BATTLE_RULES = 9;
+export const MAX_MONTHS = 24000;
 export const ITEMS = {
   hive: { name: '蜂房', mark: '巢', kind: 'swarm', cost: 2, text: '唤出两只灵蜂。蜂后养满三十年则为三只，每只每息叮刺五点。' },
   bell: { name: '归巢铃', mark: '铃', kind: 'swarm', cost: 1, sound: true, text: '召回活蜂两息。回巢时免受伤害，也停止攻击。' },
@@ -77,6 +77,68 @@ Object.assign(LATE_ARENAS, {
     ['第二、六息照隙刃，第四息立镜，第八息叠水。试约记录最快胜局与保住的气血。'], '首胜得 8 灵石、2 铭砂', 'void', 35),
 });
 
+export const TRIBULATIONS = ['cloudBolt', 'hollowWind', 'oldFlame'];
+export const ASCENT_ROADS = {
+  lamp: { name: '引灯入云', arena: 'carryLamp', trial: 'immortalLamp',
+    text: '护住渡灯至第八息。灯火牵住旧乡，也能在仙界替你护身。' },
+  blade: { name: '踏罅开门', arena: 'openGate', trial: 'immortalBlade',
+    text: '在天门开缝时攻破门枢。破门之势可带去仙界。' },
+};
+export const HERITAGES = {
+  oar: { name: '许照水的桨痕', text: '飞升路与仙界战第二息回 1 气。' },
+  seed: { name: '阿芦的苇灯种', text: '飞升路与仙界战第六息获 26 本息护体。' },
+};
+export const TRIBULATION_AIDS = {
+  breath: { name: '纳息', text: '下一劫以 4 气起手。' },
+  ward: { name: '温灯', text: '下一劫首次险息得 26 本息护体。' },
+  lineage: { name: '借宗门印', text: '取已学宗门的印，下一劫首次险息回 1 气并得 30 本息护体。' },
+  rift: { name: '借秘境水星印', text: '取井蛟或星鼋留下的印，下一劫前两次险息各有 16 本息护体。' },
+};
+
+const skyArena = (name, foe, place, hp, style, board, danger, notes) =>
+  highArena(name, foe, place, hp, board, danger, notes, '', style);
+
+export const SKY_ARENAS = {
+  joinSelf: skyArena('双影同舟', '断楫守者', '双影松津', 215, 'union',
+    [null, 'mirror', null, 'seam', null, 'flood', null, 'hollow'], [4, 6, 8],
+    ['第四息照隙直击，第六息水压可拦，第八息蝉啸直击。', '此为合体关。用已经掌握的虚位错开护镜，或先稳住阵脚。']),
+  joinedCrossing: skyArena('一舟两岸', '守潮槎灵', '双影松津', 232, 'union',
+    [null, null, 'flood', null, 'seam', null, null, 'seam'], [3, 5, 8],
+    ['第三息水压可拦，第五、八息照隙直击。', '把合体排在护器或攻器真正出手的同一息，再看是否剩 1 气。']),
+  grandVow: skyArena('万灯证道', '听誓灯官', '九垒灯原', 252, 'grand',
+    ['mirror', null, 'seam', null, 'hollow', null, 'flood', null], [3, 5, 7],
+    ['第一息立镜，第三、五息直击，第七息水压可拦。', '让合体顺着成功发动的法器落势。此关胜后可积攒道力。']),
+  vowWatch: skyArena('灯原候雨', '引雨石鸦', '九垒灯原', 261, 'grand',
+    [null, 'mirror', null, 'seam', null, 'hollow', null, 'flood'], [4, 6, 8],
+    ['第四、六息直击，第八息水压可拦。', '空位吐纳或法器发动都能积道力。安排在第六息镇劫或开锋，再用预演确认。']),
+  cloudBolt: { ...skyArena('一劫 · 天雷', '压江雷云', '雷过九垒', 280, 'boltSky',
+    [null, null, null, null, null, null, null, null], [3, 7],
+    ['守过八息，第三、七息各落 66 直击。每一道须挡住至少 24 点，哪怕存活也要完成两次。', '护身镜可护两息。护域、合体和镇劫均可叠加。']),
+    objective: 'lightning', max: 8 },
+  hollowWind: { ...skyArena('二劫 · 偃息风', '截流风核', '逆风石峡', 187, 'windSky',
+    [null, 'mirror', null, 'seam', null, null, null, 'cut'], [2, 5, 7],
+    ['十六息内击碎风核。每周第二、五、七格，吐纳后抽至多 2 气，再结算天地之力与法器。', '利用聚灵印、回灵域或本命回气；把重器挪出风口。']),
+    objective: 'wind', max: 16 },
+  oldFlame: { ...skyArena('三劫 · 迷途灯', '无面旧客', '心河灯岸', 276, 'heartSky',
+    [null, 'cut', null, null, 'seam', null, null, null], [3, 6, 8],
+    ['守灯至第八息。第三、六、八息各耗灯 1 芯；若当时还留有至少 15 护体则免耗。灯有 2 芯，心魔会先打薄护体。', '前排挡住第二息断水，护体留给险息。攻击心魔能压低威胁，但不能提前结束守灯。']),
+    objective: 'heart', max: 8 },
+  carryLamp: { ...skyArena('引灯入云', '卷灯潮', '天门云渡', 288, 'heavenGate',
+    [null, null, 'cut', null, null, 'hollow', null, null], [2, 5, 8],
+    ['守灯至第八息。第二、五、八息袭灯，结算伤害后须留至少 20 护体，方免耗 1 芯。灯有 2 芯。', '同时应对第三息断水与第六息蝉啸。早亮镜或给末息留道力。']),
+    objective: 'lamp', max: 8 },
+  openGate: { ...skyArena('踏罅开门', '天门枢', '天门云渡', 190, 'heavenGate',
+    [null, null, 'seam', null, null, 'flood', null, 'hollow'], [3, 6, 8],
+    ['十六息内破门枢。每周第三、六、八格门缝开启，全伤打入，其余格伤害仅三分之一。', '把开锋、雷锥、虚位或符雨压在门缝打开之时。']),
+    objective: 'gate', max: 16 },
+  immortalLamp: skyArena('仙界试炼 · 归照', '问路云鹿', '上清苇洲', 248, 'upperSky',
+    [null, 'cut', null, null, 'seam', null, null, 'hollow'], [2, 5, 8],
+    ['引灯入云带来回照：第五息多 26 本息护体。所选人间传承照常生效。', '此战可复战，年谱会留最快胜局与同用息最高气血。']),
+  immortalBlade: skyArena('仙界试炼 · 开霁', '衔云石鸢', '上清苇洲', 260, 'upperSky',
+    ['mirror', null, 'seam', null, null, 'flood', null, 'hollow'], [3, 6, 8],
+    ['踏罅开门带来开霁：第六息对本体直击 34。所选人间传承照常生效。', '此战可复战，年谱会留最快胜局与同用息最高气血。']),
+};
+
 export const RIFT_ARENAS = {
   marshGuard: highArena('苇镜巡堤', '背镜螺卫', '九曲苇井', 112, [null, 'mirror', null, 'cut', null, 'rift', null, null], [4, 6],
     ['第四息断水、第六息沉碑潮，皆可由石傀拦截。'], '井中宝囊', 'marsh', 19),
@@ -96,6 +158,9 @@ export const ARENAS = {
   rival: { name: '潮前再约', foe: '许照水', place: '雁回渡', hp: 136, max: 32, danger: [5, 6], board: ['mirror', null, null, 'cut', null, 'cut', null, null], notes: ['许照水以镜护起手，第四、六息断水斩向本体。', '筑基后可多带一器。先用石傀稳住，或借聚灵盏维持连剑。'], reward: '潮上回信 · 八枚灵石' },
   ...LATE_ARENAS,
   ...RIFT_ARENAS,
+  ...SKY_ARENAS,
+  treasureDuel: { name:'白芦试宝', foe:'守匣纸傀', place:'雁回渡', hp:96, max:12, danger:[3, 6],
+    board:[null, null, 'cut', null, null, 'cut'], notes:['第三、六息落纸刀，可把护身镜提前。剑穗和白狐要在吐纳后接剑。'], reward:'试阵不耗资源' },
 };
 export const OPENING = {
   lesson: { ...ARENAS.lesson, hp: 42, max: 4, danger: [3, 3], board: [null, null, 'reeds', null],
@@ -307,7 +372,7 @@ export function predict(campaign, id) {
     stepBattle(battle);
     const event = playerTurnOutcomes(battle).find(row => row.slot === battleSlot(battle, 'you'));
     const row = { before, qi: battle.you.qi, type: event?.type, missing: event?.missing, amount: event?.amount,
-      powers: battle.events.filter(entry => entry.turn === battle.turn && ['realm', 'sigil', 'volts', 'terrain'].includes(entry.type)),
+      powers: battle.events.filter(entry => entry.turn === battle.turn && ['realm', 'sigil', 'volts', 'terrain', 'omen'].includes(entry.type)),
       foe: battle.events.find(entry => entry.turn === battle.turn && entry.side === 'foe' && ['cast','dry','skip','sealed'].includes(entry.type)) };
     (i < battle.you.board.length ? first : next).push(row);
   }
@@ -358,7 +423,9 @@ export function restoreBattleRealm(snapshot, board) {
   const high = REALM_RANKS.indexOf(snapshot.rank) >= 2;
   return { rank: snapshot.rank, bond, mode, echo,
     ...(high ? { field: fieldSetting(snapshot.field, board) } : {}),
-    ...(snapshot.rank === 'void' ? { imprint: imprintSetting(snapshot.imprint, board, true) } : {}) };
+    ...(hasRealm(snapshot, 'void') ? { imprint: imprintSetting(snapshot.imprint, board, true) } : {}),
+    ...(hasRealm(snapshot, 'union') ? { union: timedPower(snapshot.union, board, ['join']) } : {}),
+    ...(hasRealm(snapshot, 'grand') ? { mandate: timedPower(snapshot.mandate, board, ['ward', 'strike']) } : {}) };
 
 }
 
@@ -430,16 +497,21 @@ export function startBattle(id, campaign, practice = false) {
   if (id === 'rival' && campaign.rivalBond < 0) board[7] = 'tide';
   const realm = isOpening(id) ? null : restoreBattleRealm(campaign.journey, campaign.board);
   const baseHp = isOpening(id) ? 86 : 90 + (campaign.foundation ? 32 : 0) + (ARENAS[id]?.style ? 10 : 0) +
-    ({ gold: 15, nascent: 30, spirit: 42, void: 54 }[realm?.rank] ?? 0);
+    ({ gold: 15, nascent: 30, spirit: 42, void: 54, union: 62, grand: 70 }[realm?.rank] ?? 0);
   const growth = isOpening(id) ? null : snapshotGrowth(campaign);
   const [terrain, risk] = riftTerrain(id, campaign);
   const lineage = isOpening(id) ? null : activeLineage(campaign);
+  const sky = SKY_ARENAS[id] ? skySnapshot(campaign, id) : null;
+  const treasure = isOpening(id) ? null : treasureSnapshot(campaign);
+  const currentRules = sky || hasRealm(realm, 'union');
   const newRules = lineage || terrain || realm?.field || realm?.imprint || ['spirit', 'void'].includes(arena.style);
-  const foeStartQi = id === 'lantern' || ['spirit', 'void', 'marsh', 'stars'].includes(arena.style) ? 4 : 2;
+  const foeStartQi = sky || id === 'lantern' || ['spirit', 'void', 'marsh', 'stars'].includes(arena.style) ? 4 : 2;
   return {
-    id, rules: newRules ? CURRENT_BATTLE_RULES : realm || ARENAS[id]?.style || campaign.board.some(item => NEW_RELICS.includes(item))
+    id, rules: treasure ? CURRENT_BATTLE_RULES : currentRules ? 8 : newRules ? 7 : realm || ARENAS[id]?.style || campaign.board.some(item => NEW_RELICS.includes(item))
       ? 6 : growth ? 5 : campaign.progression ? 4 : 2,
     ...(lineage ? { lineage } : {}),
+    ...(sky ? { sky, objective: skyObjective(sky.kind) } : {}),
+    ...(treasure ? { treasure } : {}),
     ...(terrain ? { terrain, risk, riftTicket: practice ? null : riftTicket(campaign, id) } : {}),
     ...(realm ? { realm } : {}),
     ...(foeStartQi !== 2 ? { foeStartQi } : {}),
@@ -450,8 +522,9 @@ export function startBattle(id, campaign, practice = false) {
     path: campaign.path, mastery: campaign.mastery[campaign.path] ?? 0, response: campaign.foundation && campaign.response,
     stoneLife: Math.min(10, Math.floor(campaign.nurture.stone / 3)),
     swordEdge: Math.min(6, Math.floor(campaign.nurture.vine / 5)),
-    tactic: campaign.tactic, you: sideState(baseHp, campaign.board, canAttune(campaign) ? campaign.spiritSlot : null),
+    tactic: campaign.tactic, you: { ...sideState(baseHp, campaign.board, canAttune(campaign) ? campaign.spiritSlot : null), qi: sky?.aid === 'breath' ? 4 : 2 },
     foe: battleFoe(arena.hp, board, arena.guardHp, foeStartQi),
+    ...(sky?.aid === 'breath' ? { playerStartQi: 4 } : {}),
   };
 }
 
@@ -460,8 +533,8 @@ export function replayBattle(battle) {
   const record = { ...battle };
   delete record.settled;
   return {
-    ...record, turn: 0, phase: 'playing', reason: '', practice: true, events: [], history: [], nextUnit: guardHp ? 2 : 1,
-    crop: battle.id === 'toad' ? 2 : null, you: sideState(battle.you.maxHp, battle.you.board, battle.you.spiritSlot),
+    ...record, ...(battle.sky ? { objective: skyObjective(battle.sky.kind) } : {}), turn: 0, phase: 'playing', reason: '', practice: true, events: [], history: [], nextUnit: guardHp ? 2 : 1,
+    crop: battle.id === 'toad' ? 2 : null, you: { ...sideState(battle.you.maxHp, battle.you.board, battle.you.spiritSlot), qi: battle.playerStartQi ?? 2 },
     foe: battleFoe(battle.foe.maxHp, battle.foe.board, guardHp, battle.foeStartQi),
   };
 }
@@ -539,6 +612,7 @@ function pay(battle, side, id, slot) {
   if (team.hp <= team.maxHp / 2) team.hp += affixEffect(battle, side, id, 'heal', '自己', Math.min(6, team.maxHp - team.hp), 'heal', slot);
   const glaze = affixEffect(battle, side, id, 'glaze', '自己', 5, 'ward', slot);
   if (glaze) addWard(battle, team, glaze, slot);
+  if (battle.rules >= 8 && side === 'you') team.success = { turn: battle.turn, item: id, slot };
   if (battle.rules >= 7 && side === 'you' && battle.realm?.imprint?.item === id &&
       battle.turn <= battle.realm.imprint.slot && !team.imprintReady) {
     team.imprintReady = true;
@@ -835,6 +909,8 @@ function applyHits(battle, hits) {
     const defending = battle[targetSide];
     const attacking = battle[hit.side];
     let amount = hit.amount;
+    if (battle.sky?.kind === 'gate' && hit.side === 'you' && hit.target === 'body' &&
+        !ARENAS[battle.id].danger.includes(battleSlot(battle) + 1)) amount = Math.floor(amount / 3);
     let lost;
     let defeated;
     if (hit.target === 'body') {
@@ -899,9 +975,9 @@ function applyHits(battle, hits) {
 }
 
 function judge(battle) {
-  if (battle.you.hp <= 0 && battle.foe.hp <= 0) [battle.phase, battle.reason] = ['draw', 'double'];
+  if (battle.you.hp <= 0 && battle.foe.hp <= 0 && !keepsWatch(battle)) [battle.phase, battle.reason] = ['draw', 'double'];
   else if (battle.you.hp <= 0) [battle.phase, battle.reason] = ['loss', 'fallen'];
-  else if (battle.foe.hp <= 0) [battle.phase, battle.reason] = ['win', 'defeat'];
+  else if (battle.foe.hp <= 0 && !keepsWatch(battle)) [battle.phase, battle.reason] = ['win', 'defeat'];
   else if (battle.crop !== null && battle.crop <= 0) [battle.phase, battle.reason] = ['loss', 'crop'];
   return battle.phase !== 'playing';
 }
@@ -945,7 +1021,7 @@ function releaseSigil(battle, hits, side) {
 
 function actEcho(battle, timing) {
   const echo = battle.rules >= 6 && battle.realm?.echo;
-  if (!echo || echo.kind !== timing || battle.turn !== echo.slot + 1) return;
+  if (battle.rules >= 8 && battle.realm?.union || !echo || echo.kind !== timing || battle.turn !== echo.slot + 1) return;
   const team = battle.you;
   const data = { power: 'echo', slot: echo.slot, item: 'echo' };
   if (!team.qi) {
@@ -967,14 +1043,16 @@ function actEcho(battle, timing) {
 function resolveBeat(battle) {
   const slots = { you: battleSlot(battle), foe: battleSlot(battle, 'foe') };
   const round = battleRound(battle, 'you');
-  const actions = { you: prepareBeat(battle, 'you', slots.you), foe: prepareBeat(battle, 'foe', slots.foe) };
+  const actions = { you: prepareBeat(battle, 'you', slots.you), foe: battle.foe.hp > 0 ? prepareBeat(battle, 'foe', slots.foe) : null };
   const sides = ['you', 'foe'];
   announceIntent(battle, slots.foe);
   if (battle.rules >= 7) {
+    if (battle.rules >= 8) skyOpening(battle, slots.you);
     applyRiftWeather(battle, slots);
     applyLineage(battle, slots.you);
     applyField(battle, slots.you);
   }
+  if (battle.treasure) treasureOpening(battle, slots.you);
   const bellSlot = battle.you.board.indexOf('bell');
   if (battle.response === 'recall' && ['gale', 'gust'].includes(actions.foe) && bellSlot !== -1 && battle.you.skip.bell !== round && actions.you !== 'bell') {
     if (active(battle.you, 'bee', battle.turn).length && battle.you.qi >= castCost(battle.you, bellSlot, 'bell', battle.rules ?? 0) && battle.you.sealUntil < battle.turn) {
@@ -1002,6 +1080,12 @@ function resolveBeat(battle) {
       addWard(battle, battle.you, amount, slot);
       delete battle.you.bondWard;
     }
+    if (battle.treasure) treasureDuring(battle, hits, slots.you);
+    if (battle.rules >= 8) {
+      resolveUnion(battle, hits, slots.you);
+      resolveMandate(battle, hits, slots.you);
+      skyStrike(battle, hits, slots.you);
+    }
     actEcho(battle, 'guard');
     if (battle.rules >= 7) {
       releaseImprint(battle, hits);
@@ -1015,6 +1099,7 @@ function resolveBeat(battle) {
   const attacks = [];
   for (const side of sides) {
     const enemy = battle[other(side)];
+    if (side === 'foe' && battle.foe.hp === 0 && keepsWatch(battle)) continue;
     const allies = active(battle[side], null, battle.turn);
     const returning = drum[side] && allies.filter(unit => unit.kind === 'bee' && unit.sheltered === battle.turn);
     const guard = returning?.length && active(enemy, 'guard', battle.turn)[0];
@@ -1037,7 +1122,7 @@ function resolveBeat(battle) {
         studyEffect(battle, side, 'swarm', 'flank', '敌本体', battle.growth?.level === 3 ? 7 : 4, 'damage', unit.slot) : 0;
       const direct = bee && (marked || (side === 'you' && battle.tactic === 'flank'));
       const bonus = battle.id !== 'crane' && side === 'you' && battle.path === 'swarm' && battle.mastery >= 18 ? 1 : 0;
-      const stoneDamage = battle.rules >= 6 && (Object.hasOwn(LATE_ARENAS, battle.id) || Object.hasOwn(RIFT_ARENAS, battle.id)) && battle.path === 'stone' ? 11 : 8;
+      const stoneDamage = battle.rules >= 6 && (Object.hasOwn(LATE_ARENAS, battle.id) || Object.hasOwn(RIFT_ARENAS, battle.id) || Object.hasOwn(SKY_ARENAS, battle.id)) && battle.path === 'stone' ? 11 : 8;
       const payload = { amount: bee ? 5 + (marked ? 2 : 0) + bonus : unit.kind === 'guard' ? (battle.id === 'rival' ? 4 : 5) : stoneDamage,
         effect: bee ? 'bee' : unit.kind, from: unit.id, direct };
       const scent = bee && marked ?
@@ -1055,6 +1140,11 @@ function resolveBeat(battle) {
   }
   applyHits(battle, attacks);
   if (judge(battle)) return battle;
+  if (battle.treasure) {
+    treasureAfter(battle, slots.you);
+    if (judge(battle)) return battle;
+  }
+  if (keepsWatch(battle) && settleWatch(battle, slots.you)) return battle;
   checkFurnace(battle);
   const limit = battle.limit ?? ARENAS[battle.id].max;
   if (battle.turn >= 25 && limit > 8) {
@@ -1064,6 +1154,10 @@ function resolveBeat(battle) {
     if (judge(battle)) return battle;
   }
   if (battle.turn === limit) {
+    if (battle.sky?.kind === 'wind' || battle.sky?.kind === 'gate') {
+      [battle.phase, battle.reason] = ['loss', 'objective-time'];
+      return battle;
+    }
     if (battle.id === 'crane') {
       [battle.phase, battle.reason] = ['loss', 'fled'];
       log(battle, 'fled', 'foe', '鹤妖衔芝飞走。');
@@ -1177,7 +1271,17 @@ export function battleReview(battle, formation) {
   const beat = at => '第' + at + '息';
   const hitLoss = event => event.lost ?? event.amount;
 
-  if (Object.hasOwn(LATE_ARENAS, battle.id)) {
+  if (battle.sky && SKY_ARENAS[battle.id]?.objective) {
+    const turnRows = battle.events.filter(event => event.type === 'omen');
+    const pivotal = turnRows.find(event => event.missed) ?? turnRows.at(-1);
+    const arena = SKY_ARENAS[battle.id];
+    const text = battle.reason === 'lightning' ? '雷已过去，但两次落雷中有一击没有挡足 24 点。' :
+      battle.reason === 'lamp-out' ? '灯芯耗尽，未能守到第八息。' :
+      battle.reason === 'objective-time' ? '十六息已尽，对手仍有 ' + battle.foe.hp + ' 气血。' :
+      won ? '已完成本局目标，余 ' + battle.you.hp + ' 气血。' : '本体倒下，劫象尚未结束。';
+    return report(pivotal?.turn ?? turn, text, (pivotal ? pivotal.text + ' ' : '') + arena.notes[1]);
+  }
+  if (Object.hasOwn(LATE_ARENAS, battle.id) || Object.hasOwn(SKY_ARENAS, battle.id)) {
     const finisher = finish && (ITEMS[finish.item]?.name ?? (finish.effect === 'echo' ? '分身' : finish.effect === 'bee' ? '灵蜂' : '阵中随从'));
     if (won && finish) return report(finish.turn, beat(finish.turn) + finisher + '击倒对手，你还剩 ' + battle.you.hp + ' 气血。',
       '可在「境界与器法」里重看本命、分身、符雨和蓄雷的实际结算。', finish.slot ?? (finish.turn - 1) % board.length);
@@ -1839,6 +1943,8 @@ export function makeChoice(campaign, event, option) {
 
 export function canBattle(campaign, id, practice = false) {
   if ((!Object.hasOwn(ARENAS, id) && id !== 'guard') || Object.hasOwn(TRIALS, id) || (campaign.conclusion && !campaign.journey)) return false;
+  if (id === 'treasureDuel') return practice && treasureAvailable(campaign);
+  if (Object.hasOwn(SKY_ARENAS, id)) return canSkyBattle(campaign, id, practice);
   if (Object.hasOwn(RIFT_ARENAS, id)) return Boolean(riftTicket(campaign, id)) || (practice && Boolean(campaign.seen[id]));
   if (practice) return Boolean(campaign.seen[id]) || (Object.hasOwn(LATE_ARENAS, id) && canBattle(campaign, id));
   if (Object.hasOwn(LATE_ARENAS, id)) return journeyStep(campaign)?.arena === id ||
@@ -1853,10 +1959,11 @@ export function canBattle(campaign, id, practice = false) {
 }
 
 export function settleBattle(campaign, battle) {
-  if (battle.practice || Object.hasOwn(TRIALS, battle.id) || battle.phase === 'playing' ||
+  if (battle.practice || battle.id === 'treasureDuel' || Object.hasOwn(TRIALS, battle.id) || battle.phase === 'playing' ||
       (campaign.progression && isOpening(battle.id))) return '';
   if (battle.settled) return '';
   const id = battle.id;
+  if (SKY_ARENAS[id]) return settleSkyBattle(campaign, battle);
   if (LATE_ARENAS[id] && !canBattle(campaign, id)) return '';
   if (RIFT_ARENAS[id] && (!battle.riftTicket || battle.riftTicket !== riftTicket(campaign, id))) return '';
   battle.settled = true;
@@ -1903,7 +2010,8 @@ export function settleBattle(campaign, battle) {
   }
   if (!campaign.done[id]) {
     campaign.done[id] = true;
-    if (Object.hasOwn(LATE_ARENAS, id)) return settleJourney(campaign, id, study);
+    const box = grantCache(campaign, LATE_ARENAS[id]?.style === 'spirit' || LATE_ARENAS[id]?.style === 'void' ? 'sky' : 'reed');
+    if (Object.hasOwn(LATE_ARENAS, id)) return settleJourney(campaign, id, study) + box;
     campaign.stones += { crane: 6, toad: 4, kiln: 6, rival: 8 }[id] || 0;
     campaign.favor += id === 'rival' ? 0 : 2;
     if (id === 'crane' && !campaign.medicine) campaign.medicine = '鹤妖谷亲采';
@@ -1912,7 +2020,7 @@ export function settleBattle(campaign, battle) {
     const growth = ['toad', 'kiln'].includes(id) ? expandBoard(campaign, 6) : '';
     chronicle(campaign, ARENAS[id].name + '得胜。');
     return '入手：' + ARENAS[id].reward + '。' + (growth ? ' ' + growth + '。' : '') +
-      (battle.growth ? ' 铭砂 +1。' : '') + (study ? ' ' + study + '。' : '');
+      (battle.growth ? ' 铭砂 +1。' : '') + (study ? ' ' + study + '。' : '') + box;
   }
   campaign.stones += 1;
   return '复战得一枚灵石。';
@@ -2014,10 +2122,12 @@ export const JOURNEY_ROUTES = {
 export function restoreJourney(campaign) {
   const old = campaign.journey;
   if (!old || !campaign.conclusion) {
+    delete campaign.sky;
     delete campaign.journey;
     return campaign;
   }
-  const rank = !campaign.foundation ? 'recover' : campaign.done.seamGate ? 'void' : campaign.done.weave ? 'spirit' :
+  const rank = !campaign.foundation ? 'recover' : campaign.done.grandVow ? 'grand' : campaign.done.joinSelf ? 'union' :
+    campaign.done.seamGate ? 'void' : campaign.done.weave ? 'spirit' :
     campaign.done.hollowSky ? 'nascent' : campaign.done.steles ? 'gold' : 'foundation';
   const power = restoreBattleRealm({ ...old, rank }, campaign.board);
   // The bonded relic can be moved off the board without discarding its tuning.
@@ -2027,7 +2137,12 @@ export function restoreJourney(campaign) {
     nascentRoute: Object.hasOwn(JOURNEY_ROUTES.nascent, old.nascentRoute) ? old.nascentRoute : null,
     ...(old.beyond && campaign.done.lantern ? { beyond: true, spiritRoute: restoreRoad('spirit', old.spiritRoute), voidRoute: restoreRoad('void', old.voidRoute) } : {}),
     ...(REALM_RANKS.indexOf(rank) >= 2 ? { field: power?.field } : {}),
-    ...(rank === 'void' ? { imprint: imprintSetting(old.imprint, campaign.board) } : {}) };
+    ...(hasRealm({ rank }, 'void') ? { imprint: imprintSetting(old.imprint, campaign.board) } : {}),
+    ...(old.skyward && campaign.done.lastFerry ? { skyward: true, unionRoute: restoreRoad('union', old.unionRoute),
+      grandRoute: restoreRoad('grand', old.grandRoute) } : {}),
+    ...(hasRealm({ rank }, 'union') ? { union: power?.union } : {}),
+    ...(hasRealm({ rank }, 'grand') ? { mandate: power?.mandate } : {}) };
+  restoreSky(campaign);
   return campaign;
 }
 
@@ -2086,7 +2201,9 @@ export function tuneJourney(campaign, setting, value) {
   else if (setting === 'echo' && journey.rank !== 'gold' &&
     (value === null || (inBoard(value?.slot, campaign.board) && ['guard', 'strike'].includes(value.kind)))) journey.echo = value;
   else if (setting === 'field' && REALM_RANKS.indexOf(journey.rank) >= 2) journey.field = fieldSetting(value, campaign.board);
-  else if (setting === 'imprint' && journey.rank === 'void') journey.imprint = imprintSetting(value, campaign.board);
+  else if (setting === 'imprint' && hasRealm(journey, 'void')) journey.imprint = imprintSetting(value, campaign.board);
+  else if (setting === 'union' && hasRealm(journey, 'union')) journey.union = timedPower(value, campaign.board, ['join']);
+  else if (setting === 'mandate' && hasRealm(journey, 'grand')) journey.mandate = timedPower(value, campaign.board, ['ward', 'strike']);
   else return false;
   return true;
 }
@@ -2164,9 +2281,12 @@ export function applyJourneyPreset(campaign, path, trial = false) {
 
 
 // The late chapters share the existing campaign, battle and replay lifecycle.
-export const REALM_RANKS = ['gold', 'nascent', 'spirit', 'void'];
+export const REALM_RANKS = ['gold', 'nascent', 'spirit', 'void', 'union', 'grand'];
+export const hasRealm = (journey, rank) => REALM_RANKS.indexOf(journey?.rank) >= REALM_RANKS.indexOf(rank);
+const timedPower = (value, board, kinds) =>
+  inBoard(value?.slot, board) && kinds.includes(value.kind) ? { slot: value.slot, kind: value.kind } : null;
 export const VOLUME_NAMES = {
-  gold: '卷二 · 沉碑问丹', nascent: '卷三 · 月潭归灯', spirit: '卷四 · 苇天织神', void: '卷五 · 星外有渡',
+  gold: '卷二 · 沉碑问丹', nascent: '卷三 · 月潭归灯', spirit: '卷四 · 苇天织神', void: '卷五 · 星外有渡', union: '卷六 · 松津合影', grand: '卷七 · 九垒问天',
 };
 
 Object.assign(JOURNEY_ROUTES, {
@@ -2181,6 +2301,21 @@ Object.assign(JOURNEY_ROUTES, {
       text: '你把最后一盏渡灯送上悬梯。八十四年后，梯子尽头仍有人用旧年渡口的口音唤你。' },
     ridge: { name: '随星轨访无岸', years: 108, items: ['flag', 'stone', 'tide'], stones: 8, sand: 2,
       text: '星轨每三十六年向北转一次。第三转时，你在两颗星之间摸到了师父当年折去的半截剑鞘。' },
+  },
+});
+
+Object.assign(JOURNEY_ROUTES, {
+  union: {
+    river: { name: '在渡口修两岸', years: 84, items: ['mirror', 'lamp', 'vine', 'stone'], stones: 8, sand: 1,
+      text: '你与水中的自己各守一岸。八十四年里，船上的人换了三代，船底仍刻着许照水教你的绳结。' },
+    ridge: { name: '追向折桨的倒影', years: 112, items: ['mirror', 'pin', 'paper', 'cloak'], stones: 8, sand: 2,
+      text: '你循半截旧桨入松津，等了一百一十二年，才见水里的你先解开了师父留下的绳结。' },
+  },
+  grand: {
+    river: { name: '教后人添灯油', years: 106, items: ['cloak', 'tide', 'hive', 'drum'], stones: 8, sand: 2,
+      text: '你留在灯原一百零六年。最后一次添灯的是阿芦的后人，她把第一粒苇种放进了灯座。' },
+    ridge: { name: '沿雷脉修石垒', years: 132, items: ['cloak', 'lamp', 'coil', 'bolt'], stones: 8, sand: 2,
+      text: '你在山脊修了九道石垒。一百三十二年后，雷从石缝入地，第一次没烧去山脚的船棚。' },
   },
 });
 
@@ -2211,6 +2346,7 @@ function beyondStep(campaign) {
     text: '裁隙匠握着桥两端的影子。赢过他，便能把一件先出手的器物留影，在后息另耗灵气回响。' };
   if (!done.lastFerry) return { arena: 'lastFerry', title: '山外有渡', place: '悬空经台', style: 'void',
     text: '师父当年在星外留下一个会等人的影。摆好法器和虚位，让新灯照到许照水停桨的那一岸。' };
+  if (journey.skyward) return skyStep(campaign);
   return { title: '渡灯交给后来人', place: '悬空经台', style: 'void', complete: true,
     text: '你把灯册交给仍在渡口的人。水与星各留下了一道试约，可更换传承和周天阵，再比用息或余血。' };
 }
@@ -2364,7 +2500,7 @@ export function claimCommission(campaign) {
     house.marks += 2;
     data.commission = null;
     chronicle(campaign, SECTS[data.sect].name + '交托值守，门功 +2。');
-    return '值守完成 · 门功 +2。';
+    return '值守完成 · 门功 +2。' + grantCache(campaign, 'reed');
   }
   if (!Object.hasOwn(COMMISSIONS, id) || house.paid[id]) return '';
   const { reward, name } = COMMISSIONS[id];
@@ -2373,7 +2509,7 @@ export function claimCommission(campaign) {
   house.earned += reward;
   data.commission = null;
   chronicle(campaign, SECTS[data.sect].name + '交托「' + name + '」，门功 +' + reward + '。');
-  return '门功 +' + reward + '，现为' + sectRank(house) + '。';
+  return '门功 +' + reward + '，现为' + sectRank(house) + '。' + grantCache(campaign, 'reed');
 }
 
 export function learnLineage(campaign) {
@@ -2560,7 +2696,8 @@ function closeRift(campaign, victory) {
     (victory || run.trail.length >= 2 && run.trail.includes('duel') && haul.risk >= 2));
   data.run = null;
   const label = victory ? (first ? '首领首胜，携宝出境' : '首领再胜，携宝出境') : '沿来路折返';
-  data.last = label + ' · ' + stones + ' 灵石，' + powder + ' 铭砂' + material + '。';
+  const box = victory ? grantCache(campaign, 'sky') : run.trail.length >= 2 && stones > 0 ? grantCache(campaign, 'reed') : '';
+  data.last = label + ' · ' + stones + ' 灵石，' + powder + ' 铭砂' + material + '。' + box;
   chronicle(campaign, RIFTS[run.kind].name + '：' + data.last);
   return data.last;
 }
@@ -2642,6 +2779,677 @@ export function newFrontierTrial(rank = 'void') {
   return trial;
 }
 
+export const TREASURES = {
+  swordKnot: { name:'藏锋剑穗', path:'sword', tier:'fine', text:'本局首次在空格后的下一息成功出剑，追加 16 直击，白狐随这一剑扑出。', plan:'把一格吐纳放在飞剑前。' },
+  swordShard: { name:'断璧剑镡', path:'sword', tier:'rare', text:'护身镜首次因承伤破碎，若仍站立，玉刃返击 20 点。', plan:'让镜光恰好被重击打碎。' },
+  swarmBell: { name:'回巢雷铃', path:'swarm', tier:'rare', text:'归巢蜂首次返场，引雷直击 22 并添 1 道雷纹。雷隼此时啄雷额外伤 8，且免耗纹。', plan:'让蜂先归巢，再摆雷器或雷隼。' },
+  honeyPot: { name:'花酿小瓮', path:'swarm', tier:'fine', text:'花鼓首次催动在场蜂群后，回 2 气。正身合体可用这口余气。', plan:'蜂房在前，花鼓在后，紧接一件高耗器。' },
+  stonePlate: { name:'松纹压舱石', path:'stone', tier:'rare', text:'石傀首次拦下一击时，本体另添 20 当息护体。', plan:'在两股攻击同来的息次让石傀守前。' },
+  stoneClock: { name:'石城漏刻', path:'stone', tier:'fine', text:'石傀或蓄雷阵旗首次蓄势时回 1 气，并添 10 当息护体。', plan:'把蓄势排在需要存气的位置。' },
+  inkTwin: { name:'双鱼墨拓', path:'talisman', tier:'rare', text:'首次悬河符雨落下时，两尾墨鱼另追击 18。', plan:'让符雨越过护镜，或由催墨砚改期。' },
+  paperCurtain: { name:'空符帘', path:'talisman', tier:'fine', text:'符雨仍在蓄势时，本局首次空格吐纳便织出 22 当息护体。', plan:'把空格夹在符匣和雷雨之间，抢挡一击。' },
+  thunderNeedle: { name:'惊枝引针', path:'thunder', tier:'rare', text:'劈云锥首次真正放出至少 2 道雷纹，余电铺开 23 当息护体。', plan:'让蓄电之后的雷击同息抵住重击。' },
+  thunderGourd: { name:'回春雷葫', path:'thunder', tier:'fine', text:'气血有缺时首次空格吐纳，若有雷纹，消 1 道回至多 20 气血。', plan:'留一道余雷，把回气格放在承伤之后。' },
+  porcelain: { name:'青瓷暖盏', path:'all', tier:'fine', text:'本体首次承伤至半血以下且仍站立，回至多 21 气血。', plan:'缓冲一记险招，留出继续输出的时机。' },
+  pawPact: { name:'同行玉坠', path:'all', tier:'rare', text:'灵宠第一次出手时留下一枚护契，下一息自动添 18 当息护体。', plan:'选出手较早的灵宠，为敌方后续攻势备盾。' },
+};
+
+export const PETS = {
+  fox: { name:'白狐 · 逐灯', text:'看见你空格后的第一剑便跃斩 14。与藏锋剑穗同出时改为 22。', likes:'藏锋剑穗、飞剑、空格吐纳', cost:0 },
+  turtle: { name:'玄龟 · 听石', text:'第三息立壳护主 20。若石傀已在场，改为 30。', likes:'早摆石傀、松纹压舱石', cost:5 },
+  hawk: { name:'雷隼 · 剪霁', text:'见至少两道雷纹时消一道，扑击 18。若同息回巢雷铃响，免耗纹并另伤 8。', likes:'回巢雷铃、藏电螺、鸣钧簪', cost:5 },
+  deer: { name:'灵鹿 · 含苇', text:'本体首次受伤落到七成或以下且仍站立，回至多 20 气血。', likes:'同行玉坠、护镜、不抢气的阵', cost:5 },
+};
+
+export const CACHES = {
+  welcome: { name:'渡口赠匣', detail:'四格周天后的赠礼。三选一，另得白狐「逐灯」。', dust:1, pity:0 },
+  reed: { name:'青纹宝匣', detail:'正篇与人间试约首胜、秘境携宝、宗门委托。三选一，每三匣必见珍品。', dust:2, pity:3 },
+  sky: { name:'云纹宝匣', detail:'秘境首领、过三劫、飞升和仙界试炼。三选一，每两匣必见珍品。', dust:3, pity:2 },
+};
+
+const treasurePool = Object.keys(TREASURES);
+const petPool = Object.keys(PETS);
+export const treasureAvailable = campaign => campaign.board.length >= 4 && Boolean(!campaign.progression || campaign.done.guard || campaign.foundation);
+const blankTreasure = () => ({ serial:0, boxes:{ welcome:1, reed:0, sky:0 }, pity:{ reed:0, sky:0 }, dust:0,
+  owned:{}, pets:{}, equipped:[null,null], active:null, offer:null, last:null });
+export const treasureSlots = campaign => campaign.board.length >= 8 && Object.keys(campaign.treasure?.owned ?? {}).length >= 3 ? 2 : 1;
+
+export function restoreTreasure(campaign) {
+  if (!treasureAvailable(campaign)) { delete campaign.treasure; return; }
+  const old = campaign.treasure;
+  const state = blankTreasure();
+  if (old) {
+    state.serial = bounded(old.serial, 1_000_000_000);
+    for (const tier of Object.keys(CACHES)) state.boxes[tier] = bounded(old.boxes?.[tier], tier === 'welcome' ? 1 : 9999);
+    for (const tier of ['reed','sky']) state.pity[tier] = bounded(old.pity?.[tier], CACHES[tier].pity - 1);
+    state.dust = bounded(old.dust, 1_000_000);
+    for (const id of treasurePool) {
+      if (['welcome','reed','sky','exchange'].includes(old.owned?.[id])) state.owned[id] = old.owned[id];
+    }
+    for (const id of petPool) if (Object.hasOwn(old.pets ?? {}, id)) state.pets[id] = bounded(old.pets[id], 2);
+    state.active = Object.hasOwn(state.pets, old.active) ? old.active : null;
+    state.equipped = [0,1].map(slot => Object.hasOwn(state.owned, old.equipped?.[slot]) ? old.equipped[slot] : null);
+    if (state.equipped[0] === state.equipped[1]) state.equipped[1] = null;
+    const shelf = (offer, claimed) => offer && Object.hasOwn(CACHES, offer.tier) && Number.isInteger(offer.serial) &&
+      offer.serial > 0 && offer.serial <= state.serial && Array.isArray(offer.relics) && offer.relics.length === 3 &&
+      new Set(offer.relics).size === 3 && offer.relics.every(id => Object.hasOwn(TREASURES, id)) &&
+      (!claimed || offer.relics.includes(offer.chosen)) ? { tier:offer.tier, serial:offer.serial, relics:offer.relics.slice(),
+        ...(claimed ? { chosen:offer.chosen } : {}) } : null;
+    state.offer = shelf(old.offer, false);
+    state.last = shelf(old.last, true);
+    if (Object.hasOwn(state.pets, 'fox') || state.offer?.tier === 'welcome' || state.last?.tier === 'welcome') state.boxes.welcome = 0;
+  }
+  campaign.treasure = state;
+}
+
+function treasureOf(campaign) {
+  if (!campaign.treasure && treasureAvailable(campaign)) restoreTreasure(campaign);
+  return campaign.treasure;
+}
+
+function grantCache(campaign, tier) {
+  const state = treasureOf(campaign);
+  if (!state) return '';
+  state.boxes[tier] = Math.min(9999, state.boxes[tier] + 1);
+  return ' · 获' + CACHES[tier].name;
+}
+
+export function openCache(campaign, tier) {
+  const state = treasureOf(campaign);
+  if (!state || !Object.hasOwn(CACHES, tier) || !state.boxes[tier] || state.offer) return false;
+  const { pity } = CACHES[tier];
+  const serial = state.serial + 1;
+  let roll = seedHash((campaign.growth?.seed ?? 'ferry') + '/treasure/' + tier + '/' + serial);
+  const relics = [];
+  const pick = ids => {
+    const candidates = ids.filter(id => !relics.includes(id));
+    if (!candidates.length) return;
+    roll = (Math.imul(roll, 1664525) + 1013904223) >>> 0;
+    relics.push(candidates[(roll >>> 8) % candidates.length]);
+  };
+  const unowned = treasurePool.filter(id => !state.owned[id]);
+  const preferred = treasurePool.filter(id => TREASURES[id].path === campaign.path);
+  const rare = treasurePool.filter(id => TREASURES[id].tier === 'rare');
+  if (tier === 'welcome') {
+    relics.push('swordKnot');
+    pick(preferred.filter(id => TREASURES[id].tier === 'fine' && id !== 'swordKnot'));
+    if (relics.length === 1) pick(['honeyPot', 'stoneClock', 'paperCurtain', 'thunderGourd']);
+    pick(['porcelain','pawPact']);
+  } else {
+    const forced = state.pity[tier] + 1 >= pity;
+    const lucky = roll % (tier === 'sky' ? 2 : 5) === 0;
+    if (forced || lucky) {
+      pick(rare.filter(id => !state.owned[id]));
+      if (!relics.length) pick(rare);
+    }
+    pick(preferred.filter(id => !state.owned[id] && (TREASURES[id].tier === 'fine' || tier === 'sky')));
+    if (!relics.length || !relics.some(id => !state.owned[id])) pick(unowned);
+    if (relics.length < 3) pick(treasurePool.filter(id => TREASURES[id].path !== campaign.path && TREASURES[id].tier === 'fine'));
+    while (relics.length < 3) pick(treasurePool);
+    state.pity[tier] = relics.some(id => TREASURES[id].tier === 'rare') ? 0 : state.pity[tier] + 1;
+  }
+  state.serial = serial;
+  state.boxes[tier]--;
+  state.offer = { tier, serial, relics };
+  return true;
+}
+
+export function claimCache(campaign, serial, id) {
+  const state = campaign.treasure;
+  const offer = state?.offer;
+  if (!offer || offer.serial !== serial || !offer.relics.includes(id)) return '';
+  const repeat = Boolean(state.owned[id]);
+  if (!repeat) state.owned[id] = offer.tier;
+  const dust = CACHES[offer.tier].dust + (repeat ? (TREASURES[id].tier === 'rare' ? 4 : 2) : 0);
+  state.dust = Math.min(1_000_000, state.dust + dust);
+  if (offer.tier === 'welcome') {
+    state.pets.fox = 0;
+    if (!state.active) state.active = 'fox';
+  }
+  state.last = { ...offer, chosen:id };
+  state.offer = null;
+  chronicle(campaign, '开启' + CACHES[offer.tier].name + '，择「' + TREASURES[id].name + '」。' +
+    (offer.tier === 'welcome' ? '逐灯白狐自此同路。' : ''));
+  return (repeat ? '重复宝具已化为拓砂' : '收录' + TREASURES[id].name) + ' · 拓砂 +' + dust +
+    (offer.tier === 'welcome' ? ' · 白狐已同行' : '') + '。';
+}
+
+export const treasureCost = id => TREASURES[id]?.tier === 'rare' ? 7 : 4;
+
+export function exchangeTreasure(campaign, id) {
+  const state = campaign.treasure;
+  if (!state || !Object.hasOwn(TREASURES,id) || state.owned[id] || state.dust < treasureCost(id)) return false;
+  state.dust -= treasureCost(id);
+  state.owned[id] = 'exchange';
+  chronicle(campaign, '在渡口以拓砂定领「' + TREASURES[id].name + '」。');
+  return true;
+}
+
+export function equipTreasure(campaign, slot, id) {
+  const state = campaign.treasure;
+  if (!state || !Number.isInteger(slot) || slot < 0 || slot >= treasureSlots(campaign) ||
+    id !== null && !Object.hasOwn(state.owned,id)) return false;
+  const previous = state.equipped.indexOf(id);
+  if (id && previous >= 0 && previous !== slot) state.equipped[previous] = null;
+  state.equipped[slot] = id;
+  return true;
+}
+
+export function befriendPet(campaign, id) {
+  const state = campaign.treasure;
+  if (!state || !Object.hasOwn(PETS,id) || id === 'fox' || Object.hasOwn(state.pets,id) || state.dust < PETS[id].cost) return false;
+  state.dust -= PETS[id].cost;
+  state.pets[id] = 0;
+  chronicle(campaign, PETS[id].name + '应约同行。');
+  return true;
+}
+
+export function trainPet(campaign, id) {
+  const state = campaign.treasure;
+  const rank = state?.pets[id];
+  if (rank == null || rank >= 2 || state.dust < 3 + rank) return false;
+  state.dust -= 3 + rank;
+  state.pets[id]++;
+  return true;
+}
+
+export function equipPet(campaign, id) {
+  const state = campaign.treasure;
+  if (!state || id !== null && !Object.hasOwn(state.pets,id)) return false;
+  state.active = id;
+  return true;
+}
+
+export function newTreasureTrial() {
+  const campaign = newGrowthWalk('treasure-practice');
+  campaign.board = [null, 'vine', null, 'mirror'];
+  campaign.tending = null;
+  campaign.inventory = { vine:1, twig:1, mirror:1, hive:1, drum:1 };
+  restoreTreasure(campaign);
+  return campaign;
+}
+
+export function restoreBattleTreasure(snapshot) {
+  if (!snapshot) return null;
+  const relics = Array.isArray(snapshot.relics) ? [...new Set(snapshot.relics.filter(id => Object.hasOwn(TREASURES,id)))].slice(0,2) : [];
+  const pet = Object.hasOwn(PETS,snapshot.pet) ? snapshot.pet : null;
+  return relics.length || pet ? { relics, pet, rank:pet ? bounded(snapshot.rank, 2) : 0 } : null;
+}
+
+function treasureSnapshot(campaign) {
+  const state = campaign.treasure;
+  return state ? restoreBattleTreasure({ relics:state.equipped.slice(0, treasureSlots(campaign)).filter(id => state.owned[id]),
+    pet:Object.hasOwn(state.pets,state.active) ? state.active : null, rank:state.pets[state.active] }) : null;
+}
+
+function trinket(battle, id) {
+  return battle.treasure.relics.includes(id) && !battle.you.treasureUsed?.[id];
+}
+
+function treasureMove(battle, id, slot, timing, amount, hits, detail = '') {
+  const { you } = battle;
+  const pet = PETS[id];
+  (you.treasureUsed ??= {})[id] = battle.turn;
+  if (timing === 'ward') pulseWard(you, amount, slot);
+  else if (timing === 'strike') strike(battle, hits, 'you', { effect:pet ? 'pet' : 'trinket', amount, slot, direct:true });
+  else if (timing === 'qi') you.qi += amount;
+  else if (timing === 'heal') you.hp += amount;
+  log(battle, 'realm', 'you', (pet?.name ?? TREASURES[id].name) + ' · ' +
+    ({ ward:'护体 +', strike:'直击 ', qi:'回气 +', heal:'回生 +', pact:'护契已结，下一息护体 +' })[timing] + amount + '。' + detail,
+    { power:pet ? 'pet' : 'trinket', treasureId:id, slot, timing, amount });
+  if (pet && trinket(battle, 'pawPact')) {
+    you.treasureUsed.pawPact = battle.turn;
+    log(battle, 'realm', 'you', '同行玉坠 · 护契已结，下一息护体 +18。', { power:'trinket', treasureId:'pawPact', slot, timing:'pact', amount:18 });
+  }
+}
+
+function treasureOpening(battle, slot) {
+  const { you, turn } = battle;
+  const initial = battle.events.filter(row => row.turn === turn && row.side === 'you');
+  const breath = initial.some(row => row.slot === slot && row.type === 'qi' && !row.item);
+  if (breath) you.treasureBreath = turn;
+  if (trinket(battle, 'stoneClock') && initial.some(row => row.type === 'charge' && ['stone','flag'].includes(row.item))) {
+    pulseWard(you, 10, slot);
+    treasureMove(battle, 'stoneClock', slot, 'qi', Math.min(1, 4 - you.qi), null, '蓄势护体 +10。');
+  }
+  if (trinket(battle, 'paperCurtain') && breath && you.sigil?.due >= turn) treasureMove(battle, 'paperCurtain', slot, 'ward', 22);
+  if (trinket(battle, 'thunderGourd') && breath && you.hp < you.maxHp && you.volts) {
+    you.volts--;
+    treasureMove(battle, 'thunderGourd', slot, 'heal', Math.min(20, you.maxHp - you.hp), null, '化去 1 道雷纹。');
+  }
+  if (you.treasureUsed?.pawPact === turn - 1) {
+    pulseWard(you, 18, slot);
+    log(battle, 'realm', 'you', '同行玉坠 · 护契生效，本息护体 +18。', { power:'trinket', treasureId:'pawPact', slot, timing:'ward', amount:18 });
+  }
+  you.treasureVolts = you.volts ?? 0;
+}
+
+function treasureDuring(battle, hits, slot) {
+  const { you, turn, treasure } = battle;
+  const rows = battle.events.filter(row => row.turn === turn && row.side === 'you');
+  const cast = item => rows.some(row => row.type === 'cast' && row.item === item);
+  const sword = rows.some(row => row.type === 'cast' && ITEMS[row.item]?.kind === 'sword');
+  const afterBreath = you.treasureBreath === turn - 1;
+  if (sword && afterBreath && trinket(battle, 'swordKnot')) treasureMove(battle, 'swordKnot', slot, 'strike', 16, hits);
+  if (trinket(battle, 'swarmBell') && rows.some(row => row.type === 'return')) {
+    you.volts = Math.min(3, (you.volts ?? 0) + 1);
+    treasureMove(battle, 'swarmBell', slot, 'strike', 22, hits, '牵来一道雷纹。');
+  }
+  if (trinket(battle, 'honeyPot') && cast('drum')) treasureMove(battle, 'honeyPot', slot, 'qi', Math.min(2, 4 - you.qi));
+  if (trinket(battle, 'stonePlate') && hits.some(hit => hit.side === 'foe' &&
+      hit.intercept && you.units.some(unit => unit.id === hit.target && unit.kind === 'stone'))) {
+    treasureMove(battle, 'stonePlate', slot, 'ward', 20);
+  }
+  if (trinket(battle, 'inkTwin') && hits.some(hit => hit.side === 'you' && hit.item === 'paper')) {
+    treasureMove(battle, 'inkTwin', slot, 'strike', 18, hits);
+  }
+  if (trinket(battle, 'thunderNeedle') && cast('bolt') && you.treasureVolts >= 2) treasureMove(battle, 'thunderNeedle', slot, 'ward', 23);
+  const { pet, rank } = treasure;
+  if (!pet || you.treasureUsed?.[pet]) return;
+  if (pet === 'fox' && sword && afterBreath) {
+    treasureMove(battle, pet, slot, 'strike', (you.treasureUsed?.swordKnot === turn ? 22 : 14) + rank * 3, hits);
+  } else if (pet === 'turtle' && turn === 3) {
+    const stone = active(you, 'stone', turn).length;
+    treasureMove(battle, pet, slot, 'ward', (stone ? 30 : 20) + rank * 3, null, stone ? '石傀与龟壳齐护。' : '');
+  } else if (pet === 'hawk' && you.volts >= 2) {
+    const paired = you.treasureUsed?.swarmBell === turn;
+    if (!paired) you.volts--;
+    treasureMove(battle, pet, slot, 'strike', (paired ? 26 : 18) + rank * 3, hits, paired ? '追随回巢雷铃，未耗雷纹。' : '耗去一道雷纹。');
+  }
+}
+
+function treasureAfter(battle, slot) {
+  const { you, treasure, turn } = battle;
+  if (trinket(battle, 'swordShard') && you.board[you.shieldSlot] === 'mirror' &&
+    battle.events.some(row => row.turn === turn && row.side === 'you' && row.type === 'shatter') &&
+    battle.events.some(row => row.turn === turn && row.side === 'you' && row.type === 'block')) {
+    const hits = [];
+    treasureMove(battle, 'swordShard', slot, 'strike', 20, hits);
+    applyHits(battle, hits);
+  }
+  const wounded = battle.events.some(row => row.turn === turn && row.side === 'foe' && row.type === 'hit' && row.target === 'body' && row.lost > 0);
+  if (!wounded) return;
+  if (trinket(battle, 'porcelain') && you.hp <= you.maxHp / 2) {
+    treasureMove(battle, 'porcelain', slot, 'heal', Math.min(21, you.maxHp - you.hp));
+  }
+  if (treasure.pet === 'deer' && !you.treasureUsed?.deer && you.hp <= you.maxHp * .7) {
+    treasureMove(battle, 'deer', slot, 'heal', Math.min(20 + treasure.rank * 3, you.maxHp - you.hp));
+  }
+}
+
+const skyDuels = ['joinSelf', 'joinedCrossing', 'grandVow', 'vowWatch'];
+const skyRoutes = Object.keys(ASCENT_ROADS);
+const freshSky = () => ({ leg: null, aid: 'breath', serial: 0, plan: null, lineages: {}, best: {} });
+const skyTicket = (state, id) => state.serial + '/' + id;
+
+const canContinueSkyward = campaign => Boolean(campaign.journey?.beyond && campaign.done.lastFerry && !campaign.journey.skyward);
+const canBeginTribulation = campaign => Boolean(campaign.done.vowWatch && campaign.sky?.leg === null);
+
+export function continueSkyward(campaign) {
+  if (!canContinueSkyward(campaign)) return false;
+  campaign.journey.skyward = true;
+  campaign.sky = freshSky();
+  for (const id of ['twig', 'vine', 'mirror', 'cloak', 'lamp', 'stone', 'hive', 'drum']) {
+    if (!campaign.inventory[id]) addRelic(campaign, id);
+  }
+  chronicle(campaign, '在炼虚归藏灯册的最后一页，你发现许照水留的背面墨迹，去双影松津觅另一支桨。');
+  return true;
+}
+
+function restoreSky(campaign) {
+  if (!campaign.journey.skyward) { delete campaign.sky; return; }
+  const old = campaign.sky;
+  const state = freshSky();
+  state.serial = bounded(old?.serial, 1_000_000_000);
+  if (campaign.done.vowWatch && old?.leg != null) {
+    state.leg = TRIBULATIONS.findIndex(id => !campaign.done[id]);
+    if (state.leg < 0) state.leg = TRIBULATIONS.length;
+    if (Object.hasOwn(TRIBULATION_AIDS, old.aid)) state.aid = old.aid;
+  }
+  if (state.leg === TRIBULATIONS.length && Object.hasOwn(ASCENT_ROADS, old?.plan?.road) &&
+      Object.hasOwn(HERITAGES, old.plan.heritage)) state.plan = { road: old.plan.road, heritage: old.plan.heritage };
+  for (const [road, { arena }] of Object.entries(ASCENT_ROADS)) {
+    const entry = old?.lineages?.[road];
+    if (campaign.done[arena] && Object.hasOwn(HERITAGES, entry?.heritage)) {
+      state.lineages[road] = { heritage: entry.heritage, age: bounded(entry.age, 2016) };
+    }
+  }
+  for (const id of Object.keys(SKY_ARENAS)) {
+    const best = old?.best?.[id];
+    if (campaign.done[id] && Number.isInteger(best?.turn) && best.turn > 0 && best.turn <= SKY_ARENAS[id].max) {
+      state.best[id] = { turn: best.turn, hp: bounded(best.hp, 300),
+        ...(Object.hasOwn(HERITAGES, best.heritage) ? { heritage: best.heritage } : {}) };
+    }
+  }
+  campaign.sky = state;
+}
+
+function skyStep(campaign) {
+  const { done, journey, sky } = campaign;
+  const step = (style, title, place, text, action) => ({ style, title, place, text, ...action });
+  const union = (title, text, action) => step('union', title, '双影松津', text, action);
+  const grand = (title, text, action) => step('grand', title, '九垒灯原', text, action);
+  if (!journey.unionRoute) return union('旧桨还有另一面', '水里另有一人与你同岁。他记得许照水最初的三个动作，你却记得第四个。也许该到另一岸问问。', { route: 'union' });
+  if (!done.joinSelf) return union('两个人抬一条船', '守者试的是你肯不肯把半条船交给倒影。赢下松津这一局，分身可同本体合招。', { arena: 'joinSelf' });
+  if (!done.joinedCrossing) return union('一息同舟', '把合影落在法器实际发动的那一息。留一气给合体，或仍让分身独立护主、追击。', { arena: 'joinedCrossing' });
+  if (!journey.grandRoute) return grand('九座垒上，哪一盏灯', '松津路尽，雷在旱田上走。你可以守住山脚的灯，也可在山脊为雷引路。', { route: 'grand' });
+  if (!done.grandVow) return grand('万人留下的一句话', '灯官收着人们大雪里轮流添灯时的誓言。他愿以一局相试，看看你能否把道力留到需要之时。', { arena: 'grandVow' });
+  if (!done.vowWatch) return grand('把道力留到落雨时', '吐纳与成功出手能攒道力。预先选一息，把积蓄转为护体或攻势，再往灯原险处候雨。', { arena: 'vowWatch' });
+  if (sky?.leg == null) return grand('三劫将至', '先挡天雷，再迎偃息风，最后守过迷途灯。每劫全血起阵，援力和阵法可在劫间更换。', { sky: 'ready' });
+  if (sky.leg < TRIBULATIONS.length) {
+    const arena = SKY_ARENAS[TRIBULATIONS[sky.leg]];
+    return step('grand', arena.name, arena.place, arena.notes[0], { sky: 'ordeal' });
+  }
+  if (Object.keys(sky.lineages).length) return step('grand', '云上仍有雁回', '上清苇洲',
+    '天门上方也长着芦苇。你可携已带来的传承试炼、重访天门，或换一条路再走。人间的洞府、宗门与年谱随时可回。', { sky: 'immortal' });
+  return step('grand', '天门前，最后一件旧物', '天门云渡',
+    '你可以带上许照水的桨痕，也可以带走阿芦的一粒苇种。护灯与破门各有一路。', { sky: 'ascent' });
+}
+
+export function beginTribulation(campaign) {
+  if (!canBeginTribulation(campaign)) return false;
+  campaign.sky.leg = 0;
+  chronicle(campaign, '九垒收灯，三劫次第将至。');
+  return true;
+}
+
+export function tribulationAids(campaign) {
+  return ['breath', 'ward', ...(activeLineage(campaign) ? ['lineage'] : []),
+    ...(campaign.frontier?.cleared?.marsh || campaign.frontier?.cleared?.stars ? ['rift'] : [])];
+}
+
+export function chooseTribulationAid(campaign, aid) {
+  const sky = campaign.sky;
+  if (sky?.leg == null || sky.leg >= TRIBULATIONS.length || !tribulationAids(campaign).includes(aid)) return false;
+  if (sky.aid !== aid) {
+    sky.serial++;
+    sky.aid = aid;
+  }
+  return true;
+}
+
+export function planAscent(campaign, road, heritage) {
+  const sky = campaign.sky;
+  if (sky?.leg !== TRIBULATIONS.length || !Object.hasOwn(ASCENT_ROADS, road) ||
+      !Object.hasOwn(HERITAGES, heritage)) return false;
+  if (sky.plan?.road !== road || sky.plan?.heritage !== heritage) {
+    sky.plan = { road, heritage };
+    sky.serial++;
+    chronicle(campaign, '天门前择「' + ASCENT_ROADS[road].name + '」，携「' + HERITAGES[heritage].name + '」。');
+  }
+  return true;
+}
+
+function canSkyBattle(campaign, id, practice) {
+  if (practice && campaign.seen[id]) return true;
+  const sky = campaign.sky;
+  if (!campaign.journey?.skyward || !sky) return false;
+  if (skyDuels.includes(id)) return skyStep(campaign).arena === id || Boolean(campaign.done[id]);
+  if (TRIBULATIONS.includes(id)) return TRIBULATIONS[sky.leg] === id;
+  const road = skyRoutes.find(key => [ASCENT_ROADS[key].arena, ASCENT_ROADS[key].trial].includes(id));
+  return Boolean(road && (ASCENT_ROADS[road].arena === id ? sky.plan?.road === road : sky.lineages[road]));
+}
+
+function skySnapshot(campaign, id) {
+  const state = campaign.sky;
+  const road = skyRoutes.find(key => [ASCENT_ROADS[key].arena, ASCENT_ROADS[key].trial].includes(id));
+  const heritage = road && (ASCENT_ROADS[road].trial === id ? state?.lineages[road]?.heritage :
+    state?.plan?.road === road ? state.plan.heritage : state?.lineages[road]?.heritage);
+  const aid = TRIBULATIONS.includes(id) && TRIBULATIONS[state?.leg] === id ? state.aid : null;
+  return { ...restoreSkyBattle({ heritage, aid }, id), ticket: state ? skyTicket(state, id) : null };
+}
+
+export function restoreSkyBattle(snapshot, id) {
+  if (!Object.hasOwn(SKY_ARENAS, id)) return null;
+  return { kind: SKY_ARENAS[id].objective ?? null,
+    heritage: Object.hasOwn(HERITAGES, snapshot?.heritage) ? snapshot.heritage : null,
+    aid: TRIBULATIONS.includes(id) && Object.hasOwn(TRIBULATION_AIDS, snapshot?.aid) ? snapshot.aid : null };
+}
+
+function skyObjective(kind) {
+  if (kind === 'lightning') return { protected: 0 };
+  if (kind === 'heart' || kind === 'lamp') return { lamp: 2 };
+  return null;
+}
+
+function keepsWatch(battle) {
+  return ['lightning', 'heart', 'lamp'].includes(battle.sky?.kind);
+}
+
+function skyOpening(battle, slot) {
+  const { you, turn, id, sky } = battle;
+  if (!sky) return;
+  const danger = SKY_ARENAS[id].danger;
+  const omen = danger.indexOf(turn);
+  if (sky.kind === 'wind' && danger.includes(slot + 1)) {
+    const drain = Math.min(2, you.qi);
+    you.qi -= drain;
+    log(battle, 'omen', 'you', '偃息风抽走 ' + drain + ' 气。', { slot, power: 'ordeal', amount: drain });
+  }
+  const gain = (amount, name) => {
+    const recovered = Math.min(amount, 4 - you.qi);
+    you.qi += recovered;
+    log(battle, 'realm', 'you', name + '回 ' + recovered + ' 气。', { slot, power: 'heritage', amount: recovered });
+  };
+  const ward = (amount, name) => {
+    pulseWard(you, amount, slot);
+    log(battle, 'realm', 'you', name + '护体 +' + amount + '。', { slot, power: 'heritage', amount, timing: 'ward' });
+  };
+  if (omen === 0 && sky.aid === 'ward') ward(26, '温灯');
+  if (omen === 0 && sky.aid === 'lineage') {
+    gain(1, '宗印');
+    ward(30, '宗印');
+  }
+  if ((omen === 0 || omen === 1) && sky.aid === 'rift') ward(16, '秘境印');
+  if (turn === 2 && sky.heritage === 'oar') gain(1, '桨痕');
+  if (turn === 6 && sky.heritage === 'seed') ward(26, '苇灯种');
+  if (turn === 5 && id === 'immortalLamp') ward(26, '回照');
+  if (sky.kind === 'gate' && danger.includes(slot + 1)) {
+    log(battle, 'omen', 'you', '天门开缝，本息伤害全数入门。', { slot, power: 'ordeal' });
+  }
+}
+
+function skyStrike(battle, hits, slot) {
+  if (battle.sky?.kind === 'lightning' && SKY_ARENAS[battle.id].danger.includes(battle.turn)) {
+    strike(battle, hits, 'foe', { amount: 66, slot, effect: 'skyBolt', direct: true });
+  }
+  if (battle.id === 'immortalBlade' && battle.turn === 6) {
+    strike(battle, hits, 'you', { amount: 34, slot, effect: 'ascentBlade', direct: true });
+    log(battle, 'realm', 'you', '开霁破云，直击 34。', { slot, power: 'heritage', amount: 34, timing: 'strike' });
+  }
+}
+
+function settleWatch(battle, slot) {
+  const { turn, id, objective, sky, you } = battle;
+  const lightning = sky.kind === 'lightning';
+  if (SKY_ARENAS[id].danger.includes(turn)) {
+    if (lightning) {
+      const hit = battle.events.find(row => row.turn === turn && row.type === 'hit' && row.effect === 'skyBolt');
+      const blocked = hit ? 66 - hit.amount : 0;
+      if (blocked >= 24) objective.protected++;
+      log(battle, 'omen', 'you', '天雷被挡 ' + blocked + '/24' + (blocked >= 24 ? '，雷印已稳。' : '，本息漏雷。'),
+        { slot, power: 'ordeal', missed: blocked < 24 });
+    } else {
+      const threshold = sky.kind === 'lamp' ? 20 : 15;
+      const guarded = you.shield + you.pulseWard >= threshold;
+      if (guarded) {
+        const pulse = Math.min(threshold, you.pulseWard);
+        you.pulseWard -= pulse;
+        you.shield -= threshold - pulse;
+      } else objective.lamp--;
+      log(battle, 'omen', 'you', guarded ? '余护体达 ' + threshold + '，保住渡灯。' : '余护体不足 ' + threshold + '，渡灯耗去一芯。',
+        { slot, power: 'ordeal', missed: !guarded });
+      if (!objective.lamp) [battle.phase, battle.reason] = ['loss', 'lamp-out'];
+    }
+  }
+  if (battle.phase === 'playing' && turn === battle.limit) {
+    [battle.phase, battle.reason] = lightning && objective.protected < 2 ? ['loss', 'lightning'] : ['win', 'watch'];
+  }
+  return battle.phase !== 'playing';
+}
+
+function resolveUnion(battle, hits, slot) {
+  const union = battle.realm?.union;
+  if (!union || battle.turn !== union.slot + 1) return;
+  const team = battle.you;
+  const success = team.success;
+  const data = { slot, power: 'union', item: success?.turn === battle.turn ? success.item : null };
+  if (!data.item || success.slot !== slot || !team.qi) {
+    log(battle, 'realm', 'you', '合体未成：' + (!data.item || success.slot !== slot ? '本格无成功发动的法器。' : '法器出手后须余 1 气。'),
+      { ...data, missed: true });
+    return;
+  }
+  team.qi--;
+  const kind = IMPRINTS[data.item]?.[0] ?? (SUPPORT.includes(data.item) ? 'ward' : 'strike');
+  const amount = kind === 'ward' ? 42 : 48;
+  if (kind === 'ward') pulseWard(team, amount, slot);
+  else strike(battle, hits, 'you', { amount, slot, item: data.item, effect: 'union', direct: true });
+  log(battle, 'realm', 'you', '合体·' + ITEMS[data.item].name + '耗 1 气，' + (kind === 'ward' ? '本息护体 +' : '同息直击 ') + amount + '。',
+    { ...data, timing: kind, amount });
+}
+
+function resolveMandate(battle, hits, slot) {
+  const mandate = battle.realm?.mandate;
+  if (!mandate || battle.turn > mandate.slot + 1) return;
+  const team = battle.you;
+  const row = battle.events.find(event => event.turn === battle.turn && event.side === 'you' && event.slot === slot &&
+    ['qi', 'cast'].includes(event.type));
+  team.dao = Math.min(4, (team.dao ?? 0) + Number(Boolean(row)));
+  if (battle.turn !== mandate.slot + 1) return;
+  const data = { slot, power: 'mandate', dao: team.dao };
+  if (team.dao < 3) {
+    log(battle, 'realm', 'you', '道力仅 ' + team.dao + '/3，未能成势。可推后一息或补足灵气。', { ...data, missed: true });
+    return;
+  }
+  const ward = mandate.kind === 'ward';
+  const amount = team.dao * (ward ? 15 : 16);
+  if (ward) pulseWard(team, amount, slot);
+  else strike(battle, hits, 'you', { amount, slot, effect: 'mandate', direct: true });
+  team.dao = 0;
+  log(battle, 'realm', 'you', '道力 ' + data.dao + (ward ? ' · 镇劫护体 +' : ' · 开锋直击 ') + amount + '。', { ...data, timing: mandate.kind, amount });
+}
+
+function settleSkyBattle(campaign, battle) {
+  const sky = campaign.sky;
+  const { id, turn, you } = battle;
+  if (!sky || battle.sky?.ticket !== skyTicket(sky, id) || !canSkyBattle(campaign, id, false)) return '';
+  battle.settled = true;
+  sky.serial++;
+  campaign.seen[id] = true;
+  campaign.battleCount[id] = (campaign.battleCount[id] ?? 0) + 1;
+  if (battle.phase !== 'win') return battle.reason === 'lamp-out' ? '渡灯失芯。阵位与当前关照常保留。' : '当前关已保留。可看复盘并换阵重来。';
+  const wasDone = campaign.done[id];
+  const best = sky.best[id];
+  const heritage = battle.sky.heritage;
+  if (!best || turn < best.turn || (turn === best.turn && you.hp > best.hp)) {
+    sky.best[id] = { turn, hp: you.hp, ...(heritage ? { heritage } : {}) };
+  }
+  const road = skyRoutes.find(key => ASCENT_ROADS[key].arena === id);
+  if (road && heritage) {
+    sky.lineages[road] = { heritage, age: age(campaign) };
+    chronicle(campaign, ASCENT_ROADS[road].name + '得成，携「' + HERITAGES[heritage].name + '」入上清苇洲。');
+  }
+  const box = id === 'oldFlame' || road || skyRoutes.some(key => ASCENT_ROADS[key].trial === id) ? grantCache(campaign, 'sky') :
+    !wasDone && skyDuels.includes(id) ? grantCache(campaign, 'reed') : '';
+  if (wasDone) return '本局成绩已记入年谱。' + box;
+  campaign.done[id] = true;
+  creditSect(campaign, 'duel', id);
+  if (id === 'joinSelf') {
+    campaign.journey.rank = 'union';
+    const slots = boardCells(campaign.board);
+    const slot = slots.findIndex(cell => cell && !cell.charge && IMPRINTS[cell.id]?.[0] === 'strike');
+    campaign.journey.union = slot < 0 ? null : { kind: 'join', slot };
+    advanceTime(campaign, 168, false);
+  }
+  if (id === 'grandVow') {
+    campaign.journey.rank = 'grand';
+    campaign.journey.mandate = { kind: 'ward', slot: 5 };
+    advanceTime(campaign, 216, false);
+  }
+  if (TRIBULATIONS[sky.leg] === id) {
+    chronicle(campaign, SKY_ARENAS[id].name + '已过，携「' + TRIBULATION_AIDS[sky.aid].name + '」应劫。');
+    sky.leg++;
+    sky.aid = 'breath';
+    return sky.leg === TRIBULATIONS.length ? '三劫皆过。去天门前选择接引路。' + box : '已记入年谱。下一劫可换阵与援力。';
+  }
+  campaign.stones += 8;
+  sand(campaign, 2);
+  chronicle(campaign, SKY_ARENAS[id].name + '首胜。');
+  return (road ? '飞升 · 开启仙界试炼' : id === 'joinSelf' ? '合体 · 同息合招' :
+    id === 'grandVow' ? '大乘 · 积蓄道力' : '首胜已记') + ' · 8 灵石，2 铭砂。' + box;
+}
+
+export function newSkyTrial(chapter) {
+  const trial = newFrontierTrial();
+  Object.assign(trial.done, { steles: true, pass: true, hollowSky: true, lastFerry: true });
+  Object.assign(trial.journey, { goldRoute: 'river', nascentRoute: 'river', spiritRoute: 'river', voidRoute: 'river' });
+  trial.frontier = { ...freshFrontier(), marshSeal: true, starsSeal: true };
+  continueSkyward(trial);
+  trial.journey.unionRoute = 'river';
+  trial.done.joinSelf = true;
+  trial.journey.rank = 'union';
+  if (chapter === 'union') return trial;
+  trial.done.joinedCrossing = true;
+  trial.journey.grandRoute = 'river';
+  trial.done.grandVow = true;
+  trial.journey.rank = 'grand';
+  if (chapter === 'grand') return trial;
+  trial.done.vowWatch = true;
+  beginTribulation(trial);
+  if (chapter === 'ascent') {
+    for (const id of TRIBULATIONS) trial.done[id] = true;
+    trial.sky.leg = TRIBULATIONS.length;
+  }
+  return trial;
+}
+
+const skyDefenses = {
+  cloudBolt: { board: [null, 'mirror', null, 'lamp', null, 'cloak', null, 'vine'], spirit: 0, bond: 'mirror', union: 5, mandate: 6, field: 4 },
+  oldFlame: { board: [null, 'mirror', null, 'lamp', null, 'cloak', null, 'vine'], spirit: 0, bond: 'mirror', union: 5, mandate: 7, field: 1 },
+  carryLamp: { board: [null, 'mirror', null, 'lamp', 'cloak', null, null, 'vine'], spirit: 0, bond: 'mirror', union: 4, mandate: 7, field: 0 },
+};
+
+const skySchools = {
+  swarm: { board: ['hive', null, null, 'mirror', 'vine', null, 'drum', null],
+    spirit: 2, bond: 'drum', field: 0, echo: 5, union: 4, mandate: 3 },
+  sword: { board: [null, null, 'mirror', null, 'vine', 'twig', 'tide', null],
+    spirit: 4, bond: 'vine', field: 4, echo: 5, union: 5, mandate: 7 },
+  stone: { board: [null, null, 'stone', null, 'vine', 'lamp', 'flag', null],
+    spirit: 4, bond: 'stone', field: 5, echo: 5, union: 4, mandate: 5 },
+  talisman: { board: [null, 'paper', 'mirror', null, 'tide', 'ink', null, null],
+    spirit: 5, bond: 'ink', field: 3, echo: 2, union: 4, mandate: 7 },
+  thunder: { board: ['pin', null, null, 'coil', 'bolt', null, null, 'mirror'],
+    spirit: 2, bond: 'bolt', field: 2, echo: 0, union: 0, mandate: 4, guardField: true },
+};
+const skyAttacks = {
+  hollowWind: { board: ['hive', null, 'lamp', 'vine', null, 'cloak', null, null], spirit: 0, bond: 'hive', union: 3, mandate: 5 },
+  openGate: { board: ['hive', null, 'vine', 'lamp', null, 'twig', null, null], spirit: 0, bond: 'hive', union: 2, mandate: 5 },
+};
+
+export function applySkyPreset(campaign, id, path = campaign.path, trial = false) {
+  const defense = skyDefenses[id];
+  const school = ['joinedCrossing', 'vowWatch'].includes(id) ? skySchools[path] : skySchools.swarm;
+  const fallback = school && !boardError(school.board, campaign) ? school : skySchools.swarm;
+  const preset = defense ?? skyAttacks[id] ?? fallback;
+  if (boardError(preset.board, campaign)) return false;
+  if (trial && Object.hasOwn(JOURNEY_PRESETS, path)) {
+    campaign.path = path;
+    campaign.growth.study[path] = { points: 8, branch: JOURNEY_PRESETS[path].branch };
+  }
+  campaign.board = preset.board.slice();
+  campaign.spiritSlot = preset.spirit;
+  campaign.tactic = 'flank';
+  const journey = campaign.journey;
+  journey.bond = preset.bond;
+  journey.mode = 'breath';
+  journey.echo = { slot: preset.echo ?? 3, kind: 'guard' };
+  journey.field = { slot: preset.field ?? 1, kind: defense || preset.guardField ? 'ward' : 'breath' };
+  journey.imprint = null;
+  if (hasRealm(journey, 'union')) journey.union = { slot: preset.union, kind: 'join' };
+  if (hasRealm(journey, 'grand')) journey.mandate = { slot: preset.mandate, kind: defense ? 'ward' : 'strike' };
+  return true;
+}
+
 export function setup(ctx, players) {
   return { player: players[0], campaign: newCampaign(ctx?.random?.() ?? 'reference'), battle: null };
 }
@@ -2671,6 +3479,17 @@ export function validateAction(state, playerId, action) {
     case 'journey-road': return Boolean(JOURNEY_ROUTES[journeyStep(campaign)?.route]?.[action.id]);
     case 'journey-tune': return REALM_RANKS.includes(campaign.journey?.rank);
     case 'beyond': return Boolean(campaign.done.lantern && campaign.journey && !campaign.journey.beyond);
+    case 'sky-continue': return canContinueSkyward(campaign);
+    case 'sky-begin': return canBeginTribulation(campaign);
+    case 'sky-aid': return campaign.sky?.leg != null && campaign.sky.leg < TRIBULATIONS.length && tribulationAids(campaign).includes(action.id);
+    case 'sky-ascent': return campaign.sky?.leg === TRIBULATIONS.length && Object.hasOwn(ASCENT_ROADS, action.road) &&
+      Object.hasOwn(HERITAGES, action.heritage);
+    case 'cache-open': return treasureAvailable(campaign) && Object.hasOwn(CACHES, action.id) &&
+      !campaign.treasure?.offer && Boolean(campaign.treasure ? campaign.treasure.boxes[action.id] : action.id === 'welcome');
+    case 'cache-claim': return campaign.treasure?.offer?.serial === action.serial && Boolean(campaign.treasure?.offer?.relics.includes(action.id));
+    case 'treasure-equip': return Boolean(campaign.treasure) && (action.id === null || Object.hasOwn(campaign.treasure.owned, action.id));
+    case 'pet-equip': return Boolean(campaign.treasure) && (action.id === null || Object.hasOwn(campaign.treasure.pets, action.id));
+    case 'sky-preset': return campaign.journey?.skyward && canBattle(campaign, action.id, true);
     case 'join-sect': return sectAvailable(campaign) && Object.hasOwn(SECTS, action.id);
     case 'commission': return sectAvailable(campaign) && (action.id === 'patrol' || Object.hasOwn(COMMISSIONS, action.id));
     case 'claim-sect':
@@ -2720,6 +3539,15 @@ export function applyAction(state, playerId, action) {
     case 'continue-journey': continueJourney(campaign); break;
     case 'journey-road': walkJourney(campaign, action.id); break;
     case 'beyond': continueBeyond(campaign); break;
+    case 'sky-continue': continueSkyward(campaign); break;
+    case 'sky-begin': beginTribulation(campaign); break;
+    case 'sky-aid': chooseTribulationAid(campaign, action.id); break;
+    case 'sky-ascent': planAscent(campaign, action.road, action.heritage); break;
+    case 'sky-preset': applySkyPreset(campaign, action.id); break;
+    case 'cache-open': openCache(campaign, action.id); break;
+    case 'cache-claim': claimCache(campaign, action.serial, action.id); break;
+    case 'treasure-equip': equipTreasure(campaign, action.slot, action.id); break;
+    case 'pet-equip': equipPet(campaign, action.id); break;
     case 'join-sect': joinSect(campaign, action.id); break;
     case 'commission': takeCommission(campaign, action.id); break;
     case 'claim-sect': claimCommission(campaign); break;
@@ -2737,7 +3565,7 @@ export function applyAction(state, playerId, action) {
 
 export function isGameOver(state) {
   const campaign = state.campaign;
-  const over = campaign.journey?.beyond ? Boolean(campaign.done.lastFerry) : campaign.journey ? Boolean(campaign.done.lantern) : Boolean(campaign.conclusion);
+  const over = campaign.journey?.skyward ? Object.keys(campaign.sky?.lineages ?? {}).length > 0 : campaign.journey?.beyond ? Boolean(campaign.done.lastFerry) : campaign.journey ? Boolean(campaign.done.lantern) : Boolean(campaign.conclusion);
   return { over, winners: over && campaign.foundation ? [state.player] : [] };
 }
 
@@ -2745,6 +3573,7 @@ export function viewFor(state) {
   return {
     phase: state.campaign.conclusion && !state.campaign.journey ? 'ending' : state.battle?.phase || 'ready',
     realm: state.campaign.journey?.rank ?? null,
+    ...(state.campaign.sky ? { ordeal: state.campaign.sky.leg, ascended: Object.keys(state.campaign.sky.lineages) } : {}),
     age: age(state.campaign), cultivation: Math.floor(state.campaign.cultivation), foundation: state.campaign.foundation,
     medicine: state.campaign.medicine, choice: state.campaign.choice, victories: state.campaign.done,
     battle: state.battle && { id: state.battle.id, turn: state.battle.turn, result: state.battle.phase, enemyHp: state.battle.foe.hp },
@@ -2884,5 +3713,30 @@ export function runSelfTests() {
   restoreFrontier(frontierReloaded);
   check('a new expedition retains its route and rolls through serialization',
     [riftOptions(frontierReloaded), frontierReloaded.frontier.run.trail], [riftOptions(frontier), ['loot']]);
+  const heavens = newSkyTrial('ordeal');
+  heavens.nurture.hive = 0;
+  const toll = [];
+  for (const id of TRIBULATIONS) {
+    applySkyPreset(heavens, id, 'swarm', true);
+    const duel = startBattle(id, heavens);
+    while (duel.phase === 'playing') stepBattle(duel);
+    settleBattle(heavens, duel);
+    toll.push(duel.phase);
+  }
+  planAscent(heavens, 'lamp', 'seed');
+  applySkyPreset(heavens, 'carryLamp', 'swarm', true);
+  const gate = runBattle('carryLamp', heavens);
+  const gateReplay = replayBattle(gate);
+  while (gateReplay.phase === 'playing') stepBattle(gateReplay);
+  check('three deterministic tribulations unlock a reproducible ascension path', [toll, gate.phase, gate.objective.lamp], [['win', 'win', 'win'], 'win', 2]);
+  check('the ascension objective resets and replays exactly', gateReplay.events, gate.events);
+  const trial = newTreasureTrial();
+  openCache(trial, 'welcome');
+  claimCache(trial, trial.treasure.offer.serial, 'swordKnot');
+  equipTreasure(trial, 0, 'swordKnot');
+  const paired = runBattle('treasureDuel', trial);
+  const bare = runBattle('treasureDuel', { ...trial, treasure:null });
+  check('a seeded treasure house supports a real same-board pet combination',
+    [paired.phase, bare.phase, paired.events.find(row => row.treasureId === 'fox')?.amount], ['win', 'draw', 22]);
   return report;
 }
