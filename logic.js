@@ -17,7 +17,7 @@ export const ITEMS = {
   twig: { name: '青竹剑', mark: '剑', kind: 'sword', cost: 1, text: '耗一气，直伤本体二十四点。每圈配一格吐纳，可一直出手。' },
   reeds: { name: '竹哨', cost: 1, text: '教习出手' },
   gale: { name: '扫谷罡风', cost: 1, text: '击散所有在场灵蜂' },
-  gulp: { name: '吞苗', cost: 1, text: '灵蜂离场时啃食药苗' },
+  gulp: { name: '石蟾扑咬', cost: 1, text: '先扑在场灵蜂，其次由石傀拦截，无随从拦截便吞苗' },
   cut: { name: '断水诀', cost: 2, text: '击向本体，石傀可拦' },
   gust: { name: '卷芦风', cost: 1, text: '吹散在场灵蜂，归巢可避' },
   needle: { name: '芦针', cost: 2, text: '从护卫身后刺出，石傀可拦' },
@@ -27,7 +27,7 @@ export const RELICS = [...Object.keys(ITEMS).slice(0, 12), 'twig'];
 export const PATHS = { sword: '听潮剑诀', swarm: '养蜂经', stone: '叠山阵法' };
 export const ARENAS = {
   lesson: { name: '渡口试手', foe: '许照水', place: '雁回渡', hp: 64, max: 8, danger: [3, 4], board: [null, null, 'reeds', null, null, null, 'reeds', null], notes: ['许照水让你三招。此战输赢都可继续。', '第三息竹哨起手。第二息留空回气，第三息让护身镜与竹哨同息亮起。'], reward: '三枚灵石 · 打开蜂箱' },
-  toad: { name: '守住药苗', foe: '食蜜石蟾', place: '药谷', hp: 100, max: 8, danger: [3, 6], board: [null, null, 'gulp', null, null, 'gulp', null, null], notes: ['有灵蜂在场时，石蟾扑蜂。蜂群离场后，它改啃药苗。', '立石傀守前排，或飞剑速决。到第八息末，药苗尚存亦算赢。'], reward: '四枚灵石 · 两份贡献' },
+  toad: { name: '守住药苗', foe: '食蜜石蟾', place: '药谷', hp: 100, max: 8, danger: [3, 6], board: [null, null, 'gulp', null, null, 'gulp', null, null], notes: ['第三、六息石蟾先扑在场灵蜂；无蜂时，已上场的石傀可拦。无人拦截便吞一株。', '同息吞尽药苗又击倒石蟾时，判击倒获胜。'], reward: '四枚灵石 · 两份贡献' },
   kiln: { name: '寻访废窑', foe: '守窑石灵', place: '药谷', hp: 103, max: 32, danger: [4, 5], board: [null, 'mirror', null, 'cut', null, 'cut', null, null], notes: ['第四息先断水，下一轮还有同样的出手。', '石灵的护体笼罩二、三息。可将飞剑挪到护镜前或之后。'], reward: '六枚灵石 · 两份贡献 · 蓄雷阵旗' },
   crane: { name: '玉髓芝之争', foe: '守谷鹤妖', place: '药谷', hp: 90, max: 8, danger: [4, 4], board: [null, null, null, 'gale', null, null, null, null], notes: ['第四息风起，凡在场的灵蜂尽数吹散。归巢的蜂躲得过。', '第八息末鹤妖衔芝飞走。此战只争主药，鹤妖无普通攻击。'], reward: '玉髓芝 · 六枚灵石 · 两份贡献' },
   rival: { name: '潮前再约', foe: '许照水', place: '雁回渡', hp: 136, max: 32, danger: [5, 6], board: ['mirror', null, null, 'cut', null, 'cut', null, null], notes: ['许照水以镜护起手，第四、六息断水斩向本体。', '筑基后可多带一器。先用石傀稳住，或借聚灵盏维持连剑。'], reward: '潮上回信 · 八枚灵石' },
@@ -399,7 +399,8 @@ function strike(battle, hits, side, payload) {
   const target = payload.target ?? guard?.id ?? 'body';
   const intercept = Boolean(guard && target === guard.id && payload.target == null);
   if (intercept) {
-    log(battle, 'intercept', other(side), (guard.kind === 'guard' ? '芦卫' : '石傀') + '为本体拦下一击。', { unit: guard.id });
+    const text = payload.effect === 'gulp' ? '石傀拦住石蟾，药苗保住了。' : (guard.kind === 'guard' ? '芦卫' : '石傀') + '为本体拦下一击。';
+    log(battle, 'intercept', other(side), text, { unit: guard.id });
   }
   hits.push({ ...payload, side, target, ...(battle.rules && intercept ? { intercept } : {}) });
 }
@@ -408,7 +409,7 @@ function magic(battle, hits, side, id, slot) {
   if (!pay(battle, side, id, slot)) return;
   const team = battle[side];
   const enemy = battle[other(side)];
-  const hit = (amount, effect, direct = true, target, traits) => strike(battle, hits, side, { amount, effect, direct, target, ...traits });
+  const hit = (amount, effect, direct = true, target, traits) => strike(battle, hits, side, { amount, effect, direct, target, item: id, slot, ...traits });
   switch (id) {
     case 'twig':
     case 'vine':
@@ -454,7 +455,7 @@ function magic(battle, hits, side, id, slot) {
       const result = bees.length ? '吹散' + bees.length + '只在场灵蜂。' : sheltered.length || !battle.rules ? '未伤归巢的灵蜂。' : '掠过战场。';
       const text = battle.rules ? wind + result : bees.length ?
         '罡风扫谷，吹散' + bees.length + '只在场灵蜂。' : '罡风扫过空谷，未伤归巢的灵蜂。';
-      log(battle, 'gale', side, text, { count: bees.length });
+      log(battle, 'gale', side, text, { count: bees.length, sheltered: sheltered.length });
       for (const unit of bees) hit(unit.hp, 'wind', true, unit.id);
       break;
     }
@@ -472,7 +473,7 @@ function magic(battle, hits, side, id, slot) {
       else if (active(enemy, 'stone', battle.turn).length) hit(16, 'gulp', false);
       else {
         battle.crop--;
-        log(battle, 'crop', side, '蜂群已离场，石蟾吞掉一株药苗。');
+        log(battle, 'crop', side, '石蟾扑向药畦，吞掉一株药苗。', { target: 'crop', remaining: battle.crop });
       }
       break;
     }
@@ -515,7 +516,10 @@ function applyHits(battle, hits) {
       defending.shield -= blocked;
       amount -= blocked;
       if (blocked) {
-        log(battle, 'block', targetSide, '护体吸收' + blocked + '点伤害。', { amount: blocked });
+        log(battle, 'block', targetSide, '护体吸收' + blocked + '点伤害。', {
+          amount: blocked, item: hit.item, full: amount === 0, sourceSlot: defending.shieldSlot,
+          precise: amount === 0 && defending.shieldUntil === battle.turn + 1,
+        });
         if (battle.rules) {
           defending.edge = { turn: battle.turn, slot: defending.shieldSlot ?? defending.board.indexOf('mirror') };
           if (!defending.shield) log(battle, 'shatter', targetSide, '护体崩散。');
@@ -679,46 +683,165 @@ export function runBattle(id, campaign) {
   return battle;
 }
 
-export function reviewBattle(battle) {
+export function battleMoment(battle, turn = battle.turn) {
+  const rows = battle.events.filter(event => event.turn === turn);
+  const hit = (side, effect) => rows.find(event => event.type === 'hit' && event.side === side &&
+    event.target === 'body' && (!effect || event.effect === effect));
+  const foeItem = turn > 0 && battle.foe.board[(turn - 1) % battle.foe.board.length];
+  const crop = rows.find(event => event.type === 'crop');
+  const gulp = rows.find(event => event.type === 'hit' && event.effect === 'gulp');
+  const finish = rows.find(event => event.type === 'hit' && event.side === 'you' && event.target === 'body' && event.defeated);
+  if (crop && finish) return { text: '石蟾吞苗 · 同息击倒石蟾', tone: 'strong' };
+  if (crop) return { text: '石蟾扑向药畦 · 失去一株', tone: 'danger' };
+  if (gulp) return rows.some(event => event.type === 'intercept' && event.unit === gulp.target) ?
+    { text: '石傀截击 · 药苗保住', tone: 'good' } : { text: '石蟾扑蜂 · 药苗保住', tone: 'good' };
+  if (battle.reason === 'guarded' && turn === battle.turn) return { text: '守苗成功 · 保住 ' + battle.crop + ' 株', tone: 'strong' };
+  const block = rows.find(event => event.type === 'block' && event.side === 'you');
+  if (block && foeItem === 'reeds') {
+    const precise = block.precise ?? (block.amount === 21 && rows.some(event => event.type === 'cast' && event.side === 'you' && event.item === 'mirror'));
+    return { text: (precise ? '完美格挡' : '镜光挡住竹哨') + ' · 抵消 ' + block.amount + ' 伤害', tone: 'strong' };
+  }
+  const whistle = foeItem === 'reeds' && hit('foe', 'sword');
+  if (whistle && (whistle.lost ?? whistle.amount) > 0) {
+    const cast = battle.events.find(event => event.type === 'cast' && event.side === 'you' && event.item === 'mirror' && event.turn === turn - 2);
+    return { text: (cast ? '镜光已散 · ' : '') + '竹哨命中 −' + (whistle.lost ?? whistle.amount), tone: 'danger' };
+  }
+  if (rows.some(event => event.type === 'shield' && event.side === 'you') && battle.id === 'guard') {
+    return { text: '护体生效 · 护到第' + (turn + 1) + '息', tone: 'good' };
+  }
+  if (finish) {
+    const item = finish.item ?? (finish.effect === 'sword' ? battle.you.board[(turn - 1) % battle.you.board.length] : null);
+    return { text: (ITEMS[item]?.name ? ITEMS[item].name + ' · ' : '') + '击倒对手', tone: 'strong' };
+  }
+  const wind = rows.find(event => event.type === 'gale');
+  if (wind) {
+    const sheltered = wind.sheltered ?? battle.events.filter(event => event.type === 'recall' && event.side === 'you' &&
+      event.turn <= turn && event.turn + 2 > turn).at(-1)?.count;
+    if (wind.count) return { text: '罡风吹散 ' + wind.count + ' 只在场灵蜂', tone: 'danger' };
+    if (sheltered) return { text: sheltered + ' 只灵蜂归巢避风', tone: 'good' };
+  }
+  return null;
+}
+
+export function battleSummary(battle) {
+  return { id: battle.id, size: battle.you.board.length, turn: battle.turn, phase: battle.phase,
+    hpLost: battle.you.maxHp - battle.you.hp, crop: battle.crop, foeHp: battle.foe.hp };
+}
+
+export function battleReview(battle, formation) {
   const you = battle.events.filter(event => event.side === 'you');
-  const wind = battle.events.find(event => event.type === 'gale');
+  const owned = id => Boolean(formation?.inventory?.[id]);
+  const turn = battle.turn;
+  const board = battle.you.board;
+  const won = battle.phase === 'win';
+  const wind = battle.events.find(event => event.type === 'gale' && event.side === 'foe');
   const combo = you.find(event => event.type === 'link');
-  if (battle.rules >= 3 && battle.id === 'lesson') return you.some(event => event.effect === 'sword' && event.amount)
-    ? '剑花一气，吐纳补回一气。两息一周，下一周还能出剑。' : '从器囊点选青竹剑，放到第一格。再留一格吐纳，就能持续出剑。';
+  const finish = you.find(event => event.type === 'hit' && event.target === 'body' && event.defeated);
+  const report = (at, text, advice = '', slot = (at - 1) % board.length) => ({ turn: at, text, advice, slot });
+  const beat = at => '第' + at + '息';
+  const hitLoss = event => event.lost ?? event.amount;
+
+  if (battle.id === 'toad') {
+    const eaten = battle.events.filter(event => event.type === 'crop');
+    const last = eaten.at(-1);
+    const save = battle.events.filter(event => event.type === 'hit' && event.effect === 'gulp' && event.side === 'foe');
+    const defend = save.at(-1);
+    const savedBy = event => battle.events.some(row => row.turn === event.turn && row.type === 'intercept' && row.unit === event.target) ?
+      '石傀拦住扑咬' : '石蟾改扑灵蜂';
+    if (battle.reason === 'crop' && last) {
+      const earlier = eaten.length > 1 ? eaten.slice(0, -1).map(event => beat(event.turn)).join('、') + '先丢一株。' : '';
+      const loss = battle.you.hp === battle.you.maxHp ? '你仍满血，' : '';
+      const hint = owned('hive') && owned('drum') && formation.board.length === 4 ?
+        '试「蜂鼓守苗」，让蜂房先召蜂，灵蜂替药苗挨扑。' : owned('hive') ?
+          '把蜂房排在首次扑咬前，留足 2 气召蜂。' : owned('vine') ?
+            '将青藤剑排在能攒足 2 气的格，赶在药苗耗尽时击倒石蟾。' : '把攻击排在药苗耗尽前，给耗气的法器留出吐纳位。';
+      return report(last.turn, earlier + beat(last.turn) + '石蟾直扑药畦，最后一株被吞。' + loss + '石蟾还剩 ' + battle.foe.hp + ' 气血。', hint);
+    }
+    if (won && finish) {
+      const item = finish.item ?? (finish.effect === 'sword' ? board[(finish.turn - 1) % board.length] : null);
+      const by = ITEMS[item]?.name ?? ({ bee: '灵蜂', split: '灵蜂', stone: '石傀' }[finish.effect] || '你');
+      const square = item ? '第' + ((finish.turn - 1) % board.length + 1) + '格的' : '';
+      const opening = finish.effect === 'sword' && you.find(event => event.type === 'hit' && event.turn < finish.turn &&
+        event.target === 'body' && event.item === 'vine' && hitLoss(event) > 0);
+      const lead = opening ? '第' + (opening.slot + 1) + '格青藤剑先削 ' + hitLoss(opening) + ' 气血。' : '';
+      const sameBeat = last?.turn === finish.turn ? (battle.crop ? '同息失去一株。' : '同息药苗耗尽，击倒仍判胜。') : '';
+      return report(finish.turn, lead + beat(finish.turn) + square + by + '击倒石蟾。' + sameBeat,
+        defend && !sameBeat ? beat(defend.turn) + savedBy(defend) + '，留住 ' + battle.crop + ' 株。' : '');
+    }
+    if (battle.reason === 'guarded') {
+      return report(defend?.turn ?? turn, (defend ? beat(defend.turn) + savedBy(defend) + '。' : '') +
+        '守到' + beat(turn) + '末，药苗还剩 ' + battle.crop + ' 株，守苗得胜。');
+    }
+  }
+
   if (battle.id === 'guard') {
     const block = you.find(event => event.type === 'block');
-    return block ? '第三息镜光挡住了' + block.amount + '点伤害。换到第一格试试，镜光只能护两息。' :
-      '竹哨在第三息命中。把护身镜移到第三格，让镜光在竹哨响时还亮着。';
+    const whistle = battle.events.find(event => event.type === 'hit' && event.side === 'foe' && event.target === 'body' &&
+      battle.foe.board[(event.turn - 1) % battle.foe.board.length] === 'reeds');
+    if (block) {
+      const mirror = you.findLast(event => event.type === 'cast' && event.turn <= block.turn && event.item === 'mirror');
+      const slot = block.sourceSlot ?? mirror?.slot ?? board.indexOf('mirror');
+      return report(block.turn, '第' + (slot + 1) + '格镜光挡住' + beat(block.turn) + '的竹哨，抵消 ' + block.amount + ' 伤害。',
+        '护身镜先于攻击结算，可护本息与下一息。', slot);
+    }
+    if (whistle && hitLoss(whistle) > 0) {
+      const mirror = you.find(event => event.type === 'cast' && event.item === 'mirror' && event.turn < whistle.turn);
+      return report(whistle.turn, (mirror && mirror.turn < whistle.turn - 1 ? beat(mirror.turn) + '举镜，护体在竹哨响前已散。' : '') +
+        beat(whistle.turn) + '竹哨命中，失去 ' + hitLoss(whistle) + ' 气血。',
+        owned('mirror') ? '把护身镜放在第二格或第三格，并留 1 气。' : '');
+    }
+    if (finish) return report(finish.turn, '在竹哨响前就击倒了对手。');
   }
-  if (combo && battle.phase === 'win') return '第' + combo.turn + '息，' + combo.text;
-  if (battle.reason === 'sparred') return '竹哨和飞剑交手过了。下次可试试在竹哨响时举镜。';
-  if (battle.reason === 'guarded') return '第八息药苗仍在。留在场上的随从给守苗争取了时间。';
-  if (battle.id === 'reedscreen' && wind?.count) return '第' + wind.turn + '息有' + wind.count + '只灵蜂被吹散。让铃声先到，返场同息击鼓。';
-  if (battle.id === 'furnace' && battle.events.some(event => event.type === 'hit' && event.effect === 'hammer' && event.amount > 0)) {
-    return '翻潮重槌落地。让石傀先挡断水，再让阵旗赶在重槌前结算。';
+  if (battle.rules >= 3 && battle.id === 'lesson') {
+    const repeat = you.find(event => event.type === 'cast' && event.item === 'twig' && event.turn > board.length);
+    const restore = you.find(event => event.type === 'qi' && event.amount > 0);
+    if (repeat && restore) return report(repeat.turn, beat(restore.turn) + '吐纳补气，' + beat(repeat.turn) + '转到下一周又能出剑。');
+    if (restore) return report(restore.turn, beat(restore.turn) + '吐纳补回 ' + restore.amount + ' 气。',
+      owned('twig') ? '给青竹剑留一个吐纳位，下一周还能出剑。' : '');
   }
-  if (battle.id === 'crane' && wind?.count && battle.phase !== 'win') return '第四息' + wind.count + '只在场灵蜂被风吹散。把归巢铃移到第三息，让蜂群第五息返场。';
-  if (battle.reason === 'fled') return '到第八息仍差' + battle.foe.hp + '点伤害。在气足的空位补一张引雷符，或用双剑轮击。';
-  if (battle.id === 'crane' && battle.phase === 'win') return you.some(event => event.type === 'return')
-    ? '归巢躲过罡风，蜂群返场后继续追击，拿下了玉髓芝。' : '赶在鹤妖衔芝前打足九十点，玉髓芝留在了谷中。';
+  if (combo && won) return report(combo.turn, beat(combo.turn) + '，' + combo.text);
+  if (wind?.count && (!won || battle.id === 'reedscreen')) {
+    return report(wind.turn, beat(wind.turn) + '有 ' + wind.count + ' 只在场灵蜂被吹散。' +
+      (battle.reason === 'fled' ? '到' + beat(turn) + '仍差 ' + battle.foe.hp + ' 点伤害。' : ''),
+      owned('bell') ? '让归巢铃在风起的前一息响，灵蜂下一息躲风，再下一息返场。' :
+        owned('hive') ? '将召蜂挪到风过之后。' : '');
+  }
   const miss = you.find(event => event.type === 'dry');
-  if (battle.phase !== 'win' && miss) return '第' + miss.turn + '息' + miss.text + (battle.rules >= 4 && battle.you.board.length >= 6
-    ? '可在前一空格刻印回气，或把印移到耗气较高的法器格。' : '在它之前留空一格，或放聚灵盏。');
-  if (battle.rules) {
-    const board = battle.you.board;
-    if (board.includes('bell') && board.includes('drum') && you.some(event => event.type === 'return') && wind) {
-      const returning = you.find(event => event.type === 'return').turn;
-      return '第' + returning + '息灵蜂返场。让花鼓赶在同一息响起，才能接上回风分群。';
-    }
-    if (board.includes('flag') && board.includes('stone')) return '引势震地差一次承击。让活着的石傀拦下攻击，三息内再落阵旗。';
-    if (board.includes('mirror') && board.some(id => id === 'vine' || id === 'tide') && you.some(event => event.type === 'block')) {
-      return '镜已挡伤。把飞剑排在挡伤后的两息内，才能借镜光折锋。';
-    }
+  if (!won && miss) {
+    const mark = formation && canAttune(formation);
+    return report(miss.turn, beat(miss.turn) + '的第' + ((miss.slot ?? (miss.turn - 1) % board.length) + 1) + '格，' + miss.text +
+      (battle.reason === 'fled' ? '鹤妖到' + beat(turn) + '仍剩 ' + battle.foe.hp + ' 气血。' : ''),
+      mark ? '在前一个空格刻印回气，或将聚灵印刻在高耗气的法器格。' :
+        '在这件法器之前留空一格回气。', miss.slot);
   }
-  if (battle.reason === 'crop') return '蜂群离场后，石蟾改吞药苗。让石傀站前排，或趁第六息前速决。';
+  if (battle.id === 'crane') {
+    const recalled = wind && you.find(event => event.type === 'recall' && event.turn <= wind.turn && event.turn + 2 > wind.turn);
+    const returned = recalled && you.find(event => event.type === 'return' && event.turn === recalled.turn + 2);
+    if (returned && !wind.count) return report(wind.turn, beat(wind.turn) + '归巢避风，' + beat(returned.turn) + '灵蜂返场。' +
+      (won ? beat(turn) + '取到玉髓芝。' : '到' + beat(turn) + '仍差 ' + battle.foe.hp + ' 点伤害。'),
+      !won && owned('drum') ? '可让花鼓在返场同息催蜂。' : '');
+    if (battle.reason === 'fled') return report(turn, '到' + beat(turn) + '还差 ' + battle.foe.hp + ' 点伤害，鹤妖衔芝飞走。',
+      owned('thunder') ? '在灵气充足的一格补上引雷符。' : owned('vine') ? '把青藤剑提前到灵气足够的格位。' : '');
+  }
+  const hammer = battle.events.find(event => event.side === 'foe' && event.effect === 'hammer' && event.target === 'body' && hitLoss(event) > 0);
+  if (!won && hammer) return report(hammer.turn, beat(hammer.turn) + '翻潮重槌击中本体，失去 ' + hitLoss(hammer) + ' 气血。',
+    owned('flag') && owned('stone') ? '让石傀先挡断水，让阵旗赶在重槌落地前结算。' :
+      owned('mirror') ? '让护身镜在重槌当息或上一息亮起。' : '');
   const sealed = you.find(event => event.type === 'sealed');
-  if (sealed) return '第' + sealed.turn + '息' + sealed.text + '下次让花鼓先吃下封印。';
-  return battle.phase === 'win' ? '第' + battle.turn + '息击倒了对手。先让前排站稳，或抓住护体消退的空隙。' : '第' + battle.turn + '息局势已定。查看逐息记录，找出第一次失气或被截的出手。';
+  if (!won && sealed) return report(sealed.turn, beat(sealed.turn) + sealed.text,
+    owned('bell') && owned('drum') ? '可调整响器次序，让封铃符先落在另一件响器上。' : '可把响器移到封铃符发动前。', sealed.slot);
+  if (finish) return report(finish.turn, beat(finish.turn) + '击倒对手。');
+  if (battle.reason === 'sparred') return report(turn, '试手结束，剩 ' + battle.you.hp + ' 气血。');
+  if (battle.reason === 'fallen') {
+    const final = battle.events.find(event => event.side === 'foe' && event.target === 'body' && event.defeated);
+    return report(turn, beat(turn) + (final?.item ? ITEMS[final.item].name + '击倒了你。' : '气血耗尽。'),
+      final && owned('mirror') ? '在这次出手当息或上一息举镜。' : '');
+  }
+  return report(turn, '斗法在' + beat(turn) + '结束。你剩 ' + battle.you.hp + ' 气血，对手剩 ' + battle.foe.hp + ' 气血。');
+}
+
+export function reviewBattle(battle) {
+  return battleReview(battle).text;
 }
 
 export const CHOICES = {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  advanceOpening, advanceTime, applyAction, arrange, attune, battleSlot, boardError, breakthrough, castCost, expandBoard, canBattle, exchangeMedicine,
+  advanceOpening, advanceTime, applyAction, arrange, attune, battleMoment, battleReview, battleSlot, battleSummary, boardError, breakthrough, castCost, expandBoard, canBattle, exchangeMedicine,
   isGameOver, makeChoice, newCampaign, newTrial, playerTurnOutcomes, predict, presetsFor, referenceRoute, replayBattle,
   reviewBattle, runBattle, runSelfTests, settleBattle, setup, startBattle, stepBattle, validateAction, viewFor,
 } from '../logic.js';
@@ -137,6 +137,59 @@ function sixSlots() {
   expandBoard(campaign, 6);
   return campaign;
 }
+
+test('seedling recaps distinguish a full-health loss, a same-beat knockout, and a protected harvest', () => {
+  const campaign = newCampaign();
+  advanceOpening(campaign, 'lesson');
+  advanceOpening(campaign, 'guard');
+  makeChoice(campaign, 'essence', 'feed');
+  campaign.board = ['twig', null, 'mirror', null];
+  const lost = runBattle('toad', campaign);
+  const recap = battleReview(lost, campaign);
+  assert.deepEqual(battleSummary(lost), { id: 'toad', size: 4, turn: 6, phase: 'loss', hpLost: 0, crop: 0, foeHp: 30 });
+  assert.equal(recap.slot, 1);
+  assert.match(recap.text, /最后一株被吞.*仍满血.*30/);
+  assert.match(recap.advice, /蜂鼓守苗/);
+  assert.doesNotMatch(recap.text + recap.advice, /蜂群离场|石傀/);
+  // Old chronicles stored the crop event without a target and used the same text for every bite.
+  const archived = { ...lost, events: lost.events.map(event => event.type === 'crop' ?
+    { turn: event.turn, side: event.side, type: 'crop', text: '蜂群已离场，石蟾吞掉一株药苗。' } : event) };
+  assert.deepEqual(battleReview(archived, campaign), recap);
+
+  campaign.board = presetsFor(campaign).sword.board;
+  const sword = runBattle('toad', campaign);
+  assert.deepEqual([sword.phase, sword.turn, sword.crop], ['win', 6, 0]);
+  assert.match(battleReview(sword, campaign).text, /第2格的青竹剑.*同息药苗耗尽/);
+  assert.match(battleMoment(sword).text, /同息击倒/);
+
+  campaign.board = presetsFor(campaign).swarm.board;
+  const hive = runBattle('toad', campaign);
+  assert.deepEqual([hive.reason, hive.turn, hive.crop], ['guarded', 8, 2]);
+  assert.match(battleMoment(hive, 6).text, /扑蜂.*保住/);
+  assert.match(battleReview(hive, campaign).text, /守到第8息.*2 株/);
+});
+
+test('the mirror recap and impact cue reflect when the shield actually blocks bamboo', () => {
+  const campaign = newCampaign();
+  advanceOpening(campaign, 'lesson');
+  const presets = presetsFor(campaign);
+  campaign.board = presets.early.board;
+  const early = runBattle('guard', campaign);
+  assert.equal(early.you.hp, 65);
+  assert.match(battleMoment(early, 3).text, /镜光已散.*21/);
+  assert.match(battleReview(early, campaign).advice, /第二格或第三格/);
+
+  campaign.board = presets.guard.board;
+  const timely = runBattle('guard', campaign);
+  assert.equal(timely.you.hp, 86);
+  assert.match(battleMoment(timely, 3).text, /完美格挡.*21/);
+  assert.match(battleReview(timely, campaign).text, /第3格镜光挡住第3息/);
+
+  campaign.board = ['twig', 'mirror', null];
+  const covered = runBattle('guard', campaign);
+  assert.equal(covered.you.hp, 86);
+  assert.match(battleMoment(covered, 3).text, /镜光挡住竹哨.*21/);
+});
 
 test('moving the one mark from an empty slot to the heavy sword changes a dry beat into a cast', () => {
   const fresh = setup(null, [playerId]);

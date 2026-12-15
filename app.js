@@ -1,8 +1,8 @@
 import {
   ARENAS, CHOICES, CURRENT_BATTLE_RULES, GOODS, ITEMS, LINKS, MILESTONES, PATHS, RELICS, TRIALS, TRIAL_PRESETS,
-  advanceOpening, advanceTime, age, arenaFor, arrange, attune, battleSlot, boardCells, boardError, breakthrough, buyRelic, canAttune, canBattle, castCost,
+  advanceOpening, advanceTime, age, arenaFor, arrange, attune, battleMoment, battleReview, battleSlot, battleSummary, boardCells, boardError, breakthrough, buyRelic, canAttune, canBattle, castCost,
   conclude, exchangeMedicine, growthText, isOpening, makeChoice, newCampaign, newOpening, newTrial, nextYear, pendingChoice, playerTurnOutcomes, predict, presetsFor, recoveryAt,
-  replayBattle, reviewBattle, runSelfTests, settleBattle, startBattle, stepBattle, travel,
+  replayBattle, runSelfTests, settleBattle, startBattle, stepBattle, travel,
 } from './logic.js';
 import { createScenery } from './art.js';
 import { createSound } from './audio.js';
@@ -57,6 +57,9 @@ let renderedFrames = 0;
 let storageTask = Promise.resolve();
 let guideExample;
 let guideBeat = 0;
+let retryFrom = null;
+let reviewSlot = null;
+let localPlayback = null;
 
 const symbols = {
   bell:'M6 16h12l-2-2V9a4 4 0 0 0-8 0v5l-2 2Zm4 3a2 2 0 0 0 4 0M12 4V2',
@@ -70,6 +73,7 @@ const symbols = {
   stone:'M9 3h6l2 5-2 3H9L7 8l2-5ZM4 10l3 3h10l3-3 1 7-4 2-2 2-3-2-3 2-2-2-4-2 1-7Z',
   lamp:'M4 11h16c0 4-3 6-8 6s-8-2-8-6Zm5 9h6m-3-3v3m0-9c4 0 4-4 0-7 1 4-4 3 0 7Z',
   mirror:'M12 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm0 14v5m-3-2h6m-5-12 4-2',
+  sprout:'M12 21v-9m0 3C5 15 4 11 4 7c5 0 8 3 8 6m0 1c0-6 3-9 8-9 0 5-3 9-8 9M7 21h10',
   flag:'M6 22V3m0 1h12l-2 4 2 4H6m0-8 9 8',
   empty:'M12 4v16M4 12h16',
   arrow:'M4 12h15m-5-5 5 5-5 5',
@@ -138,8 +142,9 @@ function readSave(value) {
 }
 
 function store() {
-  if (view === 'title' || trial) return;
-  const snapshot = JSON.stringify({ campaign, tab, encounter, view, battle: view === 'battle' || view === 'result' ? battle : null, practice, resultReward });
+  if (view === 'title' || trial || localPlayback) return;
+  const snapshot = JSON.stringify({ campaign, tab, encounter, view, battle: view === 'battle' || view === 'result' ? battle : null,
+    retryFrom: view === 'prep' ? retryFrom : null, practice, resultReward });
   saved = readSave(snapshot);
   try { localStorage.setItem(saveKey, snapshot); } catch { canStore = false; }
   if (sdk()?.storage?.setJson) storageTask = storageTask.then(() => sdk().storage.setJson(saveKey, readSave(snapshot))).catch(() => {});
@@ -339,9 +344,15 @@ function drawWorld() {
   worldDock();
 }
 
-function dangerLabel(arena) {
+const beatName = turn => '第' + (chars[turn - 1] ?? turn) + '息';
+const beatPosition = (turn, size) => '第' + Math.ceil(turn / size) + '周 · 第' + ((turn - 1) % size + 1) + '格';
+const THREATS = new Set(['reeds', 'gulp', 'cut', 'gale', 'gust', 'needle', 'surge']);
+
+function dangerLabel(arena, size) {
   const [start, end] = arena.danger;
-  return '第' + chars[start - 1] + (start === end ? '' : '至' + chars[end - 1]) + '息';
+  if (arena.board.includes('gulp')) return '第三、六息扑咬';
+  if (start === end) return beatName(start) + (start > size ? ' · ' + beatPosition(start, size) : '');
+  return '第' + chars[start - 1] + '至' + chars[end - 1] + '息';
 }
 
 function relicIcon(id) {
@@ -363,7 +374,8 @@ function wheel(formation) {
       const tx = forecast.first[index];
       const next = forecast.next[index];
       const active = selectingSpirit ? spirit : typeof selected === 'number' && selected === (cell?.start ?? index);
-      const dangerous = index + 1 >= arena.danger[0] && index + 1 <= arena.danger[1];
+      const dangerous = THREATS.has(arena.board[index]);
+      const reviewed = index === reviewSlot;
       const cost = item ? castCost(formation, index, id) : 0;
       const recovery = tx?.type === 'qi' ? tx.amount : recoveryAt(formation, index, cell);
       const economy = cell?.charge ? '蓄势' : item ? '耗' + cost : recovery ? '回' + recovery : '气已满';
@@ -376,8 +388,10 @@ function wheel(formation) {
       const emerging = growthFrom != null && index >= growthFrom;
       return '<button type="button" class="slot ' + (dangerous ? 'danger ' : '') + (id ? '' : 'empty ') +
         (spirit ? 'spirit-slot ' : '') + (emerging ? 'slot-awaken ' : '') +
+        (reviewed ? 'review-slot ' : '') +
         '" aria-pressed="' + active + '"' + (full ? ' style="grid-area:' + slots[index].join('/') + '"' : '') +
-        ' data-action="slot" data-id="' + index + '" aria-label="第' + chars[index] + '息，' + name + '，' + detail + (spirit ? '，有聚灵印' : '') + (extra ? '，' + extra : '') +
+        ' data-action="slot" data-id="' + index + '" aria-label="第' + chars[index] + '格，' + name + '，' + detail + (spirit ? '，有聚灵印' : '') +
+        (reviewed ? '，上局转折格' : '') + (extra ? '，' + extra : '') +
         '" draggable="' + Boolean(id && !selectingSpirit) + '">' +
         '<span class="slot-n">' + chars[index] + '</span>' + relicIcon(id) + '<span><strong>' + name + '</strong><small' +
         (tx?.missing ? ' class="warning"' : '') + '>' + detail + '</small>' + secondary + '</span></button>';
@@ -424,10 +438,10 @@ function drawPrep() {
   const spirit = canAttune(formation);
   drawStage(arena.place, (trial ? arena.name : (practice ? '洞府推演 · ' : '临战 · ') + arena.name),
     '对手 · ' + arena.foe + '　' + arena.hp + ' 气血' + (arena.guardHp ? ' · 芦卫 ' + arena.guardHp : ''),
-    count > 2 ? '留心' + dangerLabel(arena) : '两息一周');
-  const intro = count === 2 ? '剑耗一气，空格回一气。试完便开第三格。' :
-    encounter === 'guard' && count === 3 ? '第三息竹哨响。换镜的位置，看气血怎样变。' :
-    count === 4 && encounter === 'toad' ? '守到第八息即可。选一套阵，看看谁来接石蟾的第一口。' :
+    count > 2 ? dangerLabel(arena, count) : '两息一周');
+  const intro = count === 2 ? '剑耗一气，空格回一气。第三息是第2周第1格，许照水吹竹哨。' :
+    encounter === 'guard' && count === 3 ? '第三息走到第三格。先亮镜，再结算竹哨。镜光护两息。' :
+    encounter === 'toad' ? '击倒石蟾，或守到第八息末仍有药苗，即可得胜。两株耗尽时，石蟾还站着就算败。' :
     spirit && (encounter === 'crane' || encounter === 'kiln') ? '聚灵印可加回气或减耗。石傀先蓄势，下一格才耗气。' : '';
   const controls = presets.map(([id, preset]) => actionButton('preset', preset.name, {
     id, kind: 'tag-button', pressed: formation.board.every((item, index) => item === preset.board[index]),
@@ -437,7 +451,8 @@ function drawPrep() {
     '<div class="prep-heading"><h2>' + chars[count - 1] + '格周天</h2>' + actionButton('guide', icon('book') + '斗法入门') + '</div>' +
     (growthFrom === null ? '' : '<p class="meridian-cue">' + growthText(count) + '</p>') +
     (intro ? '<p class="prep-intro">' + intro + '</p>' : '') +
-    (count === 2 ? '' : '<details class="prep-intel"' + (intelOpen ? ' open' : '') + '><summary>敌情 · ' + dangerLabel(arena) +
+    (encounter === 'toad' ? '<p class="prep-intro">第三、六息先扑在场灵蜂。无蜂时，已上场的石傀可拦截。</p>' : '') +
+    (count === 2 ? '' : '<details class="prep-intel"' + (intelOpen ? ' open' : '') + '><summary>敌情 · ' + dangerLabel(arena, count) +
       (ward ? ' · 带封铃符' : '') + '</summary><ul>' + arena.notes.map(note => '<li>' + note + '</li>').join('') +
       (ward ? '<li>许照水听说了你的铃声路数，第三息会封住下一件响器。</li>' : '') +
       (encounter === 'rival' && campaign.rivalBond < 0 ? '<li>废窑旧怨未解。他在第八息加了一柄归潮剑。</li>' : '') + '</ul></details>') +
@@ -483,7 +498,8 @@ function partyHealth(team, name, enemy = false) {
     team.enraged ? '炉甲已裂' : '灵气';
   const previous = battle.history?.at(-1)?.[enemy ? 'enemyHpBefore' : 'hpBefore'] ?? team.hp;
   const changing = view === 'battle' && !reducedMotion.matches && previous > team.hp;
-  return '<div class="health' + (enemy ? ' enemy' : '') + '"><div class="health-name"><span>' + name + '</span><small>' + Number(team.hp) + '/' +
+  return '<div class="health' + (enemy ? ' enemy' : '') + '"><div class="health-name"><span>' + name +
+    '</span><small data-before="' + previous + '" data-after="' + team.hp + '" data-max="' + team.maxHp + '">' + Number(team.hp) + '/' +
     Number(team.maxHp) + '</small></div><div class="gauge" data-hp="' + (team.hp / team.maxHp * 100) + '" data-before="' +
     ((changing ? previous : team.hp) / team.maxHp * 100) + '"><span></span><i></i></div>' +
     '<div class="qi-dots"><span>' + extras + (team.shield ? ' · 护体' : '') + '</span><span aria-label="灵气 ' + Number(team.qi) + '">' +
@@ -497,9 +513,13 @@ function recentReport() {
 }
 
 function feed(rows) {
-  return '<ul class="feed">' + rows.map(event => '<li><time>' + Number(event.turn) + ' 息</time><span>' +
-    (event.type === 'dry' || event.type === 'gale' || event.type === 'fled' ? '<span class="warning">' + escapeText(event.text) + '</span>' : escapeText(event.text)) +
-    '</span></li>').join('') + '</ul>';
+  return '<ul class="feed">' + rows.map(event => {
+    const text = event.type === 'crop' ? '石蟾扑向药畦，吞掉一株药苗。' :
+      event.effect === 'gulp' ? '石蟾扑中随从，药苗保住了。' :
+      event.type === 'gale' && !event.count ? battleMoment(battle, event.turn)?.text ?? '风掠过战场。' : event.text;
+    return '<li><time>' + Number(event.turn) + ' 息</time><span class="' +
+      (['dry', 'gale', 'fled', 'crop'].includes(event.type) ? 'warning' : '') + '">' + escapeText(text) + '</span></li>';
+  }).join('') + '</ul>';
 }
 
 const CAST_ACTIONS = {
@@ -539,16 +559,18 @@ function battleCue(outcomes, current, combos) {
 }
 
 function beatStrip(current, activeSlots, linkedSlots) {
-  const arena = arenaNow();
   const cells = boardCells(battle.you.board);
   const foes = boardCells(battle.foe.board);
+  const limit = battle.limit ?? arenaNow().max;
+  const ended = view === 'result';
   return '<div class="beat-strip" data-slots="' + cells.length + '">' + cells.map((cell,index) => {
-    const danger = index+1 >= arena.danger[0] && index+1 <= arena.danger[1];
     const now = current === index;
     const last = Math.max(0, battle.turn - 1);
-    const nextTurn = last + (index - last % cells.length + cells.length) % cells.length;
-    const foeCell = foes[nextTurn % foes.length];
-    const enemy = foeCell ? '敌·' + (trial || encounter === 'lesson' || encounter === 'crane' || encounter === 'toad' || campaign.scouts[encounter] || index < battle.turn ? ITEMS[foeCell.id].name : '将出手') : danger ? '留心敌情' : '';
+    const nextTurn = last + (index - last % cells.length + cells.length) % cells.length + 1;
+    const foeCell = !ended && nextTurn <= limit ? foes[(nextTurn - 1) % foes.length] : null;
+    const danger = THREATS.has(foeCell?.id);
+    const known = trial || ['lesson', 'guard', 'crane', 'toad'].includes(encounter) || campaign.scouts[encounter] || nextTurn <= battle.turn;
+    const enemy = foeCell ? beatName(nextTurn) + (known ? ITEMS[foeCell.id].name : '敌将出手') : '';
     const rules = battle.rules ?? 0;
     const empty = !cell || battle.you.spent.includes(cell.id);
     const economy = empty ? '回' + recoveryAt(battle.you, index, cell, rules) :
@@ -558,6 +580,43 @@ function beatStrip(current, activeSlots, linkedSlots) {
       (now ? ' aria-current="step"' : '') + '><b class="beat-title">' + (cell ? relicIcon(cell.id) + ITEMS[cell.id].name : '回气') +
       '</b><small><span class="beat-index">' + chars[index] + '</span><span class="beat-note" title="' + note + '">' + note + '</span></small></div>';
   }).join('') + '</div>';
+}
+
+function upcomingThreat() {
+  if (!['lesson', 'guard', 'toad', 'crane'].includes(encounter)) return '';
+  const board = battle.foe.board;
+  const limit = battle.limit ?? arenaNow().max;
+  for (let turn = battle.turn + 1; turn <= Math.min(limit, battle.turn + board.length); turn++) {
+    const item = board[(turn - 1) % board.length];
+    if (THREATS.has(item)) return beatName(turn) + ' · ' + beatPosition(turn, battle.you.board.length) + ' · ' + ITEMS[item].name;
+  }
+  return encounter === 'crane' && battle.turn < limit ? beatName(limit) + '末 · 鹤妖将离场' : '';
+}
+
+function compareAttempts() {
+  const previous = battle.comparison;
+  if (!previous || previous.id !== encounter ||
+      ![previous.size, previous.turn, previous.hpLost, previous.foeHp].every(Number.isInteger)) return '';
+  const now = battleSummary(battle);
+  const outcome = { win: '胜', loss: '败', draw: '平' };
+  if (!Object.hasOwn(outcome, previous.phase)) return '';
+  const changes = [];
+  if (now.crop !== null && Number.isInteger(previous.crop)) changes.push('药苗 ' + previous.crop + ' → ' + now.crop + ' 株');
+  if (previous.hpLost !== now.hpLost) {
+    const difference = previous.hpLost - now.hpLost;
+    changes.push((difference > 0 ? '少失 ' : '多失 ') + Math.abs(difference) + ' 气血');
+  }
+  if (previous.foeHp !== now.foeHp && (now.crop === previous.crop || now.foeHp === 0)) {
+    changes.push('敌余气血 ' + previous.foeHp + ' → ' + now.foeHp);
+  }
+  const label = attempt => beatName(attempt.turn) + outcome[attempt.phase];
+  return '<div class="attempt-comparison"><strong>同关换阵</strong><span>' + previous.size + '格 · ' + label(previous) +
+    ' → ' + now.size + '格 · ' + label(now) + '</span>' +
+    (changes.length ? '<span>' + changes.join('　') + '</span>' : '') + '</div>';
+}
+
+function cropStatus(remaining) {
+  return icon('sprout') + '<span>药苗 <strong>' + remaining + '/2</strong></span>';
 }
 
 function drawBattle() {
@@ -571,41 +630,62 @@ function drawBattle() {
   const activeSlots = new Set(outcomes.filter(event => event.type === 'cast').map(event => event.slot));
   const linkedSlots = new Set(combos.flatMap(event => event.slots));
   const resultTitle = battle.phase === 'win' ? '得胜' : battle.phase === 'draw' ? '两败而止' : '惜败';
-  const alert = encounter === 'crane' && battle.turn < 4 ? '第四息 · 罡风将起' : encounter === 'crane' && battle.turn < 8 ? '第八息末 · 鹤妖离场' : '';
+  const alert = ended ? '' : upcomingThreat();
+  const moment = !ended && battleMoment(battle);
+  const anticipating = moment && currentEvents.some(event => event.type === 'crop' || event.type === 'block' || event.type === 'hit');
+  const bamboo = battle.foe.board[battleSlot(battle, 'foe')] === 'reeds';
+  const mirror = currentEvents.some(event => event.type === 'shield' && event.side === 'you');
+  const lead = currentEvents.some(event => event.type === 'crop') ? '石蟾扑向药畦' :
+    currentEvents.some(event => event.effect === 'gulp') ? '石蟾扑向随从' :
+      bamboo ? (mirror ? '镜先亮 · 竹哨将至' : '竹哨响起') : '出手';
+  const onCue = localPlayback?.turn && battle.turn === localPlayback.turn;
   const intent = battle.foe.intent;
   const intentCue = intent?.due === battle.turn + 1 ?
     ITEMS[intent.item].name + (intent.broken ? ' · 已打断' : ' · 下息发动') :
     currentEvents.find(event => event.type === 'interrupt') ? '蓄力已打断' :
-    currentEvents.find(event => event.type === 'gale') ? ITEMS[battle.foe.board[battleSlot(battle, 'foe')]].name : '';
-  stage.innerHTML = '<div class="health-row">' + partyHealth(battle.you,'你') + '<div class="beat-count"><b>' + Number(battle.turn) + '</b><small>息 · ' +
-    Math.ceil(Math.max(1,battle.turn) / battle.you.board.length) + '周</small></div>' + partyHealth(battle.foe,arena.foe,true) + '</div>' +
+    currentEvents.find(event => event.type === 'gale') ? ITEMS[battle.foe.board[battleSlot(battle, 'foe')]]?.name : '';
+  stage.innerHTML = '<div class="health-row">' + partyHealth(battle.you,'你') + '<div class="beat-count"><b>' +
+    (battle.turn ? beatName(battle.turn) : '待出手') + '</b><small>' + beatPosition(Math.max(1,battle.turn), battle.you.board.length) +
+    '</small>' + (battle.crop == null ? '' : '<div class="crop-status" data-crop="' + Number(battle.crop) + '">' + cropStatus(battle.crop) + '</div>') +
+    '</div>' + partyHealth(battle.foe,arena.foe,true) + '</div>' +
     (ended ? '<div class="battle-end"><strong>' + resultTitle + '</strong></div>' : '') +
     (combos.length ? '<div class="battle-links" aria-label="本息连携">' + combos.map(event =>
       '<strong title="' + escapeText(event.text) + '">' + LINKS[event.link].name + '</strong>').join('') + '</div>' : '') +
     '<div class="stage-caption battle-caption"><div class="battle-cue" aria-label="本息结算">' + (ended ? '' : battleCue(outcomes, current, combos)) +
-    '</div><span class="cue">' + (ended ? arena.name : paused ? '斗法暂停' : intentCue || alert || arena.name) + '</span></div>';
+    '</div><span class="cue" data-cue-tone="' + (moment?.tone ?? '') + '"' +
+    (anticipating ? ' data-anticipation="' + escapeText(lead) + '" data-contact="' + escapeText(moment.text) + '"' : '') + '>' +
+    (ended ? arena.name : escapeText(moment?.text || (paused ? '斗法暂停' : intentCue || alert || arena.name))) + '</span></div>';
   if (ended) {
-    const canAdvance = earlyBattle() && !battle.practice && !loadout().done[encounter];
+    const recap = battleReview(battle, trial?.kind === 'replay' || localPlayback ? null : loadout());
+    const canAdvance = !localPlayback && earlyBattle() && !battle.practice && !loadout().done[encounter];
     const openingReturn = encounter === 'lesson' ? '开第三格，试护身镜' : '开第四格，继续修行';
+    const canRetry = trial?.kind !== 'replay' && !localPlayback;
+    const slot = recap.slot;
+    const retryText = battle.phase === 'loss' && slot >= 0 ? '定位上局第' + chars[slot] + '格。' : '保留当前摆法。';
     side.innerHTML = '<div class="section-type">战后复盘 · ' + arena.name + '</div><h2>' + resultTitle + '</h2><p class="verse">' +
-      escapeText(reviewBattle(battle)) + '</p>' +
+      escapeText(recap.text) + '</p>' + (recap.advice ? '<p class="recap-advice">' + escapeText(recap.advice) + '</p>' : '') +
+      compareAttempts() +
       (canAdvance ? '<div class="result-notice">此处可立即换位重试，或继续开脉。</div>' :
         '<div class="result-notice">' + (trial ? '试剑台 · 此局独立结算' : battle.practice ? '推演记录 · 无资源消耗' : escapeText(resultReward)) + '</div>') +
       '<div class="action-list">' +
-      (trial?.kind === 'replay' ? '' : option('retry', 'same', '换阵再试', '保留当前摆法。')) +
-      (earlyBattle() && canAdvance ? '' : option('replay', 'same', '回放这一局', '用开场的阵型重演。')) +
+      (canRetry ? option('retry', 'same', '换阵再试', retryText) : '') +
+      (!localPlayback && recap.turn > 0 ? option('replay-moment', recap.turn, '重看' + beatName(recap.turn), '回看本局转折。') : '') +
+      (!localPlayback ? option('replay', 'same', '回放这一局', '用开场的阵型重演。') : '') +
       '</div>' + (trial?.kind === 'advanced' ? trialOpponents() : '') + '<div class="side-footer">' +
       (canAdvance ? actionButton('opening-next', openingTrial() && encounter === 'guard' ? '完成渡口试练' : openingReturn,
         { kind: 'primary', arrow: true }) : '') +
-      actionButton('return', trial ? '离开试剑台' : battle.practice ? '回洞府' : canAdvance ? '返回渡口' : '收阵返回',
+      actionButton('return', localPlayback ? '返回原局复盘' : trial ? '离开试剑台' : battle.practice ? '回洞府' : canAdvance ? '返回渡口' : '收阵返回',
         { kind: canAdvance ? 'quiet' : 'primary', arrow: !canAdvance }) + '</div>';
   } else {
-    side.innerHTML = '<div class="battle-heading"><div class="section-type">' + (trial ? '试剑台' : practice ? '洞府推演' : '周天运转') +
+    const label = localPlayback?.turn ? '关键一息' : localPlayback || trial?.kind === 'replay' ? '原局回放' :
+      trial ? '试剑台' : practice ? '洞府推演' : '周天运转';
+    side.innerHTML = '<div class="battle-heading"><div class="section-type">' + label +
       '</div><h2>' + arena.name + '</h2></div><div class="battle-controls" aria-label="斗法速度">' +
-      actionButton('pause', paused ? '继续' : '暂停', { pressed: paused }) +
-      [1,2,4].map(value => actionButton('speed', value + '×', { id:value,kind:'tag-button',pressed:speed===value })).join('') + '</div>' +
-      '<p class="battle-intent">' + (battle.crop === null ? intentCue || arena.foe + ' · ' + dangerLabel(arena) + '当心' :
-        '药苗 ' + Number(battle.crop) + ' / 2 · 守至第八息') + '</p>' +
+      (onCue && paused && playbackProgress(performance.now()) === 1 ?
+        actionButton('replay-moment', localPlayback.turn, '再看一次') : actionButton('pause', paused ? '继续' : '暂停', { pressed: paused })) +
+      [1,2,4].map(value => actionButton('speed', value + '×', { id:value,kind:'tag-button',pressed:speed===value })).join('') +
+      (localPlayback ? actionButton('return', '返回原局复盘', { kind: 'quiet' }) : '') + '</div>' +
+      '<p class="battle-intent">' + escapeText(intentCue || alert || (battle.crop == null ? '依次运转周天格位' : '守至第八息末，或击倒石蟾')) + '</p>' +
       (rows.length ? feed(rows) : '<p class="verse">两息之间，阵中自有动静。</p>');
   }
   drawGauges(performance.now());
@@ -614,7 +694,7 @@ function drawBattle() {
     '</small></div>' + beatStrip(current, activeSlots, linkedSlots) + (ended ? '<details class="prep-intel"' + (logOpen ? ' open' : '') +
       '><summary>查看逐息记录与灵气</summary><div class="analysis-log"><div class="site-notice">己方余气 · ' +
       (battle.history || []).map(row=>Number(row.qi)).join(' / ') + '</div>' +
-      feed(battle.events.filter(event=>event.type!=='hit'||event.target==='body').slice().reverse()) + '</div>' +
+      feed(battle.events.filter(event=>event.type!=='hit'||event.target==='body'||event.effect==='gulp').slice().reverse()) + '</div>' +
       actionButton('copy-replay', '复制回放', { kind: 'tag-button' }) + '</details>' : '') + '</div>';
 }
 
@@ -762,6 +842,9 @@ function beginNew() {
   growthFrom = null;
   speed = 1;
   paused = false;
+  retryFrom = null;
+  reviewSlot = null;
+  localPlayback = null;
   sdk()?.lifecycle?.gameplayStart?.();
   show('world','story');
   scrollTop();
@@ -773,6 +856,9 @@ function resumeGame(data = saved) {
   encounter = (Object.hasOwn(ARENAS, data.encounter) || data.encounter === 'guard') && !Object.hasOwn(TRIALS, data.encounter) ? data.encounter : 'lesson';
   practice = Boolean(data.practice);
   battle = data.battle?.id === encounter ? data.battle : null;
+  retryFrom = data.retryFrom?.id === encounter ? data.retryFrom : null;
+  reviewSlot = null;
+  localPlayback = null;
   resultReward = data.resultReward || '';
   speed = 1;
   contactPlayed = true;
@@ -800,8 +886,9 @@ function focusAction(action, id) {
 
 function enterTrial(kind, id) {
   if (view === 'battle') return;
+  if (localPlayback) restorePlayback();
   if (!trial) {
-    trial = { returnTo: { view, encounter, battle, practice, resultReward, speed, paused, selected, itemDetail, intelOpen, logOpen, growthFrom } };
+    trial = { returnTo: { view, encounter, battle, practice, resultReward, speed, paused, selected, itemDetail, intelOpen, logOpen, growthFrom, retryFrom, reviewSlot } };
   }
   if (trial.kind !== kind) {
     trial.kind = kind;
@@ -812,9 +899,11 @@ function enterTrial(kind, id) {
   focusAction('start');
 }
 
-function openPrep(id, usePractice) {
+function openPrep(id, usePractice, comparison = null, slot = null) {
   if (trial ? (openingTrial() ? !isOpening(id) : !Object.hasOwn(TRIALS, id)) : !canBattle(campaign,id,usePractice)) return;
-  if (trial) battle = null;
+  battle = null;
+  retryFrom = comparison;
+  reviewSlot = slot;
   encounter = id;
   practice = usePractice;
   selected = null;
@@ -824,6 +913,10 @@ function openPrep(id, usePractice) {
   intelOpen = trial?.kind === 'advanced' || id === 'crane' || id === 'rival';
   show('prep');
   scrollTop();
+  if (slot !== null) {
+    focusAction('slot', slot);
+    document.activeElement?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  }
 }
 
 function launchBattle() {
@@ -832,15 +925,21 @@ function launchBattle() {
   const error = boardError(formation.board,formation);
   if (error) { announce(error); return; }
   battle = startBattle(encounter,formation,practice);
+  if (retryFrom?.id === encounter) battle.comparison = retryFrom;
+  retryFrom = null;
+  reviewSlot = null;
   beginPlayback();
 }
 
-function beginPlayback() {
+function beginPlayback(fromCurrent = false) {
   paused = false;
   sound.setPaused(false);
+  clearTimeout(toastTimer);
+  toast.hidden = true;
   beatAt = performance.now();
-  contactPlayed = true;
-  nextBeat = beatAt + 360;
+  contactPlayed = !fromCurrent;
+  nextBeat = fromCurrent ? Infinity : beatAt + 360;
+  if (fromCurrent) sound.prepare(currentEvents(), speed);
   logOpen = false;
   show('battle');
   scrollTop();
@@ -848,14 +947,14 @@ function beginPlayback() {
 
 function finishBattle() {
   const before = campaign.board.length;
-  resultReward = trial ? '' : settleBattle(campaign,battle);
+  resultReward = trial || localPlayback ? '' : settleBattle(campaign,battle);
   if (campaign.board.length !== before) growthFrom = before;
   sound.note(battle.phase === 'win' ? 660 : 124);
   show('result');
 }
 
 const currentEvents = () => battle.events.filter(event => event.turn === battle.turn);
-const heavyBeat = events => events.some(event => event.type === 'hit' &&
+const heavyBeat = events => events.some(event => event.type === 'crop' || event.precise || event.type === 'hit' &&
   (event.defeated || event.amount >= 38 || event.effect === 'hammer' || event.effect === 'quake'));
 const playbackProgress = now => {
   const elapsed = ((paused ? pauseAt : now) - beatAt) / effectDuration();
@@ -865,12 +964,31 @@ const playbackProgress = now => {
 
 function drawGauges(now) {
   const progress = view === 'battle' ? playbackProgress(now) : 1;
+  const contact = progress >= .38;
   for (const bar of stage.querySelectorAll('.gauge')) {
     const hp = Number(bar.dataset.hp);
     const prior = Number(bar.dataset.before);
     const ease = 1 - (1 - Math.max(0, Math.min(1, (progress - .49) / .43))) ** 2;
-    bar.style.setProperty('--hp-now', (progress < .38 ? prior : hp) + '%');
+    bar.style.setProperty('--hp-now', (contact ? hp : prior) + '%');
     bar.style.setProperty('--hp-trail', (prior + (hp - prior) * ease) + '%');
+  }
+  for (const life of stage.querySelectorAll('.health-name [data-before]')) {
+    const value = (contact ? life.dataset.after : life.dataset.before) + '/' + life.dataset.max;
+    if (life.textContent !== value) life.textContent = value;
+  }
+  const crops = stage.querySelector('.crop-status');
+  if (crops) {
+    const count = Number(crops.dataset.crop) + (contact ? 0 : Number(currentEvents().some(event => event.type === 'crop')));
+    const label = count + '/2';
+    const value = crops.querySelector('strong');
+    if (value.textContent !== label) value.textContent = label;
+    const lost = String(view === 'battle' && contact && currentEvents().some(event => event.type === 'crop'));
+    if (crops.dataset.lost !== lost) crops.dataset.lost = lost;
+  }
+  const cue = stage.querySelector('[data-contact]');
+  if (cue) {
+    const text = contact ? cue.dataset.contact : cue.dataset.anticipation;
+    if (cue.textContent !== text) cue.textContent = text;
   }
 }
 
@@ -881,7 +999,10 @@ function tick(now) {
       contactPlayed = true;
       sound.contact(currentEvents(), battle.phase, speed);
     }
-    if (battle.phase !== 'playing') {
+    if (localPlayback?.turn === battle.turn && playbackProgress(now) >= 1) {
+      setPaused(true);
+      focusAction('replay-moment', localPlayback.turn);
+    } else if (battle.phase !== 'playing') {
       if (playbackProgress(now) >= 1) finishBattle();
     } else if (now >= nextBeat) {
       stepBattle(battle);
@@ -931,6 +1052,7 @@ function setPaused(value) {
 }
 
 function moveRelic(source, target) {
+  reviewSlot = null;
   const formation = loadout();
   const result = arrange(formation,source,target);
   if (result.error) {
@@ -948,6 +1070,7 @@ function moveRelic(source, target) {
 }
 
 function selectRelic(id) {
+  reviewSlot = null;
   if (!loadout().inventory[id]) return;
   const wasSelected = selected === id;
   selected = wasSelected ? null : id;
@@ -959,6 +1082,7 @@ function selectRelic(id) {
 }
 
 function selectSlot(index) {
+  reviewSlot = null;
   if (selectingSpirit) {
     if (!attune(loadout(), index)) return;
     selectingSpirit = false;
@@ -981,6 +1105,7 @@ function selectSlot(index) {
 }
 
 function applyPreset(id) {
+  reviewSlot = null;
   if (trial?.kind === 'advanced' && Object.hasOwn(TRIAL_PRESETS, id)) {
     trial.loadout.path = id;
     trial.loadout.tactic = 'guard';
@@ -1035,7 +1160,8 @@ function playCopiedReplay() {
     const loadout = newCampaign();
     loadout.progression = record.rules >= 3;
     loadout.board = record.you.board;
-    const returnTo = { view, encounter, battle, practice, resultReward, speed, paused, selected, itemDetail, intelOpen, logOpen, growthFrom };
+    if (localPlayback) restorePlayback();
+    const returnTo = { view, encounter, battle, practice, resultReward, speed, paused, selected, itemDetail, intelOpen, logOpen, growthFrom, retryFrom, reviewSlot };
     trial = { returnTo, loadout, kind: 'replay' };
     encounter = record.id;
     practice = true;
@@ -1078,13 +1204,41 @@ function finishFoundation() {
 
 function retry() {
   const repeatPractice = practice || (!earlyBattle() && battle.phase === 'win');
-  openPrep(encounter,repeatPractice);
+  const slot = battle.phase === 'loss' ? battleReview(battle, loadout()).slot : null;
+  openPrep(encounter, repeatPractice, battleSummary(battle), slot >= 0 ? slot : null);
+}
+
+function startLocalPlayback(turn = null) {
+  if (!localPlayback) localPlayback = { source: battle, reward: resultReward, speed, practice, logOpen, turn };
+  battle = replayBattle(localPlayback.source);
+  delete battle.comparison;
+  practice = true;
+  if (turn) {
+    speed = 1;
+    while (battle.turn < turn && battle.phase === 'playing') stepBattle(battle);
+  }
+  beginPlayback(Boolean(turn));
+}
+
+function restorePlayback() {
+  if (!localPlayback) return;
+  ({ source: battle, reward: resultReward, speed, practice, logOpen } = localPlayback);
+  localPlayback = null;
+  paused = false;
+  sound.setPaused(false);
 }
 
 function goBack() {
+  if (localPlayback) {
+    restorePlayback();
+    show('result');
+    scrollTop();
+    focusAction('replay-moment');
+    return;
+  }
   if (trial) {
       if (modal.open) modal.close();
-    ({ view, encounter, battle, practice, resultReward, speed, paused, selected, itemDetail, intelOpen, logOpen, growthFrom } = trial.returnTo);
+    ({ view, encounter, battle, practice, resultReward, speed, paused, selected, itemDetail, intelOpen, logOpen, growthFrom, retryFrom, reviewSlot } = trial.returnTo);
     trial = null;
     sound.setPaused(paused);
     warning = '';
@@ -1096,6 +1250,8 @@ function goBack() {
   }
   const wasPractice = practice;
   battle = null;
+  retryFrom = null;
+  reviewSlot = null;
   paused = false;
   sound.setPaused(false);
   show('world',wasPractice ? 'home' : 'story');
@@ -1176,11 +1332,8 @@ const commands = {
   preset: applyPreset,
   start: launchBattle,
   retry,
-  replay() {
-    battle = replayBattle(battle);
-    practice = true;
-    beginPlayback();
-  },
+  replay() { startLocalPlayback(); },
+  'replay-moment'(id) { startLocalPlayback(Number(id)); },
   return: goBack,
   pause() { setPaused(!paused); },
   speed(id) { setSpeed(Number(id)); },

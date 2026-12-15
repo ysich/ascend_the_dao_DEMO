@@ -293,12 +293,13 @@ function golem(ctx, x, y, flip, pose) {
   ctx.restore();
 }
 
-function toad(ctx, x, y, scale) {
-  ctx.save();ctx.translate(x, y);ctx.scale(scale, scale);
+function toad(ctx, x, y, scale, crouch, bite) {
+  ctx.save();ctx.translate(x, y);ctx.scale(scale * (1 + crouch * .12), scale * (1 - crouch * .18));
   oval(ctx, 0, 3, 75, 10, 'rgba(29,48,31,.54)');
   path(ctx, 'M-68 -17Q-65 -35 -46 -43Q-41 -71 -17 -69Q-4 -79 19 -65Q41 -73 57 -53L58 -32 79 -17 75 -5Q9 5 -60 -3Z', '#708160', '#31473a', 3);
   path(ctx, 'M-46 -32Q-30 -13 11 -15Q36 -14 56 -27Q45 -7 -5 -3Q-34 -3 -51 -12Z', '#a0a777');
   path(ctx, 'M-49 -24Q-17 -15 22 -19Q40 -20 56 -28 M-65 -9L-46 -11 M34 -8L67 -8', null, '#344a39', 2.6);
+  if (bite) oval(ctx, -51, -26, 18 + bite * 8, bite * 13, '#382f27', .1);
   oval(ctx,-19,-53,14,11,'#adad70');oval(ctx,27,-54,12,9,'#adad70');
   oval(ctx,-22,-52,3.6,8,'#2a4135');oval(ctx,23,-53,3.6,7.1,'#2a4135');
   for (let i=0;i<8;i++) oval(ctx, -40+i*12, -38+Math.sin(i*5)*8, 3.3+i%3, 2.3, '#4f6a52');
@@ -426,6 +427,10 @@ function castEffect(ctx, event, progress, fromX, toX, ground, unitPositions) {
       strokeArc(ctx, fromX, ground - 65, 58 + spread + i * 12, 82 + spread + i * 10, 0, TAU,
         i ? '#bde5ce' : '#fff2c5', 4 - i);
     }
+    if (event.precise) {
+      burst(ctx, fromX + 38, ground - 75, progress, -1, '#fff2c5', true);
+      strokeArc(ctx, fromX, ground - 65, 70, 94, -.76, .85, '#fff2c5', 6);
+    }
     ctx.restore();
   }
   if (event.type === 'shatter' || event.type === 'interrupt') {
@@ -439,7 +444,7 @@ function castEffect(ctx, event, progress, fromX, toX, ground, unitPositions) {
     }
     ctx.restore();
   }
-  if (event.type !== 'hit' || (event.lost ?? event.amount) <= 0 && event.effect !== 'sword') return;
+  if (event.type !== 'hit' || event.effect === 'gulp' || (event.lost ?? event.amount) <= 0 && event.effect !== 'sword') return;
   ctx.save(); ctx.globalAlpha = actionArc(progress);
   const cy = touch ? touch.y : ground - 91;
   const direction = Math.sign(toX - fromX);
@@ -510,6 +515,49 @@ function castEffect(ctx, event, progress, fromX, toX, ground, unitPositions) {
   ctx.restore();
 }
 
+function seedling(ctx, x, y, living, bend) {
+  ctx.save();
+  ctx.translate(x, y);
+  oval(ctx, 0, 1, 33, 7, '#555340');
+  path(ctx, 'M-24 1Q0 7 25 1', null, '#9f916b', 2);
+  ctx.rotate(bend);
+  if (living) {
+    path(ctx, 'M0 0Q3 -18 0 -43 M0 -20Q-20 -19 -24 -39Q-6 -38 0 -24Q5 -45 28 -48Q21 -29 2 -24 M0 -10Q12 -22 18 -12L0 -7',
+      '#9dbc79', '#d0d896', 2.8);
+    path(ctx, 'M0 -19Q-9 -30 -19 -35 M2 -23Q13 -37 23 -43', null, '#577249', 1.5);
+  } else path(ctx, 'M-11 -4L-3 -9L3 -5L12 -8 M-17 1L17 1', null, '#998366', 2.2);
+  ctx.restore();
+}
+
+function toadAttack(ctx, progress, from, target, type) {
+  const landed = progress >= CONTACT;
+  const fade = landed ? impact(progress) : .85;
+  if (!fade) return;
+  const direction = Math.sign(target.x - from.x);
+  const color = type === 'crop' ? '#f2c48f' : '#e2e3ac';
+  ctx.save();
+  ctx.globalAlpha = fade;
+  const markerY = target.y + (type === 'crop' ? 32 : 13);
+  strokeArc(ctx, target.x, markerY, landed ? 21 + (1 - fade) * 21 : 22, 6, 0, TAU, color, landed ? 3 : 2);
+  if (!landed) {
+    const x = target.x - direction * 32;
+    path(ctx, 'M' + x + ' ' + (target.y - 26) + 'l' + (direction * 11) + ' 9 -12 1', null, color, 3);
+  } else {
+    const arc = Math.min(1, (progress - CONTACT) * 4);
+    path(ctx, 'M' + from.x + ' ' + from.y + 'Q' + mix(from.x, target.x, .55) + ' ' + (target.y - 43) +
+      ' ' + target.x + ' ' + target.y, null, color, 7 * fade);
+    burst(ctx, target.x, target.y, progress, direction, color, true);
+    if (type === 'crop') {
+      for (let index = 0; index < 5; index++) {
+        const x = target.x + (index - 2) * (8 + arc * 21);
+        const y = target.y + 15 - arc * (27 + index % 2 * 12);
+        oval(ctx, x, y, 6, 2.5, index % 2 ? '#a9bd79' : '#c4a274', index + arc * 2);
+      }
+    }
+  }
+  ctx.restore();
+}
+
 export function createScenery(canvas, getFrame) {
   const context = canvas.getContext('2d');
   const backdrop = document.createElement('canvas');
@@ -542,6 +590,10 @@ export function createScenery(canvas, getFrame) {
       ? (state.progress >= CONTACT && state.progress < .72 ? .48 : state.progress < CONTACT ? 0 : 1)
       : state.progress ?? 1;
     const gust = events.some(event=>event.type==='gale') ? 1-progress : 0;
+    const cropHit = events.find(event => event.type === 'crop');
+    const gulpHit = events.find(event => event.type === 'hit' && event.effect === 'gulp');
+    const crop = state.encounter === 'toad' ? battle?.crop ?? 2 : null;
+    const cropPoints = [{ x: 548, y: front + 28 }, { x: 637, y: front + 37 }];
     const leave = battle?.reason === 'fled' ? .4 + progress * .6 : 0;
     const roar = events.some(event=>event.type==='return') ? actionArc(progress) * 3 : 0;
     const poses = { you: 0, foe: 0 };
@@ -567,7 +619,14 @@ export function createScenery(canvas, getFrame) {
       const y=178+random()*435+Math.sin(time+i)*6;
       oval(ctx,x,y,.75+random()*1.2,.7+random(),'rgba(236,221,155,.42)');
     }
-    if (mode==='valley') orchid(ctx, 626, front+14, 1.1);
+    if (mode==='valley' && crop === null) orchid(ctx, 626, front+14, 1.1);
+    if (crop !== null) {
+      cropPoints.forEach(({ x, y }, index) => {
+        const struck = cropHit && index === crop;
+        seedling(ctx, x, y, index < crop || (struck && progress < CONTACT),
+          !reducedMotion.matches && struck && progress >= CONTACT ? -.3 * impact(progress) : 0);
+      });
+    }
     if (mode==='home') {
       relicBox(ctx, 513, front+34, 1.28, 0);
       path(ctx,'M602 525L750 523 775 557 617 561Z','#4c6250','#96926a',2);
@@ -588,11 +647,10 @@ export function createScenery(canvas, getFrame) {
     } else if (state.encounter) {
       ctx.globalAlpha = battle?.foe.hp === 0 && progress >= CONTACT ? 1 - .62 * clamp((progress - CONTACT) * 3) : 1;
       if (state.encounter === 'crane') crane(ctx, right + struck.foe * 21,front+10+struck.foe*8,1.36,time,gust,leave);
-      else if (state.encounter === 'toad') toad(ctx,right + struck.foe * 18,front+24-struck.foe*8,1.45);
       else if (state.encounter === 'reedscreen') person(ctx,right,front+24,1.2,-1,'wind',poses.foe,time,struck.foe);
       else if (state.encounter === 'furnace') furnace(ctx,right + struck.foe * 12,front+27,poses.foe,charged ? 1 : 0,battle?.foe.enraged);
       else if (state.encounter === 'kiln') golem(ctx,right,front+20,-1,poses.foe);
-      else person(ctx,right,front+24,1.19,-1,'rival',poses.foe,time,struck.foe);
+      else if (state.encounter !== 'toad') person(ctx,right,front+24,1.19,-1,'rival',poses.foe,time,struck.foe);
       ctx.globalAlpha = 1;
     } else if (mode !== 'home') {
       person(ctx, 902, front+22, .88, -1, 'rival', 0, time);
@@ -633,30 +691,48 @@ export function createScenery(canvas, getFrame) {
           const hitX = unitPositions[hit?.target]?.x ?? target;
           const orbit = .29 + index * .077;
           const approach = reducedMotion.matches ? 0 : progress < CONTACT ? clamp(progress / CONTACT) : impact(progress);
-          const plunge = hit && progress < 1 ? approach * (1 - orbit) : 0;
+          const caught = gulpHit?.target === unit.id;
+          const plunge = hit && !caught && progress < 1 ? approach * (1 - orbit) : 0;
           const perch = events.some(event=>event.type==='recall'&&event.side===side) ? clamp(progress*3) :
             recently('return', unit.id) ? clamp(1-progress*4) : 0;
-          const x = home + (hitX - home) * (orbit + plunge) + Math.sin(time*6+index*2)*15 - perch*300*direction;
+          const x = home + (hitX - home) * (orbit + plunge) + Math.sin(time*6+index*2)*15 - perch*300*direction -
+            (!reducedMotion.matches && caught ? 21 * impact(progress) : 0);
           const y = front - 128 + index*31 + Math.cos(time*7+index*2)*10 + perch*108 -
             (hit?.effect === 'split' ? approach * 58 : 0);
           unitPositions[unit.id]={x,y};
-          ctx.globalAlpha=unit.hp>0?1:1-progress;
+          ctx.globalAlpha = unit.hp > 0 || progress < CONTACT ? 1 : 1 - (progress - CONTACT) / (1 - CONTACT);
           bee(ctx,x,y,time,index);
           ctx.globalAlpha=1;
         });
       }
+    }
+    let toadX = right;
+    if (crop !== null) {
+      const plant = cropHit && cropPoints[crop];
+      const target = plant ? { x: plant.x, y: plant.y - 32 } : unitPositions[gulpHit?.target];
+      const moving = target && !reducedMotion.matches;
+      const crouch = moving && progress < CONTACT ? actionArc(progress / CONTACT) : 0;
+      const leap = moving ? progress < CONTACT ? clamp((progress - .15) / (CONTACT - .15)) : impact(progress) : 0;
+      toadX = right + struck.foe * 18 + (target ? (target.x + 115 - right) * leap : 0) + crouch * 14;
+      const y = front + 24 - leap * 23 - struck.foe * 8;
+      ctx.globalAlpha = battle?.foe.hp === 0 && progress >= CONTACT ? 1 - .65 * clamp((progress - CONTACT) * 3) : 1;
+      toad(ctx, toadX, y, 1.45, crouch, leap);
+      ctx.globalAlpha = 1;
+      if (target) toadAttack(ctx, progress, { x: toadX - 73, y: y - 33 }, target, plant ? 'crop' : 'unit');
+    }
+    if (battle) {
       const totals={you:0,foe:0};
       for (const event of events) {
         const quakeOrigin = event.effect === 'quake' && battle[event.side].units.find(unit => unit.kind === 'stone');
-        castEffect(ctx, event, progress, unitPositions[quakeOrigin?.id]?.x ?? (event.side === 'you' ? left : right),
-          event.side === 'you' ? right : left, front + 23, unitPositions);
+        castEffect(ctx, event, progress, unitPositions[quakeOrigin?.id]?.x ?? (event.side === 'you' ? left : toadX),
+          event.side === 'you' ? toadX : left, front + 23, unitPositions);
         if (event.target==='body' && event.type==='hit') totals[event.side]+=event.lost ?? event.amount;
       }
       for (const side of ['you','foe']) {
         if (!totals[side] || progress < .44 || progress >= 1 || reducedMotion.matches) continue;
         ctx.globalAlpha = Math.min(1, (1 - progress) * 2.9);
         ctx.fillStyle = '#ffe1a0'; ctx.font = 'bold 30px Georgia'; ctx.textAlign = 'center';
-        ctx.fillText('−' + totals[side], side === 'you' ? right : left, front - 186 - progress * 24);
+        ctx.fillText('−' + totals[side], side === 'you' ? toadX : left, front - 186 - progress * 24);
         ctx.globalAlpha=1;
       }
     }
