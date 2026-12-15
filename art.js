@@ -6,7 +6,10 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const TAU = Math.PI * 2;
 
 function path(ctx, data, fill, stroke, width = 1) {
-  if (!paths.has(data)) paths.set(data, new Path2D(data));
+  if (!paths.has(data)) {
+    if (paths.size >= 4096) paths.delete(paths.keys().next().value);
+    paths.set(data, new Path2D(data));
+  }
   const shape = paths.get(data);
   if (fill) { ctx.fillStyle = fill; ctx.fill(shape); }
   if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(shape); }
@@ -142,6 +145,10 @@ function boat(ctx, x, y, scale, sail = true) {
 }
 
 function scenery(ctx, mode, evening, reflection) {
+  if (Object.hasOwn(frontierScenes, mode)) {
+    frontierLandscape(ctx, mode);
+    return;
+  }
   if (['steles', 'pass', 'hollowSky', 'lantern'].includes(mode)) {
     journeyLandscape(ctx, mode);
     return;
@@ -260,6 +267,173 @@ function scenery(ctx, mode, evening, reflection) {
     path(ctx, 'M0 550Q243 542 393 579L528 608H1200 M0 595Q266 580 381 611L562 643H1200', null, '#586a50', 2);
     path(ctx, 'M169 164V85 M153 164Q168 145 185 164L186 205Q170 223 152 205Z', '#a87b43', '#d6bd79', 2);
     path(ctx, 'M158 170H180 M158 199H180 M169 213V230', null, '#e0b16c', 2);
+  }
+}
+
+const frontierScenes = {
+  weave:'weave', tideGate:'weave', finalTide:'weave',
+  seamGate:'lastFerry', lastFerry:'lastFerry', finalSky:'lastFerry',
+  marsh:'marsh', marshGuard:'marsh', marshLord:'marsh',
+  stars:'stars', starsGuard:'stars', starsLord:'stars',
+  fen:'fen', ridge:'ridge', star:'star',
+};
+
+function paintedGate(ctx, mode, x, y, scale) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  const style = mode === 'fen' ? { roof: '#356e61', beam: '#c3b17f', glyph: 'M-15-157 0-164 15-175M-7-159-1-173M4-166 9-181' } :
+    mode === 'ridge' ? { roof: '#536551', beam: '#bf9d69', glyph: 'M-17-155-6-174 1-165 8-179 18-155Z' } :
+    { roof: '#335f67', beam: '#c1c3a0', glyph: 'M0-179 5-168 17-164 5-159 0-148-5-159-17-164-5-168Z' };
+  path(ctx,'M-145 5H145L110-15H-110ZM-124-16H124L90-31H-90Z','#50766a','#b1bc9c',2);
+  path(ctx,'M-96-29V-125H-77V-29ZM77-29V-125H96V-29ZM-32-29V-110H-20V-29ZM20-29V-110H32V-29Z',
+    '#253e38',style.beam,3);
+  path(ctx,'M-149-122Q-94-147-60-151Q0-159 0-195Q18-156 66-150Q113-142 149-122L107-116H-108Z',
+    style.roof,style.beam,4);
+  path(ctx,'M-126-126Q-64-134 0-178Q60-136 126-126M-116-116H117M-74-112H74M-50-79H50',
+    null,style.beam,2);
+  path(ctx,'M-24-181H24V-146H-24Z','#28463e',style.beam,2);
+  path(ctx,style.glyph,null,'#efe5b1',2);
+  for (const offset of [-63, 63]) {
+    path(ctx,'M'+offset+'-114v28',null,style.beam,2);
+    oval(ctx,offset,-81,9,14,'#d7b573');
+    oval(ctx,offset,-84,4,6,'#f0d89d');
+  }
+  ctx.restore();
+}
+
+function frontierLandscape(ctx, mode) {
+  const place = frontierScenes[mode];
+  const stars = ['lastFerry','stars','star'].includes(place);
+  const water = ['marsh','weave','fen'].includes(place);
+  const random = rng({ weave:482, lastFerry:819, marsh:593, stars:421, fen:91, ridge:318, star:709 }[place]);
+  ctx.fillStyle = gradient(ctx, 0, H, stars ?
+    [[0,'#162f40'],[.4,'#507c7f'],[.72,'#8eaa90'],[1,'#264f4d']] :
+    [[0,'#45695d'],[.42,'#aec09a'],[.72,'#8ea88a'],[1,'#224840']]);
+  ctx.fillRect(0,0,W,H);
+  const sun = stars ? [589,212] : [736,197];
+  for (let size = 95; size > 35; size -= 11) oval(ctx,...sun,size,size,stars ? '#bfecd414' : '#f2e5af19');
+  oval(ctx,...sun,37,37,stars ? '#cadaaf' : '#efe0a2');
+  if (stars) for (let i = 0; i < 76; i++) oval(ctx,random()*W,62+random()*224,1 + random(),1,'#badcc2b0');
+  for (let layer = 0; layer < 4; layer++) {
+    const peaks = Array.from({ length: 21 }, (_, index) => [index * 64 - 48,
+      151 + layer * 26 + random() * 84 + 110 * Math.sin(index / 20 * Math.PI) ** 2]);
+    mountain(ctx,random,434 + 16*layer,['#84a08a','#5f8c7a','#3f7063','#275246'][layer], '#b1c1a5', peaks);
+  }
+  path(ctx,'M0 420Q302 404 591 448T1200 423V650H0Z', gradient(ctx,421,H,[[0,'#8aa593'],[1,'#274e41']]));
+  for (let i = 0; i < 155; i++) {
+    const x = random() * W;
+    const y = 432 + random() * 125;
+    ctx.fillStyle = i % 5 ? '#d5dfb63d' : '#83b8a684';
+    ctx.fillRect(x,y,5 + random() * 68,1 + random());
+  }
+  if (place === 'marsh') {
+    for (const [x,y,scale] of [[182,505,.64],[609,480,1.5],[1045,504,.82]]) {
+      oval(ctx,x,y,95*scale,26*scale,'#21463f');
+      oval(ctx,x,y+5,67*scale,17*scale,'#183832');
+      strokeArc(ctx,x,y-11,86*scale,29*scale,.14,Math.PI-0.14,'#b1c3a2',2.7);
+    }
+    for (let i=0;i<86;i++) {
+      const x = 18 + random()*1150;
+      if (x > 439 && x < 755) continue;
+      const y = 492 + random()*85;
+      const h = 22 + random()*80;
+      path(ctx,'M'+x+' '+y+'q-5 '+(-h*.7)+' '+(i%2 ? 13 : -16)+' '+(-h),null,
+        i%3 ? '#497664' : '#c8c393',1.2);
+    }
+  } else if (place === 'stars' || place === 'lastFerry') {
+    for (let i=0;i<10;i++) {
+      const x = 273 + i*68;
+      const y = 479 - Math.sin(i / 10 * Math.PI) * (place === 'stars' ? 150 : 105);
+      path(ctx,'M'+x+' '+y+'l48-10 41 13-61 10-32-8Z','#517c71','#b0c2a1',2.4);
+      path(ctx,'M'+(x+20)+' '+(y+8)+'v34l12 18 17-46', '#345d55', '#81a698', 1);
+    }
+    if (place === 'lastFerry') paintedGate(ctx,'star',630,404,.71);
+    else for (let i = 0; i < 3; i++) strokeArc(ctx,589,243,111+i*36,52+i*23,.16*i,TAU-.2*i,'#c7d9ab8c',2);
+  } else if (place === 'weave') {
+    for (let i=0;i<12;i++) {
+      const x=104+i*90;
+      const y=456 + Math.sin(i*.5)*19;
+      path(ctx,'M'+x+' '+y+'v-87l19-29 19 26v87Z','#335e53','#acd0aa',2);
+      oval(ctx,x+19,y-63,6,7,'#ead58d');
+    }
+    path(ctx,'M96 424Q555 349 1133 429M140 450Q553 370 1090 450',null,'#bba973',4);
+  } else {
+    if (water) {
+      boat(ctx,857,488,1.05,false);
+      paintedGate(ctx,place,636,474,1.22);
+      paintedGate(ctx,place,413,449,.52);
+    } else {
+      paintedGate(ctx,place,618,483,1.38);
+      paintedGate(ctx,place,935,466,.52);
+      path(ctx,'M537 493H701L812 553H421Z','#6c8f7a','#9caa89',2);
+      for (let i=0;i<8;i++) path(ctx,'M'+(530-i*13)+' '+(497+i*7)+'h'+(175+26*i),null,'#a0b093',2);
+    }
+  }
+  path(ctx,'M0 572Q170 534 337 553T640 553Q969 523 1200 558V650H0Z',
+    gradient(ctx,529,H,[[0,'#4a745d'],[1,'#1d4037']]),'#72977d',2);
+  for (let i=0;i<120;i++) oval(ctx,random()*W,566+random()*82,3+random()*16,1+random()*3,
+    i%3 ? '#9db39545' : '#1c4638a0',.06);
+  pine(ctx,102,565,1.11,1,random);
+  pine(ctx,1134,564,1.12,-1,random);
+}
+
+function frontierEnemy(ctx, mode, x, y, pose) {
+  const boss = mode.endsWith('Lord');
+  ctx.save();
+  ctx.translate(x - 19*pose,y);
+  oval(ctx,0,0,boss ? 98 : 71,12,'#142e2ca8');
+  if (mode === 'marshLord' || mode === 'tideGate') {
+    path(ctx,'M-94-23Q-122-67-77-92-33-115-28-161-64-174-71-142L-89-174-55-213-19-204-3-153Q40-116 55-144L54-177 89-209 115-178 92-150Q109-83 63-51L28-4Z',
+      '#29584d','#a4c6a0',4);
+    path(ctx,'M-82-29Q-61-71-17-71T53-134M-89-51Q-43-48-14-98M52-178 83-194 100-184M-72-177-51-195-29-187',
+      null,'#70a998',4);
+    for (const [ox,oy] of [[-56,-182],[83,-179]]) oval(ctx,ox,oy,7,4,'#eed495');
+  } else if (mode === 'starsLord') {
+    path(ctx,'M-102-61-75-130-27-174 49-178 89-129 108-72 79-33 43-25 24-1-21-1-36-27-80-28Z','#294950','#b1c5a1',4);
+    path(ctx,'M-73-123-23-135 6-171 39-131 82-115 52-63 10-49-51-65ZM-51-65-75-33M52-63 79-36',
+      '#547c71','#9ab69e',3);
+    for (let i=0;i<6;i++) {
+      const angle = i*TAU/6;
+      const ox = Math.cos(angle)*85;
+      const oy = -112+Math.sin(angle)*73;
+      oval(ctx,ox,oy,9,9,'#a9c8af');
+      oval(ctx,ox,oy,4,4,'#f1d98c');
+    }
+    oval(ctx,-9,-40,8,4,'#ead792');
+  } else if (mode === 'marshGuard' || mode === 'starsGuard') {
+    path(ctx,'M-79-11-89-70-60-145-15-159 41-148 68-110 87-83 68-26 24-8Z','#335c56','#afbf9e',3);
+    path(ctx,'M-58-69C-94-128-20-174 12-121 40-85-9-52-30-89-43-115-9-127-5-102M29-126 67-89 27-43M-32-30H39',
+      null,'#9bb69d',4);
+    oval(ctx,44,-84,8,5,'#f2d587');
+  } else {
+    const voidScene = frontierScenes[mode] === 'lastFerry';
+    const shade = voidScene ? '#2c4e5b' : '#2d5b50';
+    path(ctx,'M-61-16-80-60-58-106-33-128-39-165-25-202 26-206 46-170 36-130 71-105 76-58 62-10 30-22 10-6-13-19-37-5Z',
+      shade,'#a5c2a3',3);
+    path(ctx,'M-48-164-31-188-11-213 22-217 55-173 17-163ZM-48-104 3-89 62-106M-38-29 2-86 28-28',
+      '#567e72','#a3b49a',2.2);
+    oval(ctx,16,-150,13,5,'#eada9d');
+    if (voidScene) for (let i=0;i<3;i++) strokeArc(ctx,0,-110,79+17*i,61+12*i,.18*i,TAU-.32,'#bed2a9aa',2.5);
+    else for (let i=0;i<6;i++) path(ctx,'M'+(-100+i*13)+'-147q30-69 173-22',null,'#c9ba89b0',2);
+  }
+  ctx.restore();
+}
+
+function highRealmEffect(ctx, event, fromX, toX, ground, progress) {
+  const y = ground - 95;
+  if (event.power === 'field') {
+    const tone = event.timing === 'breath' ? '#c3edb0' : '#a4ddd9';
+    for (let i=0;i<3;i++) strokeArc(ctx,fromX,ground + 12,81+i*18+progress*19,17+i*4,0,TAU,tone,3);
+    path(ctx,'M'+(fromX-52)+' '+(y+35)+'q52-110 104 0',null,tone,4);
+  } else if (event.power === 'imprint') {
+    const x = event.timing === 'strike' ? mix(fromX+69,toX-45,clamp(progress/CONTACT)) : fromX+76;
+    const tone = '#e6db9d';
+    path(ctx,'M'+(x-37)+' '+(y-35)+'h57v57h-57ZM'+(x-19)+' '+(y-16)+'h57v57h-57Z',null,tone,4);
+    strokeArc(ctx,x,y,49,55,0,TAU,'#c0e3cc',2);
+  } else {
+    strokeArc(ctx,fromX,y,48,48,0,TAU,'#f2dea8',3);
+    path(ctx,'M'+(fromX-24)+' '+y+'h48m-24-24v48',null,'#d4e3b6',3);
   }
 }
 
@@ -601,7 +775,15 @@ function castEffect(ctx, event, progress, fromX, toX, ground, unitPositions) {
     } else if (event.power === 'bond') {
       oval(ctx, fromX, ground - 118, 15, 15, '#ffdda1');
       strokeArc(ctx, fromX, ground - 118, 29 + progress * 35, 29 + progress * 35, 0, TAU, '#f9d888', 4);
-    } else shieldRing(ctx, fromX, ground, .72 * actionArc(progress));
+    } else if (['field','imprint','lineage'].includes(event.power)) highRealmEffect(ctx,event,fromX,toX,ground,progress);
+    else shieldRing(ctx, fromX, ground, .72 * actionArc(progress));
+    ctx.restore();
+  }
+  if (event.type === 'terrain') {
+    ctx.save();
+    ctx.globalAlpha = actionArc(progress) * .76;
+    for (let i=0;i<4;i++) strokeArc(ctx,event.text.startsWith('苇') ? toX : fromX,ground - 33 - i*8,42+i*11,16+i*9,0,TAU,
+      event.text.startsWith('苇') ? '#a9d2b0' : '#ecd897',2.5);
     ctx.restore();
   }
   if (event.type === 'sigil' || event.type === 'volts') {
@@ -866,7 +1048,10 @@ export function createScenery(canvas, getFrame) {
         strokeArc(ctx, center.x, center.y, 29 + i * 23, 29 + i * 23, .27 * i, TAU - .27 * i, gold ? '#f5d591bd' : '#b0e8d1bd', 3 - i * .4);
       }
       if (gold) oval(ctx, center.x, center.y, 25, 25, '#f7db8e');
-      else {
+      else if (state.promotion === 'weave' || state.promotion === 'seamGate') {
+        highRealmEffect(ctx,{power:state.promotion === 'weave' ? 'field' : 'imprint',timing:'ward'},left,right,front,.45);
+        if (state.promotion === 'seamGate') strokeArc(ctx,center.x + 32,center.y,122,64,.2,TAU-.2,'#e9d9a3',3);
+      } else {
         ctx.globalAlpha = .72;
         person(ctx, center.x + 94, front + 11, 1.1, -1, 'wind', 0, time);
         ctx.globalAlpha = 1;
@@ -882,10 +1067,11 @@ export function createScenery(canvas, getFrame) {
       else if (state.encounter === 'reedscreen') person(ctx,right,front+24,1.2,-1,'wind',poses.foe,time,struck.foe);
       else if (state.encounter === 'furnace') furnace(ctx,right + struck.foe * 12,front+27,poses.foe,charged ? 1 : 0,battle?.foe.enraged);
       else if (state.encounter === 'kiln') golem(ctx,right,front+20,-1,poses.foe);
+      else if (Object.hasOwn(frontierScenes,state.journeyEnemy)) frontierEnemy(ctx,state.journeyEnemy,right + struck.foe*17,front+24,poses.foe);
       else if (state.journeyEnemy) journeyEnemy(ctx, state.journeyEnemy, right + struck.foe * 17, front + 24, poses.foe);
       else if (state.encounter !== 'toad') person(ctx,right,front+24,1.31,-1,'rival',poses.foe,time,struck.foe);
       ctx.globalAlpha = 1;
-    } else if (mode !== 'home') {
+    } else if (!['home','fen','ridge','star','marsh','stars'].includes(mode)) {
       person(ctx, 902, front+22, .88, -1, 'rival', 0, time);
     }
     const unitPositions = {};

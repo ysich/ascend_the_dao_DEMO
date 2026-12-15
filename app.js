@@ -6,6 +6,10 @@ import {
   replayBattle, restoreBattleGrowth, restoreGrowth, runSelfTests, selectStudy, settleBattle, startBattle, stepBattle, travel,
   applyJourneyPreset, continueJourney, journeyPresets, journeyStep, JOURNEY_ROUTES, LATE_ARENAS, learnNewPath, MAX_MONTHS,
   newJourneyTrial, restoreBattleRealm, restoreJourney, tuneJourney, walkJourney,
+  COMMISSIONS, IMPRINTS, REALM_RANKS, RIFTS, RIFT_ARENAS, SECTS, VOLUME_NAMES,
+  activeLineage, exchangeSectSand, patrolTarget, chooseRiftNode, claimCommission, continueBeyond, enterRift, entryFee, joinSect, learnLineage, leaveRift,
+  newFrontierTrial, restoreFrontier, restoreLineage, riftAvailable, riftEncounter, riftMap, riftOptions, riftVault, sectAvailable,
+  sectRank, takeCommission,
 } from './logic.js';
 import { createScenery, encounterArt } from './art.js';
 import { createSound } from './audio.js';
@@ -32,6 +36,13 @@ const loadout = () => trial?.loadout ?? campaign;
 const openingTrial = () => trial?.kind === 'opening';
 const earlyBattle = () => isOpening(encounter) && loadout().progression;
 const arenaNow = () => arenaFor(encounter, loadout());
+const frontierTrial = () => trial?.kind === 'frontier';
+const worldLoadout = () => frontierTrial() ? loadout() : campaign;
+const frontierBattle = () => RIFT_ARENAS[encounter];
+const promotionNames = { steles:'金丹初成', hollowSky:'元婴出窍', weave:'化神领域初开', seamGate:'炼虚 · 虚位留影' };
+const realmNames = { gold:'金丹', nascent:'元婴', spirit:'化神', void:'炼虚' };
+const worldTabs = ['home','shop','story','routes','journal','sect','rift'];
+const monthCap = current => current.journey?.beyond ? MAX_MONTHS : current.journey ? 3600 : 720;
 let canStore = true;
 let view = 'title';
 let tab = 'story';
@@ -102,6 +113,11 @@ Object.assign(symbols, {
   pin:'M4 20 16 8m-5-4 4 2 4-4-1 6 3 2-6 1-4-7',
   moon:'M4 20c2-6 9-8 13-17 5 8-3 13-9 13Zm0-6 6 6',
   jade:'M8 22V8l4-6 4 6v14ZM10 9l4 3-4 3 4 3',
+  fen:'M3 17c6 1 9-4 17-8l-3 8c-5 4-10 5-14 0ZM8 15l5-9m-1 7 7-9',
+  ridge:'M2 19 9 7l3 5 4-8 6 15ZM6 19l4-6 3 3m3 3 3-5',
+  star:'M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3ZM12 8v8m-4-4h8',
+  field:'M12 3C4 3 2 7 2 12s5 9 10 9 10-4 10-9S18 3 12 3Zm0 4c-4 0-6 2-6 5s3 5 6 5 6-2 6-5-2-5-6-5Z',
+  imprint:'M3 5h10v10H3ZM11 9h10v10H11ZM4 20l16-16',
   echo:'M10 3a3 3 0 1 0 0 6m0 2c-5 0-7 4-6 9h6m5-15a3 3 0 1 1 0 6m0 2c5 0 7 3 6 7h-6',
 });
 
@@ -158,7 +174,9 @@ function readSave(value) {
     current.scouts ??= {};
     restoreGrowth(current);
     restoreJourney(current);
+    restoreFrontier(current);
     if (data.battle?.growth) data.battle.growth = restoreBattleGrowth(data.battle.growth, data.battle.path);
+    if (data.battle?.rules >= 7) data.battle.lineage = restoreLineage(data.battle.lineage);
     if (data.battle?.rules >= 6) data.battle.realm = restoreBattleRealm(data.battle.realm, data.battle.you.board);
     return data;
   } catch { return null; }
@@ -187,15 +205,17 @@ function topbar() {
   $('#menu-mark').innerHTML = icon('menu');
   $('#world-guide').hidden = view !== 'world';
   $('#world-trial').hidden = trial || !['world', 'prep', 'result'].includes(view);
-  const rank = campaign.journey?.rank;
+  const active = loadout();
+  const rank = active.journey?.rank;
   const step = journeyStep(campaign);
-  $('#volume').textContent = trial?.kind === 'journey' ? '境界试玩' : step && view !== 'title' && rank !== 'recover' ?
-    step.style === 'gold' ? '卷二 · 沉碑问丹' : '卷三 · 月潭归灯' : '卷一 · 雁回渡';
-  const level = rank === 'nascent' ? '元婴' : rank === 'gold' ? '金丹' :
-    campaign.foundation ? '筑基初期' : '炼气' + Math.min(13, Math.ceil(Math.max(1,campaign.cultivation) / 6.5)) + '层';
+  $('#volume').textContent = frontierTrial() ? '后续试玩 · ' + realmNames[rank] :
+    trial?.kind === 'journey' ? '境界试玩' : step && view !== 'title' && rank !== 'recover' ? VOLUME_NAMES[step.style] : '卷一 · 雁回渡';
+  const level = realmNames[rank] ??
+    (campaign.foundation ? '筑基初期' : '炼气' + Math.min(13, Math.ceil(Math.max(1,campaign.cultivation) / 6.5)) + '层');
   $('#resources').innerHTML = view === 'title' || trial ? '' : '<div class="age">' + age(campaign) + '岁 <small>' + (campaign.months % 12 + 1) + '月</small></div>' +
-    '<div class="resource"><b>' + level + '</b><span>' + (rank === 'nascent' ? '分身已成' : rank === 'gold' ? '本命已启' :
-      campaign.foundation ? '道基已成' : '修为 ' + Math.min(84,Math.floor(campaign.cultivation)) + '/84') + '</span></div>' +
+    '<div class="resource"><b>' + level + '</b><span>' + (({ void:'虚位已开', spirit:'领域已布', nascent:'分身已成', gold:'本命已启' })[rank] ??
+      (
+      campaign.foundation ? '道基已成' : '修为 ' + Math.min(84,Math.floor(campaign.cultivation)) + '/84')) + '</span></div>' +
     '<div class="resource"><b>' + Number(campaign.stones) + '</b><span>灵石</span></div>' +
     '<div class="resource"><b>' + Number(campaign.favor) + '</b><span>贡献</span></div>';
 }
@@ -205,8 +225,9 @@ function drawTitle() {
     '<p>十六岁，你从江里捞起一只蜂箱。<br>六十年后，等潮水送你去找师父。</p><div class="actions-row">' +
     (saved ? actionButton('continue', '继续修行', { kind: 'primary', arrow: true }) + actionButton('new-prompt', '重开一生') :
       actionButton('new', '入山修行', { kind: 'primary', arrow: true })) +
+    actionButton('frontier-trial', '快试后续篇') + '</div><details class="opening-extras"><summary>更多试玩与入门</summary><div class="actions-row">' +
     actionButton('journey-trial', '快试金丹 / 元婴') + actionButton('opening-trial', '渡口试练') + actionButton('trial', '试剑台') +
-    actionButton('growth-walk', '雁回游历') + actionButton('guide', icon('book') + '斗法入门') + '</div></div><div class="opening-mark">潮往山中　｜　故人待渡</div>';
+    actionButton('growth-walk', '雁回游历') + actionButton('guide', icon('book') + '斗法入门') + '</div></details></div><div class="opening-mark">潮往山中　｜　故人待渡</div>';
   side.replaceChildren();
   dock.innerHTML = '<div class="title-footer"><span>单机修仙 · 自走斗法 · 本机存档</span><span>十六岁起，等一场甲子潮</span></div>';
 }
@@ -241,13 +262,16 @@ function worldGoal() {
         ' · ' + route.stones + ' 石、' + route.sand + ' 铭砂')).join('');
     const arena = LATE_ARENAS[step.arena];
     return {
-      overline: step.style === 'gold' ? '卷二 · 沉碑问丹' : '卷三 · 月潭归灯',
+      overline: VOLUME_NAMES[step.style],
       title: step.title, story: step.text,
       action: routeOptions ? '<div class="choice-list">' + routeOptions + '</div>' :
         arena ? actionButton('prep', '布阵 · ' + arena.name, { id: step.arena, kind: 'primary', arrow: true }) +
           actionButton('practice-prep', '免费推演', { id: step.arena, kind: 'quiet' }) :
-          actionButton('prep', '归港再问 · 潮', { id: 'lanternTide', kind: 'primary' }) +
-          actionButton('prep', '归港再问 · 月', { id: 'lanternMoon' }),
+          step.rift ? actionButton('tab', '去' + RIFTS[step.rift].name, { id:'rift', kind:'primary', arrow:true }) :
+          step.complete ? ['finalTide', 'finalSky'].map(finalTrial).join('') :
+          actionButton('beyond', '继续修行 · 苇天织神', { kind:'primary', arrow:true }) +
+          actionButton('prep', '归港再问 · 潮', { id:'lanternTide' }) +
+          actionButton('prep', '归港再问 · 月', { id:'lanternMoon' }),
     };
   }
   if (!campaign.journey && age(campaign) >= 76 && (campaign.done.rival || !campaign.foundation)) return {
@@ -448,12 +472,14 @@ function dockNav() {
     actionButton('tab', icon('home') + '洞府', { id: 'home', kind: 'tag-button', pressed: tab === 'home' }) +
     actionButton('tab', icon('place') + '下山', { id: 'routes', kind: 'tag-button', pressed: tab === 'routes' }) +
     actionButton('tab', icon('cart') + '坊市', { id: 'shop', kind: 'tag-button', pressed: tab === 'shop' }) +
+    (sectAvailable(campaign) ? actionButton('tab', icon('ridge') + '宗门', { id:'sect', kind:'tag-button', pressed:tab === 'sect' }) +
+      actionButton('tab', icon('star') + '秘境', { id:'rift', kind:'tag-button', pressed:tab === 'rift' }) : '') +
     actionButton('tab', icon('book') + '年谱', { id: 'journal', kind: 'tag-button last', pressed: tab === 'journal' }) + '</nav>';
 }
 
 function homeDock() {
   const opened = Boolean(campaign.choice.essence);
-  const available = opened && campaign.months < (campaign.journey ? MAX_MONTHS : 720);
+  const available = opened && campaign.months < monthCap(campaign);
   const medicineAvailable = age(campaign) >= 46 && !campaign.medicine;
   const medicine = campaign.medicine ? '主药已备 · ' + escapeText(campaign.medicine) : '主药待取 · 四十六岁花期';
   return (growthAvailable(campaign) ? '<div class="growth-notice"><div><small>雁回洞府</small><strong>修行与器囊</strong></div>' +
@@ -462,11 +488,17 @@ function homeDock() {
     (campaign.conclusion && !growthWalk ? '<div class="site-notice">' +
       (campaign.journey ? actionButton('first-ending', '回望甲子潮') :
         actionButton('journey-continue', campaign.foundation ? '继续修行 · 沉碑问丹' : '续灯修行 · 补筑基', { kind: 'primary' })) + '</div>' : '') +
+    (campaign.done.lantern && !growthWalk ? '<div class="site-notice">' + (campaign.journey.beyond ? '' :
+      actionButton('beyond', '继续修行 · 苇天织神', { kind:'primary' })) +
+      actionButton('port-ending', '回望百年灯渡', { kind:'quiet' }) +
+      actionButton('prep', '归港再问 · 潮', { id:'lanternTide' }) +
+      actionButton('prep', '归港再问 · 月', { id:'lanternMoon' }) + '</div>' : '') +
     realmTools(campaign) +
     '<div class="site-grid three">' +
     option('retreat', '12', '闭关一年', '专修当前功法。', !available) +
     option('retreat', '36', '闭关三年', '洞府灵物照常生长。', !available) +
     option('retreat', '120', '闭关十年', '先查看途中约期，再确认。', !available) +
+    (campaign.journey?.beyond ? option('retreat', '720', '闭关一甲子', '长年温养与参悟。', !available) : '') +
     option('exchange', 'favor', '四贡献兑换主药', '找陆蒲换取玉髓芝。', !medicineAvailable || campaign.favor < 4) +
     option('exchange', 'debt', '替陆蒲采药两年', '无需灵石和贡献，换一味主药。', !medicineAvailable) +
     option('foundation', 'now', '叩关筑基', medicine + '。', Boolean(!campaign.medicine || campaign.cultivation < 84 || campaign.foundation)) + '</div>' +
@@ -511,7 +543,178 @@ function worldDock() {
   dock.innerHTML = '<div class="dock-panel">' + dockNav() + content + '</div>';
 }
 
+let sectPreview = null;
+
+function finalTrial(id) {
+  const record = campaign.frontier?.best[id];
+  return option('prep', id, ARENAS[id].name, record ? '最快 ' + record.turn + ' 息 · 余血 ' + record.hp :
+    ARENAS[id].reward + ' · 可重复实战');
+}
+
+function lineageLabel(lineage) {
+  const sect = SECTS[lineage.id];
+  return sect.name + ' · ' + sect.artName + (lineage.deep ? '（内门）' : '') + '。' + sect.power;
+}
+
+function sectDock(current) {
+  const data = current.frontier;
+  const id = sectPreview ?? data?.sect ?? 'fen';
+  const sect = SECTS[id];
+  const house = data?.houses[id];
+  const member = data?.sect === id;
+  const commission = data?.commission;
+  const busy = Boolean(data?.run);
+  const patrol = patrolTarget(current);
+  return '<div class="site-grid three sect-tabs" role="group" aria-label="择宗">' + Object.entries(SECTS).map(([key, entry]) =>
+    actionButton('sect-preview', icon(key) + '<span>' + entry.name + '</span>', { id:key, pressed:id === key })).join('') + '</div>' +
+    '<div class="frontier-detail"><div class="sect-mark">' + icon(id) + '</div><div><h3>' + sect.name + '</h3><p>' + sect.artText + '</p>' +
+    '<p><b>' + sect.artName + '</b> · ' + sect.power + '</p><p>' + sect.survey + '</p></div></div>' +
+    (member ? '<div class="site-notice">身份 · ' + sectRank(house) + '　门功 ' + house.marks + '　历得 ' + house.earned +
+      '<small>历得 3 门功升行走，6 门功入内门。门功与渡口贡献各自记账。</small></div>' +
+      '<div class="dock-header"><h3>委托</h3><small>一次一件。换领会交还未完成的旧委托。</small></div><div class="site-grid three">' +
+      Object.entries(COMMISSIONS).map(([key, task]) => {
+        const active = commission?.id === key;
+        return active && commission.ready ? option('sect-claim', key, '交付 · ' + task.name, '领取 ' + task.reward + ' 门功', busy) :
+          option('commission', key, (house.paid[key] ? '已交 · ' : active ? '进行中 · ' : '') + task.name,
+            task.text + '　' + task.reward + ' 门功', active || house.paid[key] || commission?.ready || busy);
+      }).join('') + (patrol ? (commission?.id === 'patrol' && commission.ready ?
+        option('sect-claim','patrol','交付 · 值守' + RIFTS[patrol].name,'领取 2 门功',busy) :
+        option('commission','patrol',(commission?.id === 'patrol' ? '进行中 · ' : '') + '值守' + RIFTS[patrol].name,
+          '胜首领，或打守关后带着至少两层险携宝出境。交付后换另一处秘境。',busy || commission?.ready || commission?.id === 'patrol')) : '') +
+      '</div>' +
+      '<div class="actions-row">' + actionButton('sect-learn', house.knows ? '传承已习得' : '修习' + sect.artName + ' · 3 门功', {
+        kind:'primary', disabled:house.knows || house.marks < 3 || busy,
+      }) + (house.knows ? actionButton('sect-exchange', '兑 1 铭砂 · 2 门功', {
+        disabled:busy || house.marks < 2 || current.growth.sand >= 99,
+      }) : '') + (frontierTrial() && !house.paid.survey && !commission?.ready ? actionButton('sect-trial-credit', '借用已完成的秘路委托') : '') +
+      actionButton('tab', '前往秘境', { id:'rift', kind:'quiet' }) + '</div>' :
+      '<p class="subtle">' + (busy ? '出境后可择宗。' : data?.sect ?
+        '改投付 4 灵石。未交委托归还，旧门功和传承可在回门后继续使用。' : '三宗均可搭配五派主修，首次拜入免费。') + '</p>' +
+      actionButton('sect-join', data?.sect ? '改投' : '拜入', { id, kind:'primary', disabled:busy || data?.sect && current.stones < 4 }));
+}
+
+const nodeLabels = { loot:'宝物', duel:'守关', rest:'修整', omen:'奇遇', boss:'首领' };
+const nodeIcons = { loot:'jade', duel:'vine', rest:'lamp', omen:'star', boss:'ridge' };
+
+function riftDescription(node, run) {
+  if (node.id === 'boss') return ARENAS[node.arena].foe + ' · 胜则携全囊出境，另得首领奖赏。';
+  if (node.id === 'rest') return '险层 −' + (node.amount + (run.sect === 'ridge' ? 1 : 0)) + ' · 保留宝囊。';
+  return '宝囊 +' + (node.stones + (node.id === 'loot' && run.sect === 'star' ? 2 : 0)) + ' 石' +
+    (['duel','omen'].includes(node.id) ? '、1 铭砂' : '') + ' · 险层 +' + node.amount +
+    (node.id === 'duel' ? ' · 击败' + ARENAS[node.arena].foe + '才可取得。' : '。');
+}
+
+function riftRoute(run) {
+  const depth = run.trail.length;
+  return '<ol class="rift-map" aria-label="秘境路线">' + riftMap(run).map((nodes, index) => {
+    const current = index === depth;
+    return '<li' + (current ? ' aria-current="step"' : '') + '><span class="map-step">' + ['入径','回廊','险眼','深处'][index] + '</span>' +
+      '<div>' + nodes.map(node => {
+        const taken = run.trail[index] === node.id || current && run.pending === node.id;
+        return '<span class="map-node' + (taken ? ' taken' : '') + '">' + icon(nodeIcons[node.id]) +
+          (taken || current ? node.title : nodeLabels[node.id]) + '</span>';
+      }).join('') + '</div></li>';
+  }).join('') + '</ol>';
+}
+
+function riftDock(current) {
+  const data = current.frontier;
+  const run = data?.run;
+  if (!run) {
+    const chapterRift = journeyStep(current)?.rift;
+    return (data?.last ? '<p class="site-notice">' + escapeText(data.last) + '</p>' : '') +
+      '<div class="site-grid two">' + Object.entries(RIFTS).map(([id, entry]) => {
+        const fee = entryFee(current,id);
+        const canEnter = riftAvailable(current,id);
+        return '<section class="rift-entry"><h3>' + entry.name + '</h3><p>' + entry.summary + '</p><p>' +
+          (canEnter ? '入场 ' + fee + ' 石 · ' + (id === 'marsh' ? '一季' : '一年') + '入径' : entry.unlock) +
+          (chapterRift === id ? ' · 当前行程所需' : '') + '</p>' +
+          actionButton('rift-start', canEnter && current.stones < fee ? '灵石不足' : '入境探路',
+            { id, kind:'primary', disabled:!canEnter || current.stones < fee }) + '</section>';
+      }).join('') + '</div>' +
+      '<p class="subtle">失利会丢失本次宝囊、入场费和斗法所用符箓。长线修为、器物与已携归的材料保留。缺灵石可下山采药。</p>';
+  }
+  const { risk, stones, sand } = riftVault(run);
+  const next = riftEncounter(current);
+  const rift = RIFTS[run.kind];
+  return '<div class="dock-header"><h3>' + rift.name + '</h3><small>宝囊 ' + stones + ' 石、' + sand + ' 铭砂 · 险层 ' + risk + '</small></div>' +
+    riftRoute(run) +
+    (next ? '<div class="actions-row">' + actionButton('prep', '布阵 · ' + ARENAS[next].name, { id:next, kind:'primary' }) +
+      actionButton('practice-prep', '免费推演', { id:next, kind:'quiet' }) + '</div>' :
+      '<div class="site-grid two">' + riftOptions(current).map(node => option('rift-node', node.id,
+        nodeLabels[node.id] + ' · ' + node.title, riftDescription(node, run))).join('') + '</div>') +
+    '<div class="actions-row">' + actionButton('rift-leave', stones ? '携宝折返' : '空手折返') +
+    (stones && run.kind === 'marsh' && run.trail.length >= 2 && !data.marshSeal ? '<small>折返可取苇井水纹。</small>' : '') + '</div>';
+}
+
+function frontierNav() {
+  return '<nav class="place-tabs" aria-label="后续试玩">' +
+    [['lab','演法'],['sect','宗门'],['rift','秘境']].map(([id, text]) =>
+      actionButton('tab', text, { id, kind:'tag-button', pressed:tab === id })).join('') +
+    actionButton('return', '退出后续试玩', { kind:'quiet' }) + '</nav>';
+}
+
+function enterFrontierTrial() {
+  modal.close();
+  if (trial) return;
+  trial = { kind:'frontier', returnTo:{ view, tab, encounter, battle, practice, resultReward, speed, paused, selected,
+    itemDetail, intelOpen, logOpen, growthFrom, retryFrom, reviewSlot, relicFilter }, loadout:newFrontierTrial() };
+  sectPreview = null;
+  speed = 1;
+  show('world', 'lab');
+  scrollTop();
+}
+
+function drawFrontier() {
+  const current = worldLoadout();
+  const id = sectPreview ?? current.frontier?.sect ?? 'fen';
+  const kind = current.frontier?.run?.kind ?? journeyStep(current)?.rift ?? 'marsh';
+  const sect = tab === 'sect';
+  const rift = tab === 'rift';
+  const title = sect ? SECTS[id].place : rift ? RIFTS[kind].name : '堰上试阵';
+  drawStage(title, frontierTrial() ? '后续试玩 · 临时年谱' : '雁回山外 · ' + age(current) + '岁',
+    sect ? SECTS[id].artText : rift ? '水门可随时折返。越深入，守关越难。' : '在潮声与星光间推演八格周天。');
+  side.innerHTML = '<h2>' + (sect ? '山门择道' : rift ? '秘境探路' : '后续试玩') + '</h2><p class="verse">' +
+    (sect ? '先看三座山门，再找一种能补你周天的传承。' :
+      rift ? '每段择一路。宝囊可先携出，也可冒险走到首领。' : '可先入宗门或秘境，也可直接演法。每一局都留有预演与复盘。') + '</p>' +
+    (!frontierTrial() ? '<div class="side-footer">' + actionButton('tab', '返回行程', { id:'story' }) + '</div>' : '');
+  const html = sect ? sectDock(current) : rift ? riftDock(current) :
+    '<div class="site-grid two">' +
+    option('frontier-demo', 'spirit', '化神 · 留灯过堰', '选择连续三息的回灵域或护域。') +
+    option('frontier-demo', 'void', '炼虚 · 山外有渡', '选一件法器留影，再选同周回响时机。') + '</div>';
+  dock.innerHTML = '<div class="dock-panel frontier-panel">' + (frontierTrial() ? frontierNav() : dockNav()) + html + '</div>';
+}
+
+function highControls(formation, choices) {
+  const { board, journey } = formation;
+  if (!['spirit','void'].includes(journey.rank)) return '';
+  const field = journey.field;
+  const imprint = journey.imprint;
+  const beats = (length, start) => Array.from({ length }, (_, index) => [index + start, beatName(index + start + 1)]);
+  const candidates = board.filter(id => IMPRINTS[id]);
+  const imprintLabel = id => {
+    const [kind, amount] = IMPRINTS[id];
+    return ITEMS[id].name + ' · ' + (kind === 'ward' ? '护体 ' : '直击 ') + amount;
+  };
+  const castSlot = imprint && board.indexOf(imprint.item);
+  const canMark = castSlot >= 0 && imprint && castSlot + (ITEMS[imprint.item].span ?? 1) <= imprint.slot;
+  return '<fieldset class="realm-high"><legend>' + icon('field') + '化神领域</legend><div class="realm-controls">' +
+    '<label>领域 <select data-setting="realm-field">' +
+    choices([['', '不设领域'], ['breath','回灵 · 每息 1 气'], ['ward','护阵 · 每息 14 护体']], field?.kind ?? '') + '</select></label>' +
+    '<label>开域 <select data-setting="realm-field-slot"' + (field ? '' : ' disabled') + '>' +
+    choices(beats(board.length - 2, 0), field?.slot ?? 1) + '</select></label></div>' +
+    '<p>首周花 1 气开域。吐纳后、法器前生效，连护或回灵三息。</p></fieldset>' +
+    (journey.rank !== 'void' ? '' : '<fieldset class="realm-high"><legend>' + icon('imprint') + '炼虚留影</legend><div class="realm-controls">' +
+      '<label>映像 <select data-setting="realm-imprint">' + choices([['','不留影'], ...candidates.map(id => [id, imprintLabel(id)]),
+        ...(imprint && !candidates.includes(imprint.item) ? [[imprint.item, ITEMS[imprint.item].name + '（未上阵）']] : [])], imprint?.item ?? '') +
+      '</select></label><label>回响 <select data-setting="realm-imprint-slot"' + (imprint ? '' : ' disabled') + '>' +
+      choices(beats(board.length - 1, 1), imprint?.slot ?? board.length - 1) + '</select></label></div>' +
+      '<p>源器先成功出手，再在同周后息耗 2 气回响。护主分身先取气，回响与正身伤害齐结，追击分身随后。映像只响一次。</p>' +
+      (imprint && !canMark ? '<p class="warning">把回响排到源器发动之后，或换一件已上阵的源器。</p>' : '') + '</fieldset>');
+}
+
 function drawWorld() {
+  if (tab === 'sect' || tab === 'rift' || frontierTrial()) { drawFrontier(); return; }
   const home = tab === 'home';
   const ending = campaign.conclusion;
   const step = journeyStep(campaign);
@@ -537,7 +740,7 @@ function drawWorld() {
 
 const beatName = turn => '第' + (chars[turn - 1] ?? turn) + '息';
 const beatPosition = (turn, size) => '第' + Math.ceil(turn / size) + '周 · 第' + ((turn - 1) % size + 1) + '格';
-const THREATS = new Set(['reeds', 'gulp', 'cut', 'gale', 'gust', 'needle', 'surge', 'rift', 'hollow']);
+const THREATS = new Set(['reeds', 'gulp', 'cut', 'gale', 'gust', 'needle', 'surge', 'rift', 'hollow', 'seam', 'flood']);
 
 function dangerLabel(arena, size) {
   const [start, end] = arena.danger;
@@ -576,14 +779,15 @@ function wheel(formation, forecast) {
       const blocked = tx?.missing ? '差' + tx.missing + '气' : tx?.type === 'sealed' ? '受封' :
         tx?.type === 'empty' ? (cell?.follow ? '待蓄势' : '无响应') : '';
       const detail = economy + (blocked ? ' · ' + blocked : tx ? ' · 余' + tx.qi : '');
-      const extra = echo ? (triggers?.some(event => event.power === 'echo' && !event.missed) ? '分身应时' : '分身待应') :
+      const magicHere = triggers?.find(event => ['field','imprint','lineage'].includes(event.power) && event.timing !== 'mark');
+      const extra = magicHere ? ({ field:'领域', imprint:magicHere.missed ? '回响未成' : '虚位回响', lineage:'传承' })[magicHere.power] : echo ? (triggers?.some(event => event.power === 'echo' && !event.missed) ? '分身应时' : '分身待应') :
         bond ? '本命' : blocked ? '余' + tx.qi + '气' : next?.missing ? '次周差' + next.missing + '气' :
         spirit && item?.cost === 1 ? '已是最低1气' : '';
       const secondary = extra ? '<small' + (!blocked && next?.missing ? ' class="warning"' : '') + '>' + extra + '</small>' : '';
       const emerging = growthFrom != null && index >= growthFrom;
       return '<button type="button" class="slot ' + (dangerous ? 'danger ' : '') + (id ? '' : 'empty ') +
         (spirit ? 'spirit-slot ' : '') + (emerging ? 'slot-awaken ' : '') +
-        (echo || bond ? 'realm-slot ' : '') +
+        (echo || bond || magicHere ? 'realm-slot ' : '') +
         (reviewed ? 'review-slot ' : '') +
         '" aria-pressed="' + active + '"' + (full ? ' style="grid-area:' + slots[index].join('/') + '"' : '') +
         ' data-action="slot" data-id="' + index + '" aria-label="第' + chars[index] + '格，' + name + '，' + detail + (spirit ? '，有聚灵印' : '') +
@@ -620,14 +824,14 @@ function relicFilterField(owned) {
 
 function powerForecast(forecast) {
   const rows = forecast?.first.flatMap((row, index) => row.powers.filter(event =>
-    ['bond', 'echo', 'sigil', 'volts'].includes(event.power ?? event.type))
+    ['bond', 'echo', 'field', 'imprint', 'lineage', 'terrain', 'sigil', 'volts'].includes(event.power ?? event.type))
     .map(event => '<li><time>' + beatName(index + 1) + '</time> ' + escapeText(event.text) + '</li>')).join('');
   return rows ? '<details class="prep-intel"><summary>查看首周触发预演</summary><ul class="power-forecast">' + rows + '</ul></details>' : '';
 }
 
 function realmTools(formation, forecast = null) {
   const journey = formation.journey;
-  if (!['gold', 'nascent'].includes(journey?.rank)) return '';
+  if (!REALM_RANKS.includes(journey?.rank)) return '';
   const choices = (entries, current) => entries.map(([value, label]) =>
     '<option value="' + value + '"' + (String(value) === String(current) ? ' selected' : '') + '>' + label + '</option>').join('');
   const relics = formation.board.filter(id => id && !ITEMS[id].single);
@@ -635,13 +839,14 @@ function realmTools(formation, forecast = null) {
     '<label>本命法器 <select data-setting="realm-bond">' + choices([['', '不设本命'], ...relics.map(id => [id, ITEMS[id].name])], journey.bond ?? '') +
     '</select></label><label>丹法 <select data-setting="realm-mode">' +
     choices([['breath', '回 2 气'], ['ward', '护体 14']], journey.mode) + '</select></label>' +
-    (journey.rank !== 'nascent' ? '' : '<label>分身 <select data-setting="realm-echo">' +
+    (journey.rank === 'gold' ? '' : '<label>分身 <select data-setting="realm-echo">' +
       choices([['', '不上阵'], ['guard', '护主 · 28 护体'], ['strike', '追击 · 37 伤害']], journey.echo?.kind ?? '') +
       '</select></label><label>时机 <select data-setting="realm-slot"' + (journey.echo ? '' : ' disabled') + '>' +
       choices(formation.board.map((_, index) => [index, beatName(index + 1)]), journey.echo?.slot ?? 3) + '</select></label>') + '</div>' +
     (journey.bond && !relics.includes(journey.bond) ? '<p>本命「' + ITEMS[journey.bond].name + '」未上阵，本局不触发。</p>' : '') +
-    '<p>本命首次成功出手即回应。' + (journey.rank === 'nascent' ?
-      '分身首周只动一次，正身先行气，再耗 1 气。护主挡本息，追击要等双方撑过本息第一轮伤害。' : '') + '</p>' +
+    '<p>本命首次成功出手即回应。' + (journey.rank !== 'gold' ?
+      '分身首周只动一次，正身先行气，再耗 1 气。护主先挡，追击待首轮伤害后双方仍存。' : '') + '</p>' +
+    highControls(formation, choices) +
     (forecast ? powerForecast(forecast) || '<p>本局首周无额外触发。</p>' : '') + '</div>';
 }
 
@@ -671,12 +876,13 @@ function drawPrep() {
   const count = formation.board.length;
   const advanced = trial?.kind === 'advanced';
   const journeyDemo = trial?.kind === 'journey';
-  const presets = Object.entries(journeyDemo ? journeyPresets(formation) : advanced ? TRIAL_PRESETS : presetsFor(formation))
+  const sandbox = frontierTrial();
+  const presets = Object.entries(journeyDemo || sandbox ? journeyPresets(formation) : advanced ? TRIAL_PRESETS : presetsFor(formation))
     .filter(([, preset]) => !boardError(preset.board, formation));
   const arena = arenaNow();
   const ward = encounter === 'rival' && campaign.rivalSawBell;
   const spirit = canAttune(formation);
-  const enemyForecast = LATE_ARENAS[encounter] ? forecast.first.filter(row => row.foe).map(({foe}) =>
+  const enemyForecast = (LATE_ARENAS[encounter] || frontierBattle()) ? forecast.first.filter(row => row.foe).map(({foe}) =>
     beatName(foe.turn) + ' ' + ITEMS[foe.item].name + (foe.type === 'cast' ? '' : '（落空）')).join(' · ') : '';
   drawStage(arena.place, (trial ? arena.name : (practice ? '洞府推演 · ' : '临战 · ') + arena.name),
     '对手 · ' + arena.foe + '　' + arena.hp + ' 气血' + (arena.guardHp ? ' · 前卫 ' + arena.guardHp : ''),
@@ -688,8 +894,8 @@ function drawPrep() {
   const controls = presets.map(([id, preset]) => actionButton('preset', preset.name, {
     id, kind: 'tag-button', pressed: formation.board.every((item, index) => item === preset.board[index]),
   })).join('');
-  side.innerHTML = '<div class="section-type">' + (journeyDemo ? '境界试玩 · 不写入年谱' : trial ? '试剑台 · 独立器囊' : (practice ? '无耗推演' : '斗法预备')) + ' · ' + arena.name + '</div>' +
-    (journeyDemo ? journeyTrials() : trial ? trialOpponents() : '') +
+  side.innerHTML = '<div class="section-type">' + (journeyDemo || sandbox ? '境界试玩 · 不写入年谱' : trial ? '试剑台 · 独立器囊' : (practice ? '无耗推演' : '斗法预备')) + ' · ' + arena.name + '</div>' +
+    (journeyDemo ? journeyTrials() : advanced ? trialOpponents() : '') +
     '<div class="prep-heading"><h2>' + chars[count - 1] + '格周天</h2>' + actionButton('guide', icon('book') + '斗法入门') + '</div>' +
     (growthFrom === null ? '' : '<p class="meridian-cue">' + growthText(count) + '</p>') +
     (intro ? '<p class="prep-intro">' + intro + '</p>' : '') +
@@ -709,9 +915,10 @@ function drawPrep() {
       actionButton('spirit', '聚灵印', { kind: 'tag-button', pressed: selectingSpirit }) +
       '<small>' + spiritStatus(formation) + '</small>' +
       (formation.spiritSlot == null ? '' : actionButton('spirit-clear', '撤印', { kind: 'quiet' })) + '</div>' : '') +
+    (activeLineage(formation) ? '<p class="site-notice">' + lineageLabel(activeLineage(formation)) + '</p>' : '') +
     (realmTools(formation, forecast) || powerForecast(forecast)) + '<div class="side-footer">' +
     actionButton('start', advanced ? '开阵试剑' : earlyBattle() ? '开始试手' : practice ? '开始推演' : '开阵斗法', { kind: 'primary', arrow: true }) +
-    actionButton('return', journeyDemo ? '退出境界试玩' : trial ? '离开试剑台' : '返回', { kind: 'quiet' }) + '</div>';
+    actionButton(sandbox ? 'frontier-back' : 'return', sandbox ? '返回后续试玩' : journeyDemo ? '退出境界试玩' : trial ? '离开试剑台' : '返回', { kind: 'quiet' }) + '</div>';
   growthFrom = null;
   const owned = (count === 2 ? ['twig'] : count === 3 ? ['twig', 'mirror'] : RELICS).filter(id => formation.inventory[id]);
   const filtered = owned.filter(id => !relicFilter || (relicFilter === 'equipped' ? formation.board.includes(id) : ITEMS[id].kind === relicFilter));
@@ -882,9 +1089,9 @@ function drawBattle() {
   const combos = currentEvents.filter(event => event.type === 'link' && event.side === 'you');
   const activeSlots = new Set(outcomes.filter(event => event.type === 'cast').map(event => event.slot));
   const linkedSlots = new Set(combos.flatMap(event => event.slots));
-  const powers = currentEvents.filter(event => event.side === 'you' && ['realm', 'sigil', 'volts'].includes(event.type));
+  const powers = currentEvents.filter(event => event.side === 'you' && ['realm', 'sigil', 'volts', 'terrain'].includes(event.type));
   for (const event of powers) if (!event.missed && event.slot != null) linkedSlots.add(event.slot);
-  const promotion = !trial && !battle.practice && battle.phase === 'win' && ({ steles:'金丹初成', hollowSky:'元婴出窍' })[encounter];
+  const promotion = !trial && !battle.practice && battle.phase === 'win' && promotionNames[encounter];
   const resultTitle = promotion || (battle.phase === 'win' ? '得胜' : battle.phase === 'draw' ? '两败而止' : '惜败');
   const alert = ended ? '' : upcomingThreat();
   const moment = !ended && battleMoment(battle);
@@ -919,8 +1126,9 @@ function drawBattle() {
         return option('replay-moment', event.turn, event.source + '「' + event.name + '」',
           event.target + ' · ' + unit + ' ' + event.amount + ' · 第' + event.turn + '息起' + (event.count > 1 ? ' · ' + event.count + '次' : ''));
       }).join('') + '</div></details>' : '';
-    const powerHistory = battle.events.filter(event => event.side === 'you' && ['realm', 'sigil', 'volts'].includes(event.type));
-    const powerLog = powerHistory.length && !localPlayback ? '<details class="growth-recap"><summary>境界与器法 · ' +
+    const powerHistory = battle.events.filter(event => event.type === 'terrain' ||
+      event.side === 'you' && ['realm', 'sigil', 'volts'].includes(event.type));
+    const powerLog = powerHistory.length && !localPlayback ? '<details class="growth-recap"><summary>境界与器法' + (frontierBattle() ? ' / 地势' : '') + ' · ' +
       powerHistory.length + ' 次结算</summary><div class="choice-list">' + powerHistory.map(event =>
       option('replay-moment', event.turn, beatName(event.turn), escapeText(event.text))).join('') + '</div></details>' : '';
     const recap = battleReview(battle, trial?.kind === 'replay' || localPlayback ? null : loadout());
@@ -928,21 +1136,22 @@ function drawBattle() {
     const openingReturn = encounter === 'lesson' ? '开第三格，试护身镜' : '开第四格，继续修行';
     const canRetry = trial?.kind !== 'replay' && !localPlayback;
     const slot = recap.slot;
-    const retryText = battle.phase === 'loss' && slot >= 0 ? '定位上局第' + chars[slot] + '格。' : '保留当前摆法。';
+    const riftFailed = frontierBattle() && !battle.practice && battle.phase !== 'win';
+    const retryText = riftFailed ? '无耗复盘。返回秘境可重开一条新路线。' : battle.phase === 'loss' && slot >= 0 ? '定位上局第' + chars[slot] + '格。' : '保留当前摆法。';
     side.innerHTML = '<div class="section-type">战后复盘 · ' + arena.name + '</div><h2>' + resultTitle + '</h2><p class="verse">' +
       escapeText(recap.text) + '</p>' + (recap.advice ? '<p class="recap-advice">' + escapeText(recap.advice) + '</p>' : '') +
       compareAttempts() + growthLog + powerLog +
       (canAdvance ? '<div class="result-notice">此处可立即换位重试，或继续开脉。</div>' :
-        '<div class="result-notice">' + (trial ? '试剑台 · 此局独立结算' : battle.practice ? '推演记录 · 无资源消耗' : escapeText(resultReward)) + '</div>') +
+        '<div class="result-notice">' + (frontierTrial() && resultReward ? escapeText(resultReward) : trial ? '此局独立结算' : battle.practice ? '推演记录 · 无资源消耗' : escapeText(resultReward)) + '</div>') +
       '<div class="action-list">' +
-      (canRetry ? option('retry', 'same', '换阵再试', retryText) : '') +
+      (canRetry ? option('retry', 'same', riftFailed ? '换阵推演' : '换阵再试', retryText) : '') +
       (!localPlayback && recap.turn > 0 ? option('replay-moment', recap.turn, '重看' + beatName(recap.turn), '回看本局转折。') : '') +
       (!localPlayback ? option('replay', 'same', '回放这一局', '用开场的阵型重演。') : '') +
       '</div>' + (trial?.kind === 'journey' ? journeyTrials() : trial?.kind === 'advanced' ? trialOpponents() : '') + '<div class="side-footer">' +
       (canAdvance ? actionButton('opening-next', openingTrial() && encounter === 'guard' ? '完成渡口试练' : openingReturn,
         { kind: 'primary', arrow: true }) : '') +
-      actionButton('return', localPlayback ? '返回原局复盘' : trial?.kind === 'journey' ? '退出境界试玩' :
-        trial ? '离开试剑台' : battle.practice ? '回洞府' : canAdvance ? '返回渡口' : '收阵返回',
+      actionButton(frontierTrial() && !localPlayback ? 'frontier-back' : 'return', frontierTrial() && !localPlayback ? '返回后续试玩' : localPlayback ? '返回原局复盘' : trial?.kind === 'journey' ? '退出境界试玩' :
+        trial ? '离开试剑台' : frontierBattle() ? '返回秘境' : battle.practice ? '回洞府' : canAdvance ? '返回渡口' : '收阵返回',
         { kind: canAdvance ? 'quiet' : 'primary', arrow: !canAdvance }) + '</div>';
   } else {
     const label = localPlayback?.turn ? '关键一息' : localPlayback || trial?.kind === 'replay' ? '原局回放' :
@@ -968,7 +1177,8 @@ function drawBattle() {
 
 function draw() {
   root.dataset.view = view;
-  root.toggleAttribute('data-late', Boolean((view === 'prep' || view === 'battle' || view === 'result') && LATE_ARENAS[encounter]));
+  root.toggleAttribute('data-frontier', view === 'world' && (tab === 'rift' || tab === 'sect' || frontierTrial()));
+  root.toggleAttribute('data-late', Boolean((view === 'prep' || view === 'battle' || view === 'result') && (LATE_ARENAS[encounter] || frontierBattle())));
   topbar();
   switch (view) {
     case 'title': drawTitle(); break;
@@ -1063,7 +1273,7 @@ guide.addEventListener('cancel', event => {
 });
 
 function retreatDialog(id) {
-  const cap = campaign.journey ? MAX_MONTHS : 720;
+  const cap = monthCap(campaign);
   if (!campaign.choice.essence || campaign.months >= cap) return;
   const span = id === 'next' ? (nextYear(campaign)-16)*12-campaign.months : Number(id);
   const months = Math.min(span,cap-campaign.months);
@@ -1089,9 +1299,9 @@ function menuDialog() {
   }
   if (trial || growthWalk) {
     const journey = trial?.kind === 'journey';
-    openDialog(journey ? '境界试玩' : growthWalk && !trial ? '雁回游历' : trial.kind === 'replay' ? '回放' : '试剑台',
+    openDialog(frontierTrial() ? '后续试玩' : journey ? '境界试玩' : growthWalk && !trial ? '雁回游历' : trial.kind === 'replay' ? '回放' : '试剑台',
       '<p>开阵后自动斗法。可暂停、加速，或退出回到原处。</p>',
-      (trial ? actionButton('return', journey ? '退出境界试玩' : '离开试剑台') : '') + actionButton('close', '收起', { kind: 'primary' }));
+      (trial ? actionButton('return', frontierTrial() ? '退出后续试玩' : journey ? '退出境界试玩' : '离开试剑台') : '') + actionButton('close', '收起', { kind: 'primary' }));
     return;
   }
   openDialog('存档与帮助',
@@ -1113,6 +1323,7 @@ function newDialog() {
 
 function beginNew() {
   campaign = newCampaign(lifeSeed());
+  sectPreview = null;
   battle = null;
   encounter = 'lesson';
   resultReward = '';
@@ -1130,6 +1341,7 @@ function beginNew() {
 function resumeGame(data = saved) {
   if (!data) return;
   campaign = data.campaign;
+  sectPreview = null;
   encounter = (Object.hasOwn(ARENAS, data.encounter) || data.encounter === 'guard') && !Object.hasOwn(TRIALS, data.encounter) ? data.encounter : 'lesson';
   practice = Boolean(data.practice);
   battle = data.battle?.id === encounter ? data.battle : null;
@@ -1149,7 +1361,7 @@ function resumeGame(data = saved) {
   sdk()?.lifecycle?.gameplayStart?.();
   const next = data.view === 'prep' && canBattle(campaign,encounter,practice) ? 'prep' :
     battle ? (battle.phase === 'playing' ? 'battle' : 'result') : 'world';
-  show(next, ['home','shop','story','routes','journal'].includes(data.tab) ? data.tab : 'story');
+  show(next, worldTabs.includes(data.tab) ? data.tab : 'story');
   scrollTop();
 }
 
@@ -1190,8 +1402,10 @@ function enterJourneyTrial(rank) {
 }
 
 function openPrep(id, usePractice, comparison = null, slot = null) {
-  if (trial ? (openingTrial() ? !isOpening(id) : trial.kind === 'journey' ? !['pass', 'lantern'].includes(id) :
-    !Object.hasOwn(TRIALS, id)) : !canBattle(campaign,id,usePractice)) return;
+  const access = frontierTrial() ? ['tideGate', 'lastFerry'].includes(id) || canBattle(loadout(), id, usePractice) :
+    trial?.kind === 'opening' ? isOpening(id) : trial?.kind === 'journey' ? ['pass', 'lantern'].includes(id) :
+    trial ? Object.hasOwn(TRIALS, id) : canBattle(campaign, id, usePractice);
+  if (!access) return;
   battle = null;
   retryFrom = comparison;
   reviewSlot = slot;
@@ -1203,7 +1417,7 @@ function openPrep(id, usePractice, comparison = null, slot = null) {
   relicFilter = '';
   logOpen = false;
   intelOpen = trial?.kind === 'advanced' || id === 'crane' || id === 'rival' ||
-    (Object.hasOwn(LATE_ARENAS, id) && matchMedia('(min-width: 761px)').matches);
+    ((Object.hasOwn(LATE_ARENAS, id) || Object.hasOwn(RIFT_ARENAS, id)) && matchMedia('(min-width: 761px)').matches);
   show('prep');
   scrollTop();
   if (slot !== null) {
@@ -1240,7 +1454,7 @@ function beginPlayback(fromCurrent = false) {
 
 function finishBattle() {
   const before = campaign.board.length;
-  resultReward = trial || localPlayback ? '' : settleBattle(campaign,battle);
+  resultReward = localPlayback || trial && !frontierTrial() ? '' : settleBattle(loadout(),battle);
   if (campaign.board.length !== before) growthFrom = before;
   sound.note(battle.phase === 'win' ? 660 : 124);
   show('result');
@@ -1405,9 +1619,10 @@ function applyPreset(id) {
     itemDetail = null;
   }
   const formation = loadout();
-  if ((trial?.kind === 'journey' || id.startsWith('late-')) &&
-    !applyJourneyPreset(formation, id.replace(/^late-/, ''), trial?.kind === 'journey')) return;
-  const preset = (trial?.kind === 'journey' ? journeyPresets(formation) : trial?.kind === 'advanced' ? TRIAL_PRESETS : presetsFor(formation))[id];
+  const realmTrial = trial?.kind === 'journey' || frontierTrial();
+  if (id !== 'clear' && (realmTrial || id.startsWith('late-')) &&
+    !applyJourneyPreset(formation, id.replace(/^late-/, ''), realmTrial)) return;
+  const preset = (realmTrial ? journeyPresets(formation) : trial?.kind === 'advanced' ? TRIAL_PRESETS : presetsFor(formation))[id];
   const board = id === 'clear' ? Array(formation.board.length).fill(null) : preset?.board;
   if (!board || boardError(board,formation)) return;
   formation.board = board.slice();
@@ -1430,10 +1645,10 @@ function exportSave() {
 }
 
 async function copyReplay() {
-  const { id, rules, limit, guardHp, ward, swarmSize, path, mastery, response, stoneLife, swordEdge, tactic, growth, progression, realm, foeStartQi } = battle;
+  const { id, rules, limit, guardHp, ward, swarmSize, path, mastery, response, stoneLife, swordEdge, tactic, growth, progression, realm, foeStartQi, terrain, risk, lineage } = battle;
   const initial = team => ({ maxHp: team.maxHp, board: team.board, spiritSlot: team.spiritSlot });
   const text = JSON.stringify({ format: 'shanzhong-replay-v1', battle: {
-    id, rules, limit, guardHp, ward, swarmSize, path, mastery, response, stoneLife, swordEdge, tactic, growth, progression, realm, foeStartQi,
+    id, rules, limit, guardHp, ward, swarmSize, path, mastery, response, stoneLife, swordEdge, tactic, growth, progression, realm, foeStartQi, terrain, risk, lineage,
     you: initial(battle.you), foe: initial(battle.foe),
   } });
   try {
@@ -1465,10 +1680,13 @@ function playCopiedReplay() {
       id: encounter, rules: number(record.rules, CURRENT_BATTLE_RULES), limit: number(record.limit, 32) || arenaFor(encounter, loadout).max,
       guardHp: number(record.guardHp, 100) || undefined, ward: Boolean(record.ward),
       swarmSize: Math.max(2, number(record.swarmSize, 3)), path: Object.hasOwn(PATHS, record.path) ? record.path : 'sword',
-      mastery: number(record.mastery, 60), response: record.response === 'recall' ? 'recall' : null,
+      mastery: number(record.mastery, 1000), response: record.response === 'recall' ? 'recall' : null,
       stoneLife: number(record.stoneLife, 10), swordEdge: number(record.swordEdge, 6), tactic: record.tactic === 'flank' ? 'flank' : 'guard',
       growth: record.rules >= 5 ? restoreBattleGrowth(record.growth, record.path) : null,
       realm: record.rules >= 6 ? restoreBattleRealm(record.realm, record.you.board) : null,
+      lineage: record.rules >= 7 ? restoreLineage(record.lineage) : null,
+      terrain: record.rules >= 7 && RIFT_ARENAS[encounter]?.style === record.terrain ? record.terrain : null,
+      risk: number(record.risk, 8),
       foeStartQi: record.rules >= 6 ? number(record.foeStartQi, 4, 2) : 2,
       progression: loadout.progression,
       you: { ...record.you, spiritSlot: Number.isInteger(record.you.spiritSlot) ? record.you.spiritSlot : null },
@@ -1502,7 +1720,7 @@ function finishFoundation() {
 }
 
 function retry() {
-  const repeatPractice = practice || (!earlyBattle() && battle.phase === 'win');
+  const repeatPractice = practice || (!earlyBattle() && battle.phase === 'win') || Boolean(frontierBattle() && !canBattle(loadout(), encounter));
   const slot = battle.phase !== 'win' ? battleReview(battle, loadout()).slot : null;
   openPrep(encounter, repeatPractice, battleSummary(battle), slot >= 0 ? slot : null);
 }
@@ -1537,14 +1755,15 @@ function goBack() {
   }
   if (trial) {
       if (modal.open) modal.close();
-    const leavingJourney = trial.kind === 'journey';
+    const entryAction = frontierTrial() ? 'frontier-trial' : trial.kind === 'journey' ? 'journey-trial' : 'trial';
     ({ view, encounter, battle, practice, resultReward, speed, paused, selected, itemDetail, intelOpen, logOpen, growthFrom, retryFrom, reviewSlot, relicFilter } = trial.returnTo);
+    tab = trial.returnTo.tab ?? tab;
     trial = null;
     sound.setPaused(paused);
     warning = '';
     draw();
     scrollTop();
-    const entry = view === 'title' ? stage.querySelector('[data-action="' + (leavingJourney ? 'journey-trial' : 'trial') + '"]') : $('#world-trial');
+    const entry = view === 'title' ? stage.querySelector('[data-action="' + entryAction + '"]') : $('#world-trial');
     entry?.focus({ preventScroll: true });
     return;
   }
@@ -1554,7 +1773,7 @@ function goBack() {
   reviewSlot = null;
   paused = false;
   sound.setPaused(false);
-  show('world',wasPractice ? 'home' : 'story');
+  show('world', frontierBattle() ? 'rift' : wasPractice ? 'home' : 'story');
   scrollTop();
 }
 
@@ -1568,7 +1787,59 @@ const commands = {
   'new-prompt': newDialog,
   new() { modal.close(); beginNew(); },
   continue() { resumeGame(); },
-  tab(id) { show('world',id); focusAction('tab',id); },
+  tab(id) { if (worldTabs.includes(id) || frontierTrial() && id === 'lab') { show('world',id); focusAction('tab',id); } },
+  'frontier-trial'() { openDialog('快试后续篇', '<p>借用八格器囊。可先择宗、取一张已办妥的委托试传承，再进任一秘境或直试两种境界。退出即回原处。</p>',
+    actionButton('frontier-enter', '进入后续试玩', { kind:'primary' }) + actionButton('close', '返回')); },
+  'frontier-enter': enterFrontierTrial,
+  'frontier-back'() { battle = null; paused = false; sound.setPaused(false); show('world', frontierBattle() ? 'rift' : 'lab'); scrollTop(); },
+  'frontier-demo'(id) {
+    if (!frontierTrial() || !['spirit', 'void'].includes(id)) return;
+    const current = loadout();
+    current.journey.rank = id;
+    applyJourneyPreset(current, 'thunder', true);
+    Object.assign(current, id === 'spirit' ?
+      { board:[null,'hive','stone',null,null,null,'coil','bolt'], spiritSlot:1 } :
+      { board:[null,'bolt','coil',null,'hive','pin',null,null], spiritSlot:1 });
+    Object.assign(current.journey, id === 'spirit' ?
+      { bond:'hive', mode:'breath', echo:{ slot:3, kind:'strike' }, field:{ slot:1, kind:'ward' } } :
+      { bond:'bolt', mode:'breath', echo:{ slot:1, kind:'strike' }, field:{ slot:4, kind:'ward' }, imprint:{ item:'pin', slot:7 } });
+    openPrep(id === 'spirit' ? 'tideGate' : 'lastFerry', true);
+  },
+  beyond() { if (continueBeyond(campaign)) { show('world', 'story'); scrollTop(); } },
+  'port-ending'() { if (campaign.done.lantern) openDialog('灯下归来', '<p>桨柄上仍有十六岁刻下的那道痕。你把余下灯火留给后来人。</p>',
+    actionButton('close', '合上年谱', { kind:'primary' })); },
+  'sect-preview'(id) { if (Object.hasOwn(SECTS, id)) { sectPreview = id; drawWorld(); focusAction('sect-preview', id); } },
+  'sect-join'(id) {
+    const current = worldLoadout();
+    if (!Object.hasOwn(SECTS, id)) return;
+    if (current.frontier?.sect && !modal.open) {
+      openDialog('改投' + SECTS[id].name, '<p>转门需 4 灵石。未申领的委托会交还；旧门身份、门功和已学传承保留，再入旧门后可继续使用。</p>',
+        actionButton('sect-join', '付 4 石改投', { id, kind:'primary' }) + actionButton('close', '再想一想'));
+      return;
+    }
+    if (joinSect(current, id)) {
+      modal.close();
+      show('world', 'sect');
+      announce('已拜入' + SECTS[id].name + '。');
+    }
+  },
+  commission(id) { if (takeCommission(worldLoadout(), id)) { show('world', 'sect'); announce('已领取委托。'); } },
+  'sect-claim'() { const text = claimCommission(worldLoadout()); if (text) { show('world', 'sect'); announce(text); } },
+  'sect-exchange'() { if (exchangeSectSand(worldLoadout())) { show('world', 'sect'); announce('铭砂 +1。'); } },
+  'sect-learn'() { if (learnLineage(worldLoadout())) { show('world', 'sect'); announce('传承已习得，可在布阵中预演。'); } },
+  'sect-trial-credit'() {
+    const current = worldLoadout();
+    if (frontierTrial() && takeCommission(current, 'survey')) { current.frontier.commission.ready = true; show('world', 'sect'); }
+  },
+  'rift-start'(id) { if (enterRift(worldLoadout(), id)) { show('world', 'rift'); scrollTop(); } },
+  'rift-node'(id) {
+    const current = worldLoadout();
+    if (!chooseRiftNode(current, id)) return;
+    const next = riftEncounter(current);
+    if (next) openPrep(next, false);
+    else { show('world', 'rift'); focusAction('rift-node', riftOptions(current)[0]?.id); }
+  },
+  'rift-leave'() { const text = leaveRift(worldLoadout()); if (text) { show('world', 'rift'); announce(text); scrollTop(); } },
   'import-save'() { $('#save-import')?.click(); },
   'export-save': exportSave,
   'copy-replay': copyReplay,
@@ -1725,6 +1996,10 @@ document.addEventListener('change',async event => {
     else if (key === 'echo') tuneJourney(formation, 'echo', target.value ?
       { kind:target.value, slot:formation.journey.echo?.slot ?? 3 } : null);
     else if (key === 'slot') tuneJourney(formation, 'echo', { ...formation.journey.echo, slot:Number(target.value) });
+    else if (key === 'field') tuneJourney(formation, 'field', target.value ? { kind:target.value, slot:formation.journey.field?.slot ?? 1 } : null);
+    else if (key === 'field-slot') tuneJourney(formation, 'field', { ...formation.journey.field, slot:Number(target.value) });
+    else if (key === 'imprint') tuneJourney(formation, 'imprint', target.value ? { item:target.value, slot:formation.journey.imprint?.slot ?? 7 } : null);
+    else if (key === 'imprint-slot') tuneJourney(formation, 'imprint', { ...formation.journey.imprint, slot:Number(target.value) });
     else tuneJourney(formation, key, target.value || null);
     if (view === 'prep') drawPrep();
     else worldDock();
@@ -1800,15 +2075,19 @@ const art = createScenery($('#landscape'),now => {
   const shown = view === 'prep' || active ? encounter : null;
   const progress = active ? playbackProgress(now) : 1;
   const events = active && active.turn && (view === 'battle' || progress < 1) ? active.events.filter(event => event.turn === active.turn) : [];
-  const late = shown && LATE_ARENAS[shown];
+  const late = shown && (LATE_ARENAS[shown] || RIFT_ARENAS[shown]);
   const step = view === 'world' && campaign.foundation && ['story','journal'].includes(tab) ? journeyStep(campaign) : null;
   const scene = late ? ({ lanternTide:'lantern', lanternMoon:'hollowSky' }[shown] ?? shown) :
-    step ? step.arena ?? (step.style === 'gold' ? 'steles' : campaign.done.lantern ? 'lantern' : 'hollowSky') : null;
+    view === 'world' && tab === 'sect' ? (sectPreview ?? worldLoadout().frontier?.sect ?? 'fen') :
+    view === 'world' && tab === 'rift' ? (worldLoadout().frontier?.run?.kind ?? journeyStep(worldLoadout())?.rift ?? 'marsh') :
+    view === 'world' && tab === 'lab' ? 'tideGate' :
+    step ? step.arena ?? step.rift ?? ({ spirit:'weave', void:'lastFerry', gold:'steles' }[step.style] ??
+      (campaign.done.lantern ? 'lantern' : 'hollowSky')) : null;
   return {
     opening: view === 'title', year: trial ? 16 : age(campaign),
     place: scene ?? (trial ? 'trial' : shown && arenaNow().place === '药谷' ? 'valley' : view === 'world' && tab === 'home' ? 'home' : 'ferry'),
     journeyEnemy: late ? scene : null, journeyGuard: late?.guardHp,
-    promotion: view === 'result' && !active.practice && active.phase === 'win' && ['steles','hollowSky'].includes(shown) ? shown : null,
+    promotion: view === 'result' && !active.practice && active.phase === 'win' && promotionNames[shown] ? shown : null,
     encounter: shown, rivalGuard: shown === 'rival' && loadout().progression, battle: active, progress, events, paused: Boolean(active && paused), time: pauseAt,
   };
 });
@@ -1843,6 +2122,7 @@ function getState() {
     board:loadout().board.slice(), spiritSlot:loadout().spiritSlot ?? null, trial: Boolean(trial), medicine:campaign.medicine, foundation:campaign.foundation, nurture:campaign.nurture.hive,
     encounter, beat:battle?.turn || 0, playerHp:battle?.you.hp ?? null, enemyHp:battle?.foe.hp ?? null,
     realm:loadout().journey?.rank ?? null,
+    sect:loadout().frontier?.sect ?? null, rift:loadout().frontier?.run ?? null,
   };
 }
 

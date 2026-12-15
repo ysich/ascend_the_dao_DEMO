@@ -527,3 +527,46 @@ dialog .actions-row { margin-top: 13px; }
   .realm-controls select, [data-setting="relic-filter"] { min-height: 44px; }
   .realm-controls label { font-size: 13px; }
 }
+
+/* Realm controls and the expedition map use the existing game HUD palette. */
+.opening-extras { margin-top: 10px; max-width: 440px; }
+.opening-extras summary { cursor: pointer; min-height: 35px; width: fit-content; color: inherit; }
+.opening-extras .actions-row { gap: 5px; }
+.opening-extras .secondary { min-height: 34px; padding: 5px 9px; font-size: 12px; }
+.realm-high { min-width: 0; margin: 12px 0 0; padding: 6px 0 0; border: 0; border-top: 1px solid var(--rim); }
+.realm-high legend { color: var(--gold); padding: 0 6px 0 0; font-weight: 700; }
+.realm-high legend .icon { vertical-align: middle; margin-inline-end: 4px; }
+.realm-high .warning { color: var(--red); }
+.site-grid.two { grid-template-columns: repeat(2, minmax(0,1fr)); }
+[data-frontier] .stage { min-height: clamp(235px,32vw,418px); }
+.frontier-panel > .subtle, .frontier-panel > .actions-row, .frontier-panel > .dock-header { margin-top: 12px; }
+.frontier-panel .dock-header { flex-wrap: wrap; }
+.frontier-panel .option small { font-size: 12px; }
+.frontier-panel .place-tabs .last { margin-left: 0; }
+.sect-tabs button { min-width: 0; }
+.sect-tabs button[aria-pressed="true"] { color: var(--gold); background: var(--ink); }
+.frontier-detail { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: start; gap: 15px; margin-block: 14px; }
+.frontier-detail p, .rift-entry p { margin: 4px 0; color: var(--muted); }
+.sect-mark { background: var(--ink); color: var(--jade); border-radius: 50%; padding: 12px; }
+.sect-mark .icon { display: flex; }
+.sect-mark svg { width: 34px; height: 34px; }
+.rift-entry { background: var(--tonal); padding: 13px; border-radius: 7px; display: flex; flex-direction: column; align-items: start; }
+.rift-entry .primary { margin-top: auto; }
+.rift-entry p:last-of-type { margin-bottom: 9px; }
+.rift-map { list-style: none; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14px; margin: 0 0 12px; padding: 0; }
+.rift-map li { min-width: 0; position: relative; display: grid; grid-template-rows: min-content 1fr; gap: 5px; }
+.rift-map li:not(:last-child)::after { content: ''; position: absolute; width: 14px; height: 1px; background: var(--jade);
+  opacity: .4; inset: 55% -14px auto auto; }
+.rift-map li > div { display: grid; gap: 4px; }
+.map-step { font-size: 12px; color: var(--muted); }
+.map-node { display: flex; align-items: center; gap: 4px; color: var(--muted); padding: 5px 7px; background: var(--ink); border-radius: 5px; font-size: 12px; }
+.map-node.taken, .rift-map [aria-current="step"] .map-node { color: var(--gold); background: var(--tonal); }
+.map-node svg { width: 14px; height: 14px; }
+@media (max-width: 760px) {
+  .frontier-panel .place-tabs { flex-wrap: wrap; }
+  .frontier-panel .site-grid.three:not(.sect-tabs), .frontier-panel .site-grid.two { grid-template-columns: minmax(0,1fr); }
+  .rift-map { gap: 6px; }
+  .rift-map li:not(:last-child)::after { width: 6px; right: -6px; }
+  .map-node { align-items: start; flex-direction: column; padding: 5px; }
+  .opening-extras { max-width: 100%; }
+}

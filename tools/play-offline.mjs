@@ -352,6 +352,7 @@ try {
   await mobile.goto(url);
   await layout(mobile,'390×844 touch title');
   const original = await mobile.evaluate(() => localStorage.getItem('shanzhong-yijiazi-chronicle-v1'));
+  await mobile.tap('.opening-extras summary');
   await mobile.tap(selector('opening-trial'));
   await mobile.tap(selector('preset','breathe'));
   await mobile.tap(selector('mute'));

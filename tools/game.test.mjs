@@ -7,6 +7,8 @@ import {
   reviewBattle, runBattle, runSelfTests, settleBattle, setup, startBattle, stepBattle, validateAction, viewFor,
   applyJourneyPreset, continueJourney, ITEMS, JOURNEY_PRESETS, journeyStep, learnNewPath, NEW_RELICS, newJourneyTrial,
   restoreBattleRealm, restoreJourney, tuneJourney, walkJourney,
+  RIFTS, SECTS, exchangeSectSand, patrolTarget, activeLineage, chooseRiftNode, claimCommission, continueBeyond, enterRift, entryFee, joinSect, learnLineage,
+  leaveRift, newFrontierTrial, restoreFrontier, riftEncounter, riftMap, riftOptions, riftVault, sectRank, takeCommission,
 } from '../logic.js';
 
 function firstEnding() {
@@ -874,4 +876,287 @@ test('printed forecast agrees with growth, attunement, charge, a spent talisman 
   assert.equal(forecast.next[2].type, 'qi');
   assert.equal(forecast.next[2].amount, 2);
   assert.deepEqual(finish(replayBattle(battle)).history, battle.history);
+});
+
+const saveRoundTrip = campaign => {
+  const loaded = JSON.parse(JSON.stringify(campaign));
+  restoreGrowth(loaded);
+  restoreJourney(loaded);
+  restoreFrontier(loaded);
+  return loaded;
+};
+
+function fieldPlan(campaign, board, spiritSlot, bond, mode, echo, field, imprint) {
+  assert.equal(boardError(board, campaign), '');
+  campaign.board = board;
+  campaign.spiritSlot = spiritSlot;
+  campaign.tactic = 'flank';
+  assert.ok(tuneJourney(campaign, 'bond', bond));
+  assert.ok(tuneJourney(campaign, 'mode', mode));
+  assert.ok(tuneJourney(campaign, 'echo', { kind:echo[0], slot:echo[1] }));
+  if (field) assert.ok(tuneJourney(campaign, 'field', { kind:field[0], slot:field[1] }));
+  if (imprint) assert.ok(tuneJourney(campaign, 'imprint', { item:imprint[0], slot:imprint[1] }));
+}
+
+function liveWin(campaign, id) {
+  assert.ok(canBattle(campaign,id), id);
+  const battle = finish(startBattle(id,campaign));
+  assert.equal(battle.phase,'win', id + ' at ' + age(campaign) + ' with foe hp ' + battle.foe.hp);
+  const result = settleBattle(campaign,battle);
+  assert.ok(result);
+  assert.equal(settleBattle(campaign,battle),'');
+  return battle;
+}
+
+test('both choices in each new volume support the complete journey, rematches and a save round trip', () => {
+  for (const route of ['river','ridge']) {
+    let campaign = firstEnding();
+    const oldEnding = structuredClone(campaign.conclusion);
+    assert.ok(continueJourney(campaign));
+    assert.ok(walkJourney(campaign, 'river'));
+    assert.ok(applyJourneyPreset(campaign,'swarm'));
+    campaign.tactic = 'flank';
+    for (const id of ['steles','pass','hollowSky','lantern']) {
+      if (id === 'hollowSky') assert.ok(walkJourney(campaign,'river'));
+      liveWin(campaign,id);
+    }
+    campaign = saveRoundTrip(campaign);
+    assert.equal(journeyStep(campaign).title,'灯下归来');
+    assert.ok(continueBeyond(campaign));
+    assert.equal(continueBeyond(campaign),false);
+    assert.ok(walkJourney(campaign,route));
+    assert.equal(journeyStep(campaign).rift,'marsh');
+    assert.ok(joinSect(campaign,'fen'));
+    const ferryFavor = campaign.favor;
+    assert.ok(takeCommission(campaign,'survey'));
+    assert.ok(enterRift(campaign,'marsh'));
+    assert.ok(chooseRiftNode(campaign,'loot'));
+    assert.ok(chooseRiftNode(campaign,route === 'river' ? 'rest' : 'omen'));
+    assert.match(leaveRift(campaign),/苇井水纹/);
+    assert.match(claimCommission(campaign),/门功 \+3/);
+    assert.ok(learnLineage(campaign));
+    assert.equal(campaign.favor,ferryFavor);
+    const original = campaign.board;
+    campaign.board = Array(8).fill(null);
+    const failure = finish(startBattle('weave',campaign));
+    assert.notEqual(failure.phase,'win');
+    const before = campaign.months;
+    settleBattle(campaign,failure);
+    assert.equal(campaign.months,before + 3);
+    campaign.board = original;
+    fieldPlan(campaign,['hive',null,null,'mirror',null,'drum','tide',null],2,'tide','ward',['guard',3]);
+    liveWin(campaign,'weave');
+    campaign = saveRoundTrip(campaign);
+    assert.equal(campaign.journey.rank,'spirit');
+    fieldPlan(campaign,[null,'hive','mirror',null,'tide','stone',null,null],0,'mirror','breath',['guard',2],['breath',5]);
+    const fieldBattle = liveWin(campaign,'tideGate');
+    assert.deepEqual(fieldBattle.events.filter(event => event.power === 'field').map(event => event.turn),[6,7,8]);
+    assert.ok(walkJourney(campaign,route));
+    assert.ok(enterRift(campaign,'stars'));
+    for (const node of ['loot','rest','loot','boss']) assert.ok(chooseRiftNode(campaign,node));
+    campaign = saveRoundTrip(campaign);
+    assert.equal(riftEncounter(campaign),'starsLord');
+    fieldPlan(campaign,['hive',null,'stone',null,null,null,'tide','drum'],3,'stone','breath',['strike',3],['ward',1]);
+    assert.ok(liveWin(campaign,'starsLord').events.some(event => event.type === 'terrain'));
+    fieldPlan(campaign,['stone',null,'drum','hive',null,null,null,'moon'],0,'stone','breath',['guard',1],['ward',5]);
+    liveWin(campaign,'seamGate');
+    campaign = saveRoundTrip(campaign);
+    assert.equal(campaign.journey.rank,'void');
+    fieldPlan(campaign,['cloak','stone',null,null,null,'hive',null,'mirror'],1,'mirror','breath',['guard',2],['breath',1],['cloak',7]);
+    const last = liveWin(campaign,'lastFerry');
+    assert.equal(last.events.filter(event => event.power === 'imprint' && event.amount).length,1);
+    assert.deepEqual(finish(replayBattle(last)).events,last.events);
+    assert.ok(age(campaign) > 370);
+    assert.deepEqual(campaign.conclusion,oldEnding);
+    assert.ok(canBattle(campaign,'lanternTide'));
+    fieldPlan(campaign,['stone',null,'hive',null,null,'cloak',null,'drum'],2,'drum','breath',['strike',6],['breath',5],['cloak',7]);
+    liveWin(campaign,'finalSky');
+    const best = structuredClone(campaign.frontier.best.finalSky);
+    const stones = campaign.stones;
+    liveWin(campaign,'finalSky');
+    assert.equal(campaign.stones,stones + 1);
+    assert.deepEqual(campaign.frontier.best.finalSky,best);
+  }
+});
+
+test('all three sects accept the same path, reward two distinct contracts and retain paid records after switching', () => {
+  const signatures = new Set();
+  for (const id of Object.keys(SECTS)) {
+    const campaign = newFrontierTrial();
+    const { favor, path } = campaign;
+    assert.ok(joinSect(campaign,id));
+    assert.equal(sectRank(campaign.frontier.houses[id]),'记名');
+    assert.equal(entryFee(campaign,'marsh'),id === 'fen' ? 0 : 2);
+    assert.ok(takeCommission(campaign,'survey'));
+    assert.ok(enterRift(campaign,'marsh'));
+    assert.ok(chooseRiftNode(campaign,'loot'));
+    assert.ok(chooseRiftNode(campaign,'rest'));
+    assert.equal(riftVault(campaign.frontier.run).risk,0);
+    assert.ok(leaveRift(campaign));
+    assert.ok(claimCommission(campaign));
+    assert.equal(claimCommission(campaign),'');
+    assert.equal(takeCommission(campaign,'survey'),false);
+    assert.ok(learnLineage(campaign));
+    const battle = runBattle('lastFerry',campaign);
+    const event = battle.events.find(entry => entry.power === 'lineage');
+    assert.ok(event);
+    signatures.add(event.text.split(' ')[0]);
+    assert.ok(takeCommission(campaign,'duel'));
+    assert.ok(enterRift(campaign,'marsh'));
+    assert.ok(chooseRiftNode(campaign,'duel'));
+    assert.ok(liveWin(campaign,'marshGuard'));
+    assert.ok(leaveRift(campaign));
+    assert.ok(claimCommission(campaign));
+    assert.equal(sectRank(campaign.frontier.houses[id]),'内门');
+    assert.equal(activeLineage(campaign).deep,true);
+    const other = Object.keys(SECTS).find(candidate => candidate !== id);
+    const balance = campaign.stones;
+    assert.ok(joinSect(campaign,other));
+    assert.equal(campaign.stones,balance - 4);
+    assert.equal(activeLineage(campaign),null);
+    assert.ok(joinSect(campaign,id));
+    assert.equal(campaign.stones,balance - 8);
+    assert.equal(activeLineage(campaign).deep,true);
+    assert.equal(campaign.path,path);
+    assert.equal(campaign.favor,favor);
+  }
+  assert.equal(signatures.size,3);
+});
+
+test('expedition choices survive serialization across 32 seeds per region and the next run uses a fresh seed', () => {
+  for (const kind of Object.keys(RIFTS)) {
+    const variation = new Set();
+    for (let i=0;i<32;i++) {
+      const campaign = newFrontierTrial();
+      campaign.growth.seed = 'rift-check-' + i;
+      assert.ok(enterRift(campaign,kind));
+      const first = campaign.frontier.run.seed;
+      const map = riftMap(campaign.frontier.run);
+      variation.add(JSON.stringify(map));
+      assert.ok(chooseRiftNode(campaign,'loot'));
+      const outcome = riftVault(campaign.frontier.run);
+      const loaded = structuredClone(campaign);
+      restoreFrontier(loaded);
+      assert.deepEqual(riftOptions(loaded),riftOptions(campaign));
+      assert.deepEqual(riftVault(loaded.frontier.run),outcome);
+      assert.ok(chooseRiftNode(loaded,i % 2 ? 'rest':'omen'));
+      const stakes = riftVault(loaded.frontier.run);
+      assert.ok(stakes.stones > 0);
+      assert.ok(i % 2 ? stakes.risk < outcome.risk : stakes.risk > outcome.risk);
+      const balance = loaded.stones;
+      assert.ok(leaveRift(loaded));
+      assert.equal(loaded.stones,balance + stakes.stones);
+      assert.equal(leaveRift(loaded),'');
+      assert.ok(enterRift(loaded,kind));
+      assert.notEqual(loaded.frontier.run.seed,first);
+    }
+    assert.ok(variation.size >= 22);
+  }
+});
+
+test('failure loses the unsettled bag, copied replays pay nothing, and a boss grants its first bonus only once', () => {
+  const campaign = newFrontierTrial();
+  const plan = campaign.board;
+  assert.ok(enterRift(campaign,'marsh'));
+  assert.ok(chooseRiftNode(campaign,'loot'));
+  assert.ok(chooseRiftNode(campaign,'omen'));
+  assert.ok(chooseRiftNode(campaign,'duel'));
+  campaign.board = Array(8).fill(null);
+  const before = campaign.stones;
+  const lost = finish(startBattle('marshGuard',campaign));
+  assert.notEqual(lost.phase,'win');
+  assert.match(settleBattle(campaign,lost),/宝囊散落/);
+  assert.equal(campaign.stones,before);
+  assert.equal(campaign.frontier.run,null);
+  assert.equal(campaign.frontier.marshSeal,false);
+  campaign.board = plan;
+  let stale;
+  for (const first of [true,false]) {
+    assert.ok(enterRift(campaign,'marsh'));
+    for (const node of ['loot','rest','loot','boss']) assert.ok(chooseRiftNode(campaign,node));
+    if (stale) assert.equal(settleBattle(campaign,{ ...stale, settled:false }),'');
+    const expected = campaign.stones + riftVault(campaign.frontier.run).stones + (first ? 10 : 5);
+    const battle = liveWin(campaign,'marshLord');
+    assert.equal(campaign.stones,expected);
+    assert.equal(campaign.frontier.marshSeal,true);
+    assert.equal(campaign.frontier.cleared.marsh,true);
+    assert.equal(settleBattle(campaign,finish(replayBattle(battle))),'');
+    stale = battle;
+  }
+});
+
+test('imprint and clone spend the same qi pool, preserve simultaneous results and never record a recursive cast', () => {
+  const campaign = newFrontierTrial();
+  campaign.board = ['twig','vine','tide',null,null,null,null,null];
+  campaign.spiritSlot = null;
+  fieldPlan(campaign,campaign.board,null,null,'breath',['guard',2],null,['twig',2]);
+  let battle = startBattle('lastFerry',campaign);
+  for (let i=0;i<3;i++) stepBattle(battle);
+  const cast = battle.events.filter(event => event.power === 'imprint');
+  assert.deepEqual(cast.map(event => Boolean(event.missed)),[false,true]);
+  assert.equal(battle.events.some(event => event.power === 'echo' && event.missed),true);
+  fieldPlan(campaign,['twig',null,null,null,null,null,null,null],null,null,'breath',['guard',2],['breath',0],['twig',2]);
+  battle = startBattle('lastFerry',campaign);
+  battle.foe.board = [null,null,'seam',null,null,null,null,null];
+  battle.foe.units = [];
+  stepBattle(battle);
+  stepBattle(battle);
+  battle.you.hp = 1;
+  battle.foe.hp = 1;
+  stepBattle(battle);
+  assert.equal(battle.phase,'draw');
+  assert.equal(battle.reason,'double');
+  assert.equal(battle.events.filter(event => event.type === 'cast' && event.item === 'twig').length,1);
+  assert.equal(battle.events.filter(event => event.power === 'imprint' && event.amount).length,1);
+  const second = runBattle('lastFerry',campaign);
+  assert.equal(second.events.filter(event => event.power === 'imprint' && event.timing === 'mark').length,1);
+  const after = finish(replayBattle(second));
+  assert.deepEqual(after.events,second.events);
+});
+
+test('a failed opening domain does not charge later, and one-beat realm wards expire independently of mirror', () => {
+  const campaign = newFrontierTrial();
+  fieldPlan(campaign,['twig','vine',null,null,null,null,null,null],null,null,'breath',['strike',0],['ward',1],['twig',3]);
+  const missed = runBattle('lastFerry',campaign).events.filter(event => event.power === 'field');
+  assert.equal(missed.length,1);
+  assert.ok(missed[0].missed);
+  fieldPlan(campaign,['mirror',null,null,null,null,null,null,null],null,null,'breath',['guard',7],['ward',0],['mirror',1]);
+  const live = startBattle('lastFerry',campaign);
+  for (let i=0;i<4;i++) stepBattle(live);
+  assert.equal(live.you.pulseWard,0);
+  assert.deepEqual(live.events.filter(event => event.power === 'field').map(event => event.turn),[1,2,3]);
+});
+
+test('inner disciples alternate repeatable patrols and can spend the earned balance after reload', () => {
+  const campaign = newFrontierTrial();
+  assert.ok(joinSect(campaign,'ridge'));
+  assert.ok(takeCommission(campaign,'survey'));
+  assert.ok(enterRift(campaign,'marsh'));
+  assert.ok(chooseRiftNode(campaign,'loot'));
+  assert.ok(chooseRiftNode(campaign,'rest'));
+  leaveRift(campaign);
+  claimCommission(campaign);
+  assert.ok(learnLineage(campaign));
+  assert.equal(patrolTarget(campaign),null);
+  assert.ok(takeCommission(campaign,'duel'));
+  assert.ok(enterRift(campaign,'marsh'));
+  assert.ok(chooseRiftNode(campaign,'duel'));
+  liveWin(campaign,'marshGuard');
+  leaveRift(campaign);
+  claimCommission(campaign);
+  assert.equal(patrolTarget(campaign),'marsh');
+  assert.ok(takeCommission(campaign,'patrol'));
+  assert.ok(enterRift(campaign,'marsh'));
+  for (const id of ['loot','rest','loot','boss']) assert.ok(chooseRiftNode(campaign,id));
+  liveWin(campaign,'marshLord');
+  assert.match(claimCommission(campaign),/值守完成/);
+  assert.equal(claimCommission(campaign),'');
+  assert.equal(patrolTarget(campaign),'stars');
+  const powder = campaign.growth.sand;
+  const house = campaign.frontier.houses.ridge;
+  assert.ok(exchangeSectSand(campaign));
+  assert.equal(campaign.growth.sand,powder + 1);
+  const record = structuredClone(campaign);
+  restoreFrontier(record);
+  assert.deepEqual(record.frontier.houses.ridge,house);
 });

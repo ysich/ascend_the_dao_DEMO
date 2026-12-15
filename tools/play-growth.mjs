@@ -177,6 +177,7 @@ try {
   const phoneSeed = JSON.parse(await phone.evaluate(key => localStorage.getItem(key), key))?.campaign.growth.seed;
   const mobile = controls(phone, true);
   await mobile.click('mute');
+  await phone.tap('.opening-extras summary');
   await mobile.click('growth-walk');
   await mobile.click('encounter-open');
   await fit(phone);

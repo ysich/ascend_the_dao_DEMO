@@ -1,7 +1,7 @@
 // The browser and OpenGame's deterministic runner share this rule module.
 export const meta = { minPlayers: 1, maxPlayers: 1, tickRate: 1 };
-export const CURRENT_BATTLE_RULES = 6;
-export const MAX_MONTHS = 3600;
+export const CURRENT_BATTLE_RULES = 7;
+export const MAX_MONTHS = 12000;
 export const ITEMS = {
   hive: { name: '蜂房', mark: '巢', kind: 'swarm', cost: 2, text: '唤出两只灵蜂。蜂后养满三十年则为三只，每只每息叮刺五点。' },
   bell: { name: '归巢铃', mark: '铃', kind: 'swarm', cost: 1, sound: true, text: '召回活蜂两息。回巢时免受伤害，也停止攻击。' },
@@ -32,6 +32,8 @@ export const ITEMS = {
   moon: { name: '分月剑', kind: 'sword', cost: 2, text: '直击 30 点；消 1 道雷纹再加 11 点。' },
   jade: { name: '还山圭', kind: 'guard', cost: 1, text: '护体 13 点，护两息；已有随从时回 1 气。' },
   rift: { name: '沉碑潮', cost: 2, text: '先蓄势，落下一道 42 点重浪，可由石傀拦下。' },
+  seam: { name: '照隙刃', cost: 2, text: '直取本体 38 点。' },
+  flood: { name: '叠水印', cost: 2, text: '击出 46 点水压，石傀可拦。' },
   hollow: { name: '空蝉啸', cost: 2, text: '先蓄势，越过前排造成 34 点伤害。' },
 };
 export const NEW_RELICS = ['paper', 'ink', 'coil', 'bolt', 'cloak', 'pin', 'moon', 'jade'];
@@ -57,6 +59,35 @@ export const LATE_ARENAS = {
     board: ['mirror', null, null, 'hollow', null, 'mirror', null, 'hollow'], style: 'nascent',
     notes: ['第一、六息举镜，第四、八息越过随从。', '护镜与蝉啸错开。此战可随时复战。'], reward: '首胜得 6 石、1 铭砂' },
 };
+const highArena = (name, foe, place, hp, board, danger, notes, reward, style, guardHp) =>
+  { return { name, foe, place, hp, board, danger, notes, reward, style, guardHp, max: 24 }; };
+
+Object.assign(LATE_ARENAS, {
+  weave: highArena('织潮见神', '织潮姑', '万苇天堰', 190, [null, 'mirror', null, 'flood', null, 'hollow', null, 'flood'], [4, 8],
+    ['第二息亮镜。第四、八息叠水可拦，第六息蝉啸越过随从。'], '化神 · 三息领域', 'spirit', 32),
+  tideGate: highArena('留灯过堰', '巡堰鳞君', '万苇天堰', 219, ['mirror', null, 'flood', null, null, 'seam', null, 'flood'], [3, 8],
+    ['第三息水压先撞前排，第六息照隙刃直取本体。把护域留给照隙，或以回灵接起连招。'], '堰上灯信 · 开启悬星墟', 'spirit', 34),
+  seamGate: highArena('无岸裁虚', '裁隙匠', '悬空经台', 225, [null, 'mirror', 'seam', null, 'flood', null, 'seam', null], [3, 7],
+    ['第三、七息直取本体，第五息叠水可拦。可在第一轮开护域，或回气留给分身。'], '炼虚 · 虚位映像', 'void', 36),
+  lastFerry: highArena('山外有渡', '照水遗形', '悬空经台', 245, [null, null, 'mirror', 'seam', null, 'flood', null, 'seam'], [4, 8],
+    ['第四、八息照隙刃直击本体，第六息水压可拦截。第三息镜护两息。让映像绕过这两息，或选护器回响。'], '归藏灯册 · 两道终局试约', 'void', 38),
+  finalTide: highArena('留灯试约 · 水', '千汀守影', '万苇天堰', 260, ['mirror', null, 'flood', null, 'flood', null, 'seam', null], [3, 7],
+    ['第三、五息叠水，第七息直击。试约记录最快胜局与保住的气血。'], '首胜得 8 灵石、2 铭砂', 'spirit', 45),
+  finalSky: highArena('留灯试约 · 星', '隔星裁影', '悬空经台', 266, [null, 'seam', null, 'mirror', null, 'seam', null, 'flood'], [2, 8],
+    ['第二、六息照隙刃，第四息立镜，第八息叠水。试约记录最快胜局与保住的气血。'], '首胜得 8 灵石、2 铭砂', 'void', 35),
+});
+
+export const RIFT_ARENAS = {
+  marshGuard: highArena('苇镜巡堤', '背镜螺卫', '九曲苇井', 112, [null, 'mirror', null, 'cut', null, 'rift', null, null], [4, 6],
+    ['第四息断水、第六息沉碑潮，皆可由石傀拦截。'], '井中宝囊', 'marsh', 19),
+  marshLord: highArena('井底分灯', '双面井蛟', '九曲苇井', 172, ['mirror', null, 'flood', null, 'cut', null, 'hollow', null], [3, 7],
+    ['第三息水压撞前排，第七息蝉啸直取本体。'], '井蛟额纹', 'marsh', 26),
+  starsGuard: highArena('断梯守卷', '悬卷石使', '悬星墟', 175, [null, 'seam', null, 'mirror', null, 'rift', null, null], [2, 6],
+    ['第二息照隙刃直击，第六息重浪能拦。'], '星墟宝囊', 'stars', 25),
+  starsLord: highArena('摘星问隙', '六轴星鼋', '悬星墟', 196, [null, 'seam', null, 'flood', null, 'seam', null, 'flood'], [2, 8],
+    ['第二、六息照隙刃直击；第四、八息叠水压阵。'], '星鼋甲印', 'stars', 33),
+};
+
 export const ARENAS = {
   lesson: { name: '渡口试手', foe: '许照水', place: '雁回渡', hp: 64, max: 8, danger: [3, 4], board: [null, null, 'reeds', null, null, null, 'reeds', null], notes: ['许照水让你三招。此战输赢都可继续。', '第三息竹哨起手。第二息留空回气，第三息让护身镜与竹哨同息亮起。'], reward: '三枚灵石 · 打开蜂箱' },
   toad: { name: '守住药苗', foe: '食蜜石蟾', place: '药谷', hp: 100, max: 8, danger: [3, 6], board: [null, null, 'gulp', null, null, 'gulp', null, null], notes: ['第三、六息石蟾先扑在场灵蜂；无蜂时，已上场的石傀可拦。无人拦截便吞一株。', '同息吞尽药苗又击倒石蟾时，判击倒获胜。'], reward: '四枚灵石 · 两份贡献' },
@@ -64,6 +95,7 @@ export const ARENAS = {
   crane: { name: '玉髓芝之争', foe: '守谷鹤妖', place: '药谷', hp: 90, max: 8, danger: [4, 4], board: [null, null, null, 'gale', null, null, null, null], notes: ['第四息风起，凡在场的灵蜂尽数吹散。归巢的蜂躲得过。', '第八息末鹤妖衔芝飞走。此战只争主药，鹤妖无普通攻击。'], reward: '玉髓芝 · 六枚灵石 · 两份贡献' },
   rival: { name: '潮前再约', foe: '许照水', place: '雁回渡', hp: 136, max: 32, danger: [5, 6], board: ['mirror', null, null, 'cut', null, 'cut', null, null], notes: ['许照水以镜护起手，第四、六息断水斩向本体。', '筑基后可多带一器。先用石傀稳住，或借聚灵盏维持连剑。'], reward: '潮上回信 · 八枚灵石' },
   ...LATE_ARENAS,
+  ...RIFT_ARENAS,
 };
 export const OPENING = {
   lesson: { ...ARENAS.lesson, hp: 42, max: 4, danger: [3, 3], board: [null, null, 'reeds', null],
@@ -80,6 +112,11 @@ const GROWTH = {
 };
 export const isOpening = id => Object.hasOwn(OPENING, id);
 export function arenaFor(id, campaign) {
+  const rift = RIFT_ARENAS[id];
+  if (rift) {
+    const [kind, risk] = riftTerrain(id, campaign);
+    return { ...rift, hp: rift.hp + risk * 3, notes: [...rift.notes, terrainText(kind, risk)] };
+  }
   if (!campaign.progression) return ARENAS[id];
   if (isOpening(id)) return OPENING[id];
   if (id === 'toad') return { ...ARENAS.toad, hp: 78 };
@@ -270,7 +307,7 @@ export function predict(campaign, id) {
     stepBattle(battle);
     const event = playerTurnOutcomes(battle).find(row => row.slot === battleSlot(battle, 'you'));
     const row = { before, qi: battle.you.qi, type: event?.type, missing: event?.missing, amount: event?.amount,
-      powers: battle.events.filter(entry => entry.turn === battle.turn && ['realm', 'sigil', 'volts'].includes(entry.type)),
+      powers: battle.events.filter(entry => entry.turn === battle.turn && ['realm', 'sigil', 'volts', 'terrain'].includes(entry.type)),
       foe: battle.events.find(entry => entry.turn === battle.turn && entry.side === 'foe' && ['cast','dry','skip','sealed'].includes(entry.type)) };
     (i < battle.you.board.length ? first : next).push(row);
   }
@@ -313,12 +350,16 @@ function snapshotGrowth(campaign) {
 }
 
 export function restoreBattleRealm(snapshot, board) {
-  if (!['gold', 'nascent'].includes(snapshot?.rank)) return null;
+  if (!REALM_RANKS.includes(snapshot?.rank)) return null;
   const bond = board.includes(snapshot.bond) && RELICS.includes(snapshot.bond) && !ITEMS[snapshot.bond].single ? snapshot.bond : null;
   const mode = snapshot.mode === 'ward' ? 'ward' : 'breath';
-  const echo = snapshot.rank === 'nascent' && inBoard(snapshot.echo?.slot, board) && ['guard', 'strike'].includes(snapshot.echo.kind)
+  const echo = REALM_RANKS.indexOf(snapshot.rank) >= 1 && inBoard(snapshot.echo?.slot, board) && ['guard', 'strike'].includes(snapshot.echo.kind)
     ? { slot: snapshot.echo.slot, kind: snapshot.echo.kind } : null;
-  return { rank: snapshot.rank, bond, mode, echo };
+  const high = REALM_RANKS.indexOf(snapshot.rank) >= 2;
+  return { rank: snapshot.rank, bond, mode, echo,
+    ...(high ? { field: fieldSetting(snapshot.field, board) } : {}),
+    ...(snapshot.rank === 'void' ? { imprint: imprintSetting(snapshot.imprint, board, true) } : {}) };
+
 }
 
 function hasAffix(battle, side, item, trait) {
@@ -388,12 +429,18 @@ export function startBattle(id, campaign, practice = false) {
   if (ward) board[2] = 'seal';
   if (id === 'rival' && campaign.rivalBond < 0) board[7] = 'tide';
   const realm = isOpening(id) ? null : restoreBattleRealm(campaign.journey, campaign.board);
-  const baseHp = isOpening(id) ? 86 : 90 + (campaign.foundation ? 32 : 0) + (ARENAS[id]?.style ? 10 : 0) + ({ gold: 15, nascent: 30 }[realm?.rank] ?? 0);
+  const baseHp = isOpening(id) ? 86 : 90 + (campaign.foundation ? 32 : 0) + (ARENAS[id]?.style ? 10 : 0) +
+    ({ gold: 15, nascent: 30, spirit: 42, void: 54 }[realm?.rank] ?? 0);
   const growth = isOpening(id) ? null : snapshotGrowth(campaign);
-  const foeStartQi = id === 'lantern' ? 4 : 2;
+  const [terrain, risk] = riftTerrain(id, campaign);
+  const lineage = isOpening(id) ? null : activeLineage(campaign);
+  const newRules = lineage || terrain || realm?.field || realm?.imprint || ['spirit', 'void'].includes(arena.style);
+  const foeStartQi = id === 'lantern' || ['spirit', 'void', 'marsh', 'stars'].includes(arena.style) ? 4 : 2;
   return {
-    id, rules: realm || ARENAS[id]?.style || campaign.board.some(item => NEW_RELICS.includes(item))
-      ? CURRENT_BATTLE_RULES : growth ? 5 : campaign.progression ? 4 : 2,
+    id, rules: newRules ? CURRENT_BATTLE_RULES : realm || ARENAS[id]?.style || campaign.board.some(item => NEW_RELICS.includes(item))
+      ? 6 : growth ? 5 : campaign.progression ? 4 : 2,
+    ...(lineage ? { lineage } : {}),
+    ...(terrain ? { terrain, risk, riftTicket: practice ? null : riftTicket(campaign, id) } : {}),
     ...(realm ? { realm } : {}),
     ...(foeStartQi !== 2 ? { foeStartQi } : {}),
     ...(growth ? { growth, progression: Boolean(campaign.progression) } : {}), turn: 0, phase: 'playing', reason: '',
@@ -434,6 +481,7 @@ function active(team, kind, turn) {
 function prepareBeat(battle, side, slot) {
   const team = battle[side];
   if (team.shieldUntil < battle.turn) team.shield = 0;
+  if (battle.rules >= 7) team.pulseWard = 0;
   for (const unit of team.units) {
     if (unit.hp > 0 && unit.kind === 'bee' && unit.returnAt === battle.turn) {
       log(battle, 'return', side, '巢盖轻颤，灵蜂重返战场！', { unit: unit.id });
@@ -491,6 +539,13 @@ function pay(battle, side, id, slot) {
   if (team.hp <= team.maxHp / 2) team.hp += affixEffect(battle, side, id, 'heal', '自己', Math.min(6, team.maxHp - team.hp), 'heal', slot);
   const glaze = affixEffect(battle, side, id, 'glaze', '自己', 5, 'ward', slot);
   if (glaze) addWard(battle, team, glaze, slot);
+  if (battle.rules >= 7 && side === 'you' && battle.realm?.imprint?.item === id &&
+      battle.turn <= battle.realm.imprint.slot && !team.imprintReady) {
+    team.imprintReady = true;
+    log(battle, 'realm', side, item.name + '留影。虚位第' + (battle.realm.imprint.slot + 1) + '息待响。', {
+      power: 'imprint', item: id, slot, timing: 'mark',
+    });
+  }
   if (battle.rules >= 6 && side === 'you' && battle.realm?.bond === id && !team.bondUsed) {
     team.bondUsed = true;
     const guarding = battle.realm.mode === 'ward';
@@ -691,6 +746,12 @@ function magic(battle, hits, side, id, slot) {
       log(battle, 'volts', side, '劈云锥释出' + count + '道雷纹，雷击 ' + amount + '。', { item: id, slot, amount });
       break;
     }
+    case 'seam':
+      hit(battle.id === 'starsLord' ? 34 : 38, 'lightning');
+      break;
+    case 'flood':
+      hit(46, 'hammer', false);
+      break;
     case 'rift':
       hit(42, 'hammer', false);
       break;
@@ -790,6 +851,14 @@ function applyHits(battle, hits) {
         hit.folded = true;
         delete attacking.edge;
       }
+      const pulse = Math.min(amount, defending.pulseWard ?? 0);
+      if (pulse) {
+        defending.pulseWard -= pulse;
+        amount -= pulse;
+        log(battle, 'block', targetSide, '本息护体吸收' + pulse + '点伤害。', {
+          amount: pulse, item: hit.item, full: amount === 0, sourceSlot: defending.pulseSlot,
+        });
+      }
       const blocked = Math.min(amount, defending.shield);
       defending.shield -= blocked;
       amount -= blocked;
@@ -840,7 +909,7 @@ function judge(battle) {
 function announceIntent(battle, slot) {
   if (!battle.rules) return;
   const item = battle.foe.board[nextSlot(slot, battle.foe.board)];
-  if (['cut', 'surge', 'rift', 'hollow'].includes(item) && battle.foe.qi >= ITEMS[item].cost) {
+  if (['cut', 'surge', 'rift', 'hollow', 'seam', 'flood'].includes(item) && battle.foe.qi >= ITEMS[item].cost) {
     battle.foe.intent = { item, due: battle.turn + 1 };
     log(battle, 'intent', 'foe', ITEMS[item].name + '蓄势，下息发动。', { item });
   }
@@ -901,6 +970,11 @@ function resolveBeat(battle) {
   const actions = { you: prepareBeat(battle, 'you', slots.you), foe: prepareBeat(battle, 'foe', slots.foe) };
   const sides = ['you', 'foe'];
   announceIntent(battle, slots.foe);
+  if (battle.rules >= 7) {
+    applyRiftWeather(battle, slots);
+    applyLineage(battle, slots.you);
+    applyField(battle, slots.you);
+  }
   const bellSlot = battle.you.board.indexOf('bell');
   if (battle.response === 'recall' && ['gale', 'gust'].includes(actions.foe) && bellSlot !== -1 && battle.you.skip.bell !== round && actions.you !== 'bell') {
     if (active(battle.you, 'bee', battle.turn).length && battle.you.qi >= castCost(battle.you, bellSlot, 'bell', battle.rules ?? 0) && battle.you.sealUntil < battle.turn) {
@@ -929,6 +1003,10 @@ function resolveBeat(battle) {
       delete battle.you.bondWard;
     }
     actEcho(battle, 'guard');
+    if (battle.rules >= 7) {
+      releaseImprint(battle, hits);
+      releaseLineage(battle, hits, slots.you);
+    }
   }
   applyHits(battle, hits);
   if (judge(battle)) return battle;
@@ -959,7 +1037,7 @@ function resolveBeat(battle) {
         studyEffect(battle, side, 'swarm', 'flank', '敌本体', battle.growth?.level === 3 ? 7 : 4, 'damage', unit.slot) : 0;
       const direct = bee && (marked || (side === 'you' && battle.tactic === 'flank'));
       const bonus = battle.id !== 'crane' && side === 'you' && battle.path === 'swarm' && battle.mastery >= 18 ? 1 : 0;
-      const stoneDamage = battle.rules >= 6 && Object.hasOwn(LATE_ARENAS, battle.id) && battle.path === 'stone' ? 11 : 8;
+      const stoneDamage = battle.rules >= 6 && (Object.hasOwn(LATE_ARENAS, battle.id) || Object.hasOwn(RIFT_ARENAS, battle.id)) && battle.path === 'stone' ? 11 : 8;
       const payload = { amount: bee ? 5 + (marked ? 2 : 0) + bonus : unit.kind === 'guard' ? (battle.id === 'rival' ? 4 : 5) : stoneDamage,
         effect: bee ? 'bee' : unit.kind, from: unit.id, direct };
       const scent = bee && marked ?
@@ -1069,6 +1147,8 @@ export function battleMoment(battle, turn = battle.turn) {
   const power = rows.find(event => event.type === 'realm' && !event.missed && event.power !== 'relicWard') ??
     rows.find(event => event.type === 'sigil' && event.amount);
   if (power) return { text: power.text, tone: 'good' };
+  const omen = rows.find(event => event.type === 'terrain');
+  if (omen) return { text: omen.text, tone: 'danger' };
   const wind = rows.find(event => event.type === 'gale');
   if (wind) {
     const sheltered = wind.sheltered ?? battle.events.filter(event => event.type === 'recall' && event.side === 'you' &&
@@ -1666,7 +1746,7 @@ export function advanceTime(campaign, months, training = true) {
   const from = campaign.months;
   const oldAge = age(campaign);
   const oldNurture = campaign.nurture.hive;
-  campaign.months = Math.min(campaign.journey ? MAX_MONTHS : 720, campaign.months + months);
+  campaign.months = Math.min(campaign.journey?.beyond ? MAX_MONTHS : campaign.journey ? 3600 : 720, campaign.months + months);
   months = campaign.months - from;
   if (campaign.tending) campaign.nurture[campaign.tending] = addYears(campaign.nurture[campaign.tending], months);
   if (training) {
@@ -1759,9 +1839,11 @@ export function makeChoice(campaign, event, option) {
 
 export function canBattle(campaign, id, practice = false) {
   if ((!Object.hasOwn(ARENAS, id) && id !== 'guard') || Object.hasOwn(TRIALS, id) || (campaign.conclusion && !campaign.journey)) return false;
+  if (Object.hasOwn(RIFT_ARENAS, id)) return Boolean(riftTicket(campaign, id)) || (practice && Boolean(campaign.seen[id]));
   if (practice) return Boolean(campaign.seen[id]) || (Object.hasOwn(LATE_ARENAS, id) && canBattle(campaign, id));
   if (Object.hasOwn(LATE_ARENAS, id)) return journeyStep(campaign)?.arena === id ||
-    (campaign.done.lantern && ['lantern', 'lanternTide', 'lanternMoon'].includes(id));
+    (campaign.done.lantern && ['lantern', 'lanternTide', 'lanternMoon'].includes(id)) ||
+    (campaign.done.lastFerry && ['lastFerry', 'finalTide', 'finalSky'].includes(id));
   if (id === 'guard') return campaign.progression && campaign.done.lesson && !campaign.done.guard;
   if (id === 'lesson') return !campaign.done.lesson;
   if (id === 'toad') return Boolean(campaign.choice.essence);
@@ -1774,14 +1856,17 @@ export function settleBattle(campaign, battle) {
   if (battle.practice || Object.hasOwn(TRIALS, battle.id) || battle.phase === 'playing' ||
       (campaign.progression && isOpening(battle.id))) return '';
   if (battle.settled) return '';
-  battle.settled = true;
   const id = battle.id;
+  if (LATE_ARENAS[id] && !canBattle(campaign, id)) return '';
+  if (RIFT_ARENAS[id] && (!battle.riftTicket || battle.riftTicket !== riftTicket(campaign, id))) return '';
+  battle.settled = true;
   campaign.seen[id] = true;
   campaign.battleCount[id] = (campaign.battleCount[id] || 0) + 1;
   for (const item of battle.you.spent) {
     campaign.inventory[item] = Math.max(0, (campaign.inventory[item] || 0) - 1);
     if (!campaign.inventory[item]) campaign.board = campaign.board.map(id => id === item ? null : id);
   }
+  if (RIFT_ARENAS[id]) return settleRift(campaign, battle);
   if (id === 'lesson') {
     campaign.done.lesson = true;
     campaign.stones += 3;
@@ -1796,6 +1881,8 @@ export function settleBattle(campaign, battle) {
     chronicle(campaign, ARENAS[id].name + '失利，调息一季。');
     return '调息一季。长线器物和修为仍在，此处可以换阵再来。';
   }
+  creditSect(campaign, 'duel', id);
+  if (['finalTide', 'finalSky'].includes(id)) recordFinal(campaign, battle);
   let study = '';
   if (battle.growth && !campaign.growth.won[id] && !campaign.done[id]) {
     const actions = battle.events.filter(event => event.side === 'you');
@@ -1930,13 +2017,17 @@ export function restoreJourney(campaign) {
     delete campaign.journey;
     return campaign;
   }
-  const rank = !campaign.foundation ? 'recover' : campaign.done.hollowSky ? 'nascent' : campaign.done.steles ? 'gold' : 'foundation';
+  const rank = !campaign.foundation ? 'recover' : campaign.done.seamGate ? 'void' : campaign.done.weave ? 'spirit' :
+    campaign.done.hollowSky ? 'nascent' : campaign.done.steles ? 'gold' : 'foundation';
   const power = restoreBattleRealm({ ...old, rank }, campaign.board);
   // The bonded relic can be moved off the board without discarding its tuning.
   const bond = RELICS.includes(old.bond) && !ITEMS[old.bond].single && campaign.inventory[old.bond] ? old.bond : null;
   campaign.journey = { rank, bond, mode: power?.mode ?? 'breath', echo: power?.echo ?? null,
     goldRoute: Object.hasOwn(JOURNEY_ROUTES.gold, old.goldRoute) ? old.goldRoute : null,
-    nascentRoute: Object.hasOwn(JOURNEY_ROUTES.nascent, old.nascentRoute) ? old.nascentRoute : null };
+    nascentRoute: Object.hasOwn(JOURNEY_ROUTES.nascent, old.nascentRoute) ? old.nascentRoute : null,
+    ...(old.beyond && campaign.done.lantern ? { beyond: true, spiritRoute: restoreRoad('spirit', old.spiritRoute), voidRoute: restoreRoad('void', old.voidRoute) } : {}),
+    ...(REALM_RANKS.indexOf(rank) >= 2 ? { field: power?.field } : {}),
+    ...(rank === 'void' ? { imprint: imprintSetting(old.imprint, campaign.board) } : {}) };
   return campaign;
 }
 
@@ -1966,6 +2057,7 @@ export function journeyStep(campaign) {
     text: '空蝉要你同时顾住抬头的人和水中的影。战胜它，便可为分身预留一息。' };
   if (!campaign.done.lantern) return { arena: 'lantern', title: '千盏灯船等一位乘客', place: '星芦归港', style: 'nascent',
     text: '灯主忘了雁回渡在哪里。让元婴分身帮你渡过这局，把第一把旧船桨送回渡口。' };
+  if (journey.beyond) return beyondStep(campaign);
   return { title: '灯下归来', place: '星芦归港', style: 'nascent',
     text: '归港已过数代，桨柄上仍有十六岁刻下的那道痕。你把余下灯火留给后来人。此后可再问潮、再照月。' };
 }
@@ -1988,11 +2080,13 @@ export function walkJourney(campaign, road) {
 
 export function tuneJourney(campaign, setting, value) {
   const journey = campaign.journey;
-  if (!['gold', 'nascent'].includes(journey?.rank)) return false;
+  if (!REALM_RANKS.includes(journey?.rank)) return false;
   if (setting === 'bond' && (value === null || (campaign.board.includes(value) && !ITEMS[value].single))) journey.bond = value;
   else if (setting === 'mode' && ['ward', 'breath'].includes(value)) journey.mode = value;
-  else if (setting === 'echo' && journey.rank === 'nascent' &&
+  else if (setting === 'echo' && journey.rank !== 'gold' &&
     (value === null || (inBoard(value?.slot, campaign.board) && ['guard', 'strike'].includes(value.kind)))) journey.echo = value;
+  else if (setting === 'field' && REALM_RANKS.indexOf(journey.rank) >= 2) journey.field = fieldSetting(value, campaign.board);
+  else if (setting === 'imprint' && journey.rank === 'void') journey.imprint = imprintSetting(value, campaign.board);
   else return false;
   return true;
 }
@@ -2009,6 +2103,23 @@ function settleJourney(campaign, id, study) {
     journey.rank = 'nascent';
     journey.echo = { slot: 3, kind: 'guard' };
     advanceTime(campaign, 96, false);
+  }
+  if (id === 'weave') {
+    journey.rank = 'spirit';
+    journey.field = { kind: 'breath', slot: 1 };
+    advanceTime(campaign, 144, false);
+  }
+  if (id === 'seamGate') {
+    journey.rank = 'void';
+    setDefaultImprint(campaign);
+    advanceTime(campaign, 240, false);
+  }
+  if (id === 'lastFerry') advanceTime(campaign, 360, false);
+  if (['finalTide', 'finalSky'].includes(id)) {
+    campaign.stones += 8;
+    sand(campaign, 2);
+    chronicle(campaign, ARENAS[id].name + '首胜。');
+    return ARENAS[id].reward + '。';
   }
   if (id === 'lantern') advanceTime(campaign, 240, false);
   campaign.stones += 6;
@@ -2044,10 +2155,491 @@ export function applyJourneyPreset(campaign, path, trial = false) {
     campaign.growth.study[path] = { points: 8, branch: preset.branch };
     if (campaign.journey.rank === 'nascent') tuneJourney(campaign, 'echo', { slot: preset.slot, kind: preset.echo });
   }
-  if (['gold', 'nascent'].includes(campaign.journey?.rank) && (trial || !preset.board.includes(campaign.journey.bond))) {
+  if (REALM_RANKS.includes(campaign.journey?.rank) && (trial || !preset.board.includes(campaign.journey.bond))) {
     tuneJourney(campaign, 'bond', preset.bond);
   }
+  if (trial && campaign.journey.rank === 'void') setDefaultImprint(campaign);
   return true;
+}
+
+
+// The late chapters share the existing campaign, battle and replay lifecycle.
+export const REALM_RANKS = ['gold', 'nascent', 'spirit', 'void'];
+export const VOLUME_NAMES = {
+  gold: '卷二 · 沉碑问丹', nascent: '卷三 · 月潭归灯', spirit: '卷四 · 苇天织神', void: '卷五 · 星外有渡',
+};
+
+Object.assign(JOURNEY_ROUTES, {
+  spirit: {
+    river: { name: '守堰接灯', years: 72, items: ['paper', 'ink', 'bell'], stones: 5, sand: 1,
+      text: '旧船桨送回雁回渡，阿芦的后人请你教他们系渡灯。七十二年里，常来学灯的人在堰下刻了百姓的名字。' },
+    ridge: { name: '越岭访织潮人', years: 96, items: ['coil', 'bolt', 'moon'], stones: 8, sand: 2,
+      text: '堰顶石阶无数次被风吹断。第九十六年，织潮姑带你看见师父用第一根苇丝系住的洪水。' },
+  },
+  void: {
+    river: { name: '送灯照断梯', years: 84, items: ['jade', 'cloak', 'pin'], stones: 5, sand: 1,
+      text: '你把最后一盏渡灯送上悬梯。八十四年后，梯子尽头仍有人用旧年渡口的口音唤你。' },
+    ridge: { name: '随星轨访无岸', years: 108, items: ['flag', 'stone', 'tide'], stones: 8, sand: 2,
+      text: '星轨每三十六年向北转一次。第三转时，你在两颗星之间摸到了师父当年折去的半截剑鞘。' },
+  },
+});
+
+const restoreRoad = (rank, id) => Object.hasOwn(JOURNEY_ROUTES[rank], id) ? id : null;
+
+export function continueBeyond(campaign) {
+  if (!campaign.journey || !campaign.done.lantern || campaign.journey.beyond) return false;
+  campaign.journey.beyond = true;
+  chronicle(campaign, '灯下归来的那一夜，堰上来信请你再渡一程。');
+  return true;
+}
+
+function beyondStep(campaign) {
+  const { journey, done } = campaign;
+  if (!journey.spiritRoute) return { route: 'spirit', title: '堰上一封迟信', place: '万苇天堰', style: 'spirit',
+    text: '许照水的族人来信，堰上潮纹与旧桨同源。可守堰教后辈系灯，也可越岭去寻织潮姑。' };
+  if (!done.weave && !campaign.frontier?.marshSeal) return { rift: 'marsh', title: '先下九曲苇井', place: '九曲苇井', style: 'spirit',
+    text: '携归一道苇井水纹即可叩化神关。过两段路，带着石料从水门折返，或下到井底挑战井蛟。' };
+  if (!done.weave) return { arena: 'weave', title: '织潮见神', place: '万苇天堰', style: 'spirit',
+    text: '以苇井水纹对上桨痕。织潮姑请你守住一方水面，破阵后能为三息布一座领域。' };
+  if (!done.tideGate) return { arena: 'tideGate', title: '第一盏领域灯', place: '万苇天堰', style: 'spirit',
+    text: '三息领域可补气，也可挡重浪。先推演，试把整个领域落在巡堰鳞君出手前。' };
+  if (!journey.voidRoute) return { route: 'void', title: '星梯另一端', place: '悬空经台', style: 'void',
+    text: '堰灯照见一段浮在空中的石梯。梯外的星轨和师父的半截剑鞘同时指向失落的渡口。' };
+  if (!campaign.frontier?.starsSeal) return { rift: 'stars', title: '取回星鼋甲印', place: '悬星墟', style: 'void',
+    text: '可先在星墟试路取宝。炼虚所需的甲印在六轴星鼋身上，须走到最后一段战胜它。' };
+  if (!done.seamGate) return { arena: 'seamGate', title: '无岸裁虚', place: '悬空经台', style: 'void',
+    text: '裁隙匠握着桥两端的影子。赢过他，便能把一件先出手的器物留影，在后息另耗灵气回响。' };
+  if (!done.lastFerry) return { arena: 'lastFerry', title: '山外有渡', place: '悬空经台', style: 'void',
+    text: '师父当年在星外留下一个会等人的影。摆好法器和虚位，让新灯照到许照水停桨的那一岸。' };
+  return { title: '渡灯交给后来人', place: '悬空经台', style: 'void', complete: true,
+    text: '你把灯册交给仍在渡口的人。水与星各留下了一道试约，可更换传承和周天阵，再比用息或余血。' };
+}
+
+function fieldSetting(value, board) {
+  return ['breath', 'ward'].includes(value?.kind) && Number.isInteger(value.slot) && value.slot >= 0 &&
+    value.slot <= board.length - 3 ? { kind: value.kind, slot: value.slot } : null;
+}
+
+export const IMPRINTS = {
+  twig: ['strike', 23], vine: ['strike', 34], tide: ['strike', 34], moon: ['strike', 38],
+  bolt: ['strike', 43], pin: ['strike', 25], flag: ['strike', 36], paper: ['strike', 32],
+  mirror: ['ward', 35], cloak: ['ward', 41], jade: ['ward', 32], stone: ['ward', 42], hive: ['ward', 38],
+};
+
+function imprintSetting(value, board, equipped = false) {
+  return Object.hasOwn(IMPRINTS, value?.item) && inBoard(value.slot, board) && value.slot > 0 &&
+    (!equipped || board.includes(value.item)) ? { item: value.item, slot: value.slot } : null;
+}
+
+function setDefaultImprint(campaign) {
+  const board = campaign.board;
+  const slot = board.findIndex((item, index) => index < board.length - (ITEMS[item]?.span ?? 1) && IMPRINTS[item]?.[0] === 'strike');
+  campaign.journey.imprint = slot === -1 ? null : { item: board[slot], slot: board.length - 1 };
+}
+
+function pulseWard(team, amount, slot) {
+  team.pulseWard += amount;
+  team.pulseSlot = slot;
+}
+
+function applyField(battle, slot) {
+  const field = battle.realm?.field;
+  if (!field || battle.turn < field.slot + 1 || battle.turn > field.slot + 3) return;
+  const team = battle.you;
+  if (battle.turn === field.slot + 1) {
+    if (!team.qi) {
+      log(battle, 'realm', 'you', '领域未开：起域要先付 1 气。', { power: 'field', slot, missed: true });
+      return;
+    }
+    team.qi--;
+    team.fieldOpen = true;
+  }
+  if (!team.fieldOpen) return;
+  const ward = field.kind === 'ward';
+  const amount = ward ? 14 : Math.min(1, 4 - team.qi);
+  if (ward) pulseWard(team, amount, slot);
+  else team.qi += amount;
+  log(battle, 'realm', 'you', (ward ? '护域 · 本息护体 +' : '回灵域 · 回气 +') + amount +
+    (battle.turn === field.slot + 1 ? '（起域先付 1 气）。' : '。'), { power: 'field', slot, amount, timing: field.kind });
+}
+
+function releaseImprint(battle, hits) {
+  const imprint = battle.realm?.imprint;
+  if (!imprint || battle.turn !== imprint.slot + 1) return;
+  const team = battle.you;
+  const { item, slot } = imprint;
+  const label = '虚位·' + ITEMS[item].name;
+  const data = { power: 'imprint', item, slot };
+  if (!team.imprintReady || team.qi < 2) {
+    log(battle, 'realm', 'you', label + (team.imprintReady ? '未响：正身和护主分身行气后，余气不足 2。' : '未响：本息以前没有成功留影。'),
+      { ...data, missed: true });
+    return;
+  }
+  team.qi -= 2;
+  const [kind, amount] = IMPRINTS[item];
+  if (kind === 'ward') pulseWard(team, amount, slot);
+  else strike(battle, hits, 'you', { amount, item, slot, effect: 'imprint', direct: true });
+  log(battle, 'realm', 'you', label + '耗 2 气回响，' + (kind === 'ward' ? '本息护体 +' : '直击 ') + amount + '。',
+    { ...data, amount, timing: kind });
+}
+
+export const SECTS = {
+  fen: { name: '拂苇坞', place: '拂苇水门', art: 'fen', artText: '祖师以一折苇叶渡人。坞中练的是接息、回灵和留退路。',
+    artName: '苇息', power: '第二息吐纳后、出手前回 1 气，内门回 2 气。', survey: '进入苇井免 2 石入场费。' },
+  ridge: { name: '负岫院', place: '负岫山门', art: 'ridge', artText: '门人以肩运碑过峡，常把最稳的一手留给第三息。',
+    artName: '叠岫', power: '第三息出手前添 18 护体，内门添 26。护两息。', survey: '每次选择休整额外减 1 层险。' },
+  star: { name: '照渊阁', place: '照渊观星台', art: 'star', artText: '阁中不留长明烛。门人只在阵眼最静的一息点一线星火。',
+    artName: '引星', power: '第三息起，首个吐纳空位引星直击 20，内门直击 29，与正身齐结算。', survey: '每次选择宝物多获 2 石。' },
+};
+
+export const COMMISSIONS = {
+  survey: { name: '记两段秘路', text: '走完至少两段，从水门携宝折返或战胜首领。', reward: 3 },
+  duel: { name: '整顿渡路', text: '击败废窑石灵、许照水或一道秘境守关。推演不计。', reward: 3 },
+  boss: { name: '解一处险眼', text: '实战击败任一秘境首领。可以复探已通秘境。', reward: 4 },
+};
+
+export const sectAvailable = campaign => Boolean(campaign.foundation && (!campaign.conclusion || campaign.journey));
+const freshRecord = () => ({ earned: 0, marks: 0, knows: false, paid: {}, patrols: 0, exchanges: 0 });
+const freshFrontier = () => ({ sect: null, houses: {}, commission: null, serial: 0, run: null,
+  marshSeal: false, starsSeal: false, cleared: {}, best: {}, last: null });
+const frontierOf = campaign => campaign.frontier ??= freshFrontier();
+const activeHouse = campaign => campaign.frontier?.houses[campaign.frontier.sect];
+export const sectRank = house => house?.earned >= 6 ? '内门' : house?.earned >= 3 ? '行走' : '记名';
+export const activeLineage = campaign => activeHouse(campaign)?.knows && Object.hasOwn(SECTS, campaign.frontier.sect) ?
+  { id: campaign.frontier.sect, deep: activeHouse(campaign).earned >= 6 } : null;
+
+export function restoreLineage(value) {
+  return Object.hasOwn(SECTS, value?.id) ? { id: value.id, deep: Boolean(value.deep) } : null;
+}
+
+export function joinSect(campaign, id) {
+  if (!sectAvailable(campaign) || !Object.hasOwn(SECTS, id)) return false;
+  const data = frontierOf(campaign);
+  if (data.run || data.sect === id || (data.sect && campaign.stones < 4)) return false;
+  if (data.sect) campaign.stones -= 4;
+  data.sect = id;
+  data.houses[id] ??= freshRecord();
+  data.commission = null;
+  chronicle(campaign, '拜入' + SECTS[id].name + '，旧门功册仍封存。');
+  return true;
+}
+
+export function takeCommission(campaign, id) {
+  const data = campaign.frontier;
+  const house = activeHouse(campaign);
+  if (!house || data.run || data.commission?.ready || data.commission?.id === id) return false;
+  if (id === 'patrol' ? !patrolTarget(campaign) : !Object.hasOwn(COMMISSIONS, id) || house.paid[id]) return false;
+  data.commission = { id, ready: false };
+  return true;
+}
+
+export function patrolTarget(campaign) {
+  const house = activeHouse(campaign);
+  if (!house || house.earned < 6 || !campaign.done.tideGate) return null;
+  return house.patrols % 2 ? 'stars' : 'marsh';
+}
+
+export function exchangeSectSand(campaign) {
+  const house = activeHouse(campaign);
+  if (!house?.knows || house.marks < 2 || campaign.frontier.run || campaign.growth.sand >= sandCap) return false;
+  house.marks -= 2;
+  house.exchanges++;
+  sand(campaign, 1);
+  return true;
+}
+
+function creditSect(campaign, kind, detail) {
+  const commission = campaign.frontier?.commission;
+  const qualifies = kind === 'duel' ? ['kiln', 'rival', 'marshGuard', 'starsGuard'].includes(detail) : detail;
+  if (commission?.id === kind && qualifies) commission.ready = true;
+}
+
+export function claimCommission(campaign) {
+  const data = campaign.frontier;
+  const house = activeHouse(campaign);
+  const id = data?.commission?.id;
+  if (!house || !data.commission?.ready || data.run) return '';
+  if (id === 'patrol' && patrolTarget(campaign)) {
+    house.patrols++;
+    house.marks += 2;
+    data.commission = null;
+    chronicle(campaign, SECTS[data.sect].name + '交托值守，门功 +2。');
+    return '值守完成 · 门功 +2。';
+  }
+  if (!Object.hasOwn(COMMISSIONS, id) || house.paid[id]) return '';
+  const { reward, name } = COMMISSIONS[id];
+  house.paid[id] = true;
+  house.marks += reward;
+  house.earned += reward;
+  data.commission = null;
+  chronicle(campaign, SECTS[data.sect].name + '交托「' + name + '」，门功 +' + reward + '。');
+  return '门功 +' + reward + '，现为' + sectRank(house) + '。';
+}
+
+export function learnLineage(campaign) {
+  const house = activeHouse(campaign);
+  if (!house || house.knows || house.marks < 3 || campaign.frontier.run) return false;
+  house.marks -= 3;
+  house.knows = true;
+  chronicle(campaign, '习得' + SECTS[campaign.frontier.sect].artName + '，阵中传承自动生效。');
+  return true;
+}
+
+function applyLineage(battle, slot) {
+  const lineage = battle.lineage;
+  if (!lineage) return;
+  const turn = battle.turn;
+  const { you } = battle;
+  const data = { power: 'lineage', slot };
+  if (lineage.id === 'fen' && turn === 2) {
+    const amount = Math.min(lineage.deep ? 2 : 1, 4 - you.qi);
+    you.qi += amount;
+    log(battle, 'realm', 'you', '拂苇·苇息 回气 +' + amount + '。', { ...data, amount });
+  }
+  if (lineage.id === 'ridge' && turn === 3) {
+    const amount = lineage.deep ? 26 : 18;
+    addWard(battle, you, amount, slot);
+    log(battle, 'realm', 'you', '负岫·叠岫 护体 +' + amount + '。', { ...data, amount });
+  }
+}
+
+function releaseLineage(battle, hits, slot) {
+  if (battle.lineage?.id !== 'star' || battle.turn < 3 || battle.you.starUsed || boardCells(battle.you.board)[slot]) return;
+  battle.you.starUsed = true;
+  const amount = battle.lineage.deep ? 29 : 20;
+  strike(battle, hits, 'you', { amount, effect: 'lineage', slot, direct: true });
+  log(battle, 'realm', 'you', '照渊·引星 直击 ' + amount + '。', { power: 'lineage', slot, amount });
+}
+
+export const RIFTS = {
+  marsh: { name: '九曲苇井', entry: 2, guard: 'marshGuard', boss: 'marshLord', material: '苇井水纹',
+    summary: '筑基可入 · 退潮可折返取水纹。深入后，第 4、8 格回气后会被水雾抽走 1 气。',
+    unlock: '筑基后开放' },
+  stars: { name: '悬星墟', entry: 3, guard: 'starsGuard', boss: 'starsLord', material: '星鼋甲印',
+    summary: '化神过堰可入 · 星鼋持甲印。每周第 2、6 格星壳张开一息，危险越高护体越厚。',
+    unlock: '化神后赢过留灯过堰' },
+};
+
+const riftKinds = {
+  marsh: {
+    loot: ['浮苇药舟', '铜栓沉篮', '桨缝旧钱'], duel: ['截水石闸', '行镜灰廊', '伏螺窄湾'],
+    rest: ['背风苇亭', '空渡轻舟', '水门干阶'], omen: ['两面井灯', '眠蛟泥印', '苇根谶语'],
+  },
+  stars: {
+    loot: ['流星齿轮', '尘封玉柙', '坠星墨匣'], duel: ['青索断梯', '隙轴碎廊', '倒垂字碑'],
+    rest: ['无风石龛', '沉星苔榭', '断阶浮亭'], omen: ['前生星图', '回声铜简', '倒书星册'],
+  },
+};
+
+export const entryFee = (campaign, id) => id === 'marsh' && campaign.frontier?.sect === 'fen' ? 0 : RIFTS[id].entry;
+export function riftAvailable(campaign, id) {
+  return sectAvailable(campaign) && (id === 'marsh' || id === 'stars' && campaign.done.tideGate);
+}
+
+function makeRiftOptions(run, depth) {
+  const rift = RIFTS[run.kind];
+  if (depth === 3) return [{ id: 'boss', rank: 'boss', title: ARENAS[rift.boss].name, arena: rift.boss }];
+  const choice = depth === 1 ? ['rest', 'omen'] : ['loot', 'duel'];
+  return choice.map(rank => {
+    const roll = seedHash(run.seed + '/' + depth + '/' + rank);
+    const names = riftKinds[run.kind][rank];
+    const amount = rank === 'rest' ? 2 : rank === 'omen' ? 1 + roll % 2 : rank === 'loot' ? 1 + roll % 2 : 1;
+    const stones = (rank === 'rest' ? 0 : rank === 'loot' ? 2 : 3) + (rank === 'rest' ? 0 : roll % 3);
+    const first = seedHash(run.seed + '/0/' + rank) % names.length;
+    const index = depth === 2 ? (first + 1 + roll % (names.length - 1)) % names.length : roll % names.length;
+    return { id: rank, rank, title: names[index], amount, stones,
+      ...(rank === 'duel' ? { arena: rift.guard } : {}) };
+  });
+}
+
+export function riftOptions(campaign) {
+  const run = campaign.frontier?.run;
+  if (!run || run.pending) return [];
+  return makeRiftOptions(run, run.trail.length);
+}
+
+export function riftVault(run) {
+  const total = { risk: 0, stones: 0, sand: 0 };
+  if (!run) return total;
+  for (const [depth, id] of run.trail.entries()) {
+    const node = makeRiftOptions(run, depth).find(entry => entry.id === id);
+    if (!node || id === 'boss') break;
+    total.risk = id === 'rest' ? Math.max(0, total.risk - node.amount - (run.sect === 'ridge' ? 1 : 0)) : total.risk + node.amount;
+    total.stones += node.stones + (id === 'loot' && run.sect === 'star' ? 2 : 0);
+    total.sand += Number(id === 'omen' || id === 'duel');
+  }
+  return total;
+}
+
+export function riftMap(run) {
+  return Array.from({ length: 4 }, (_, depth) => makeRiftOptions(run, depth));
+}
+
+export function enterRift(campaign, id) {
+  if (!riftAvailable(campaign, id) || campaign.frontier?.run || campaign.stones < entryFee(campaign, id)) return false;
+  const data = frontierOf(campaign);
+  campaign.stones -= entryFee(campaign, id);
+  const serial = ++data.serial;
+  const seed = seedHash(campaign.growth.seed + '/' + id + '/' + serial);
+  data.run = { kind: id, serial, seed, sect: data.sect, trail: [], pending: null };
+  data.last = null;
+  advanceTime(campaign, id === 'marsh' ? 3 : 12, false);
+  return true;
+}
+
+export function chooseRiftNode(campaign, id) {
+  const node = riftOptions(campaign).find(entry => entry.id === id);
+  if (!node) return false;
+  const run = campaign.frontier.run;
+  if (node.arena) run.pending = node.id;
+  else {
+    run.trail.push(node.id);
+    advanceTime(campaign, run.kind === 'marsh' ? 3 : 12, false);
+  }
+  return true;
+}
+
+export function riftEncounter(campaign) {
+  const run = campaign.frontier?.run;
+  if (run?.pending === 'boss') return RIFTS[run.kind].boss;
+  if (run?.pending === 'duel') return RIFTS[run.kind].guard;
+  return null;
+}
+
+function riftTicket(campaign, id) {
+  const run = campaign.frontier?.run;
+  return run && riftEncounter(campaign) === id ? [run.kind, run.serial, run.seed, run.trail.length, run.pending].join('/') : null;
+}
+
+function riftTerrain(id, campaign) {
+  const arena = RIFT_ARENAS[id];
+  return arena ? [arena.style, riftTicket(campaign, id) ? riftVault(campaign.frontier.run).risk : 0] : [null, 0];
+}
+
+export function terrainText(kind, risk) {
+  if (kind === 'marsh') return risk >= 2 ? '水雾 · 每周第四、八息吐纳后失 1 气。' : '水雾 · 险层低于 2，本局无抽气。';
+  return '星壳 · 每周第二、六息额外护敌 ' + (9 + risk * 4) + ' 点，持续本息。';
+}
+
+function applyRiftWeather(battle, slots) {
+  const { terrain, risk } = battle;
+  if (terrain === 'marsh' && risk >= 2 && slots.foe % 4 === 3) {
+    const amount = Math.min(1, battle.you.qi);
+    battle.you.qi -= amount;
+    log(battle, 'terrain', 'foe', '苇井水雾 · 己方失 ' + amount + ' 气。', { slot: slots.you, amount });
+  }
+  if (terrain === 'stars' && slots.foe % 4 === 1) {
+    const amount = 9 + risk * 4;
+    pulseWard(battle.foe, amount, slots.foe);
+    log(battle, 'terrain', 'foe', '星墟星壳 · 敌阵本息护体 +' + amount + '。', { slot: slots.foe, amount });
+  }
+}
+
+export function leaveRift(campaign) {
+  return closeRift(campaign, false);
+}
+
+function closeRift(campaign, victory) {
+  const data = campaign.frontier;
+  const run = data?.run;
+  if (!run) return '';
+  const haul = riftVault(run);
+  const first = victory && !data.cleared[run.kind];
+  const willMark = run.kind === 'marsh' ? run.trail.length >= 2 && haul.stones > 0 : victory;
+  const seal = run.kind + 'Seal';
+  const material = willMark && !data[seal] ? '，取回' + RIFTS[run.kind].material : '';
+  if (willMark) data[seal] = true;
+  if (victory) data.cleared[run.kind] = true;
+  const stones = haul.stones + (victory ? 5 : 0) + (first ? 5 : 0);
+  const powder = haul.sand + (victory ? 1 : 0) + (first ? 2 : 0);
+  campaign.stones += stones;
+  sand(campaign, powder);
+  creditSect(campaign, 'survey', run.trail.length >= 2 && stones > 0);
+  creditSect(campaign, 'boss', victory);
+  creditSect(campaign, 'patrol', run.kind === patrolTarget(campaign) &&
+    (victory || run.trail.length >= 2 && run.trail.includes('duel') && haul.risk >= 2));
+  data.run = null;
+  const label = victory ? (first ? '首领首胜，携宝出境' : '首领再胜，携宝出境') : '沿来路折返';
+  data.last = label + ' · ' + stones + ' 灵石，' + powder + ' 铭砂' + material + '。';
+  chronicle(campaign, RIFTS[run.kind].name + '：' + data.last);
+  return data.last;
+}
+
+function settleRift(campaign, battle) {
+  const data = campaign.frontier;
+  const run = data.run;
+  if (battle.phase !== 'win') {
+    data.run = null;
+    advanceTime(campaign, 3, false);
+    data.last = '秘境失利：未带出的宝囊散落。调息一季，可重新入境。';
+    chronicle(campaign, data.last);
+    return data.last;
+  }
+  advanceTime(campaign, run.kind === 'marsh' ? 3 : 12, false);
+  if (run.pending === 'boss') return closeRift(campaign, true);
+  creditSect(campaign, 'duel', battle.id);
+  run.trail.push('duel');
+  run.pending = null;
+  return '守关已破 · 宝物已收入局内宝囊。';
+}
+
+export function restoreFrontier(campaign) {
+  const old = campaign.frontier;
+  if (!old || !sectAvailable(campaign)) { delete campaign.frontier; return; }
+  const fresh = freshFrontier();
+  for (const id of Object.keys(SECTS)) {
+    const house = old.houses?.[id];
+    if (!house) continue;
+    const paid = Object.fromEntries(Object.keys(COMMISSIONS).filter(key => house.paid?.[key]).map(key => [key, true]));
+    const earned = Object.keys(paid).reduce((sum, key) => sum + COMMISSIONS[key].reward, 0);
+    const knows = earned >= 3 && Boolean(house.knows);
+    const patrols = earned >= 6 ? bounded(house.patrols, 1000000) : 0;
+    const balance = earned + patrols * 2 - (knows ? 3 : 0);
+    const exchanges = knows ? bounded(house.exchanges, Math.floor(balance / 2)) : 0;
+    fresh.houses[id] = { paid, earned, knows, patrols, exchanges, marks: balance - exchanges * 2 };
+  }
+  fresh.sect = Object.hasOwn(SECTS, old.sect) && fresh.houses[old.sect] ? old.sect : null;
+  const commission = old.commission?.id;
+  if (fresh.sect && (commission === 'patrol' ? fresh.houses[fresh.sect].earned >= 6 && campaign.done.tideGate :
+    Object.hasOwn(COMMISSIONS, commission) && !fresh.houses[fresh.sect].paid[commission])) {
+    fresh.commission = { id: commission, ready: Boolean(old.commission.ready) };
+  }
+  fresh.serial = bounded(old.serial, Number.MAX_SAFE_INTEGER);
+  const run = old.run;
+  if (riftAvailable(campaign, run?.kind) && run.serial === fresh.serial && Number.isInteger(run.seed) &&
+      Array.isArray(run.trail) && run.trail.length <= 3 &&
+      run.trail.every((id, depth) => makeRiftOptions(run, depth).some(node => node.id === id)) &&
+      (run.pending === null || makeRiftOptions(run, run.trail.length).some(node => node.arena && node.id === run.pending))) {
+    fresh.run = { kind: run.kind, serial: run.serial, seed: run.seed >>> 0,
+      sect: Object.hasOwn(SECTS, run.sect) ? run.sect : null, trail: run.trail.slice(), pending: run.pending };
+  }
+  fresh.marshSeal = Boolean(old.marshSeal);
+  fresh.starsSeal = Boolean(old.starsSeal);
+  for (const id of Object.keys(RIFTS)) if (old.cleared?.[id]) fresh.cleared[id] = true;
+  for (const id of ['finalTide', 'finalSky']) {
+    if (old.best?.[id]) fresh.best[id] = { turn: bounded(old.best[id].turn, 24), hp: bounded(old.best[id].hp, 300) };
+  }
+  fresh.last = typeof old.last === 'string' ? old.last.slice(0, 160) : null;
+  campaign.frontier = fresh;
+}
+
+function recordFinal(campaign, battle) {
+  const best = frontierOf(campaign).best;
+  const { turn, you, id } = battle;
+  const previous = best[id];
+  if (!previous || turn < previous.turn || (turn === previous.turn && you.hp > previous.hp)) best[id] = { turn, hp: you.hp };
+}
+
+export function newFrontierTrial(rank = 'void') {
+  const trial = newJourneyTrial('nascent', 'thunder');
+  trial.growth.seed = 'frontier-trial';
+  trial.done.lantern = true;
+  trial.done.weave = true;
+  trial.done.tideGate = true;
+  trial.done.seamGate = rank === 'void';
+  trial.journey = { ...trial.journey, rank, beyond: true, field: { kind: 'breath', slot: 1 } };
+  if (rank === 'void') setDefaultImprint(trial);
+  return trial;
 }
 
 export function setup(ctx, players) {
@@ -2077,7 +2669,16 @@ export function validateAction(state, playerId, action) {
     case 'restart': return true;
     case 'continue-journey': return Boolean(campaign.conclusion && !campaign.journey);
     case 'journey-road': return Boolean(JOURNEY_ROUTES[journeyStep(campaign)?.route]?.[action.id]);
-    case 'journey-tune': return ['gold', 'nascent'].includes(campaign.journey?.rank);
+    case 'journey-tune': return REALM_RANKS.includes(campaign.journey?.rank);
+    case 'beyond': return Boolean(campaign.done.lantern && campaign.journey && !campaign.journey.beyond);
+    case 'join-sect': return sectAvailable(campaign) && Object.hasOwn(SECTS, action.id);
+    case 'commission': return sectAvailable(campaign) && (action.id === 'patrol' || Object.hasOwn(COMMISSIONS, action.id));
+    case 'claim-sect':
+    case 'learn-lineage':
+    case 'sect-exchange': return sectAvailable(campaign);
+    case 'rift-start': return riftAvailable(campaign, action.id);
+    case 'rift-select': return Boolean(riftOptions(campaign).some(node => node.id === action.id));
+    case 'rift-leave': return Boolean(campaign.frontier?.run);
     case 'learn-path': return growthAvailable(campaign) && Object.hasOwn(STARTER_KITS, action.id);
     default: return false;
   }
@@ -2118,6 +2719,15 @@ export function applyAction(state, playerId, action) {
     case 'conclude': conclude(campaign); break;
     case 'continue-journey': continueJourney(campaign); break;
     case 'journey-road': walkJourney(campaign, action.id); break;
+    case 'beyond': continueBeyond(campaign); break;
+    case 'join-sect': joinSect(campaign, action.id); break;
+    case 'commission': takeCommission(campaign, action.id); break;
+    case 'claim-sect': claimCommission(campaign); break;
+    case 'learn-lineage': learnLineage(campaign); break;
+    case 'sect-exchange': exchangeSectSand(campaign); break;
+    case 'rift-start': enterRift(campaign, action.id); break;
+    case 'rift-select': chooseRiftNode(campaign, action.id); break;
+    case 'rift-leave': leaveRift(campaign); break;
     case 'journey-tune': tuneJourney(campaign, action.setting, action.value); break;
     case 'learn-path': learnNewPath(campaign, action.id); break;
     case 'restart': return { ...setup(null, [state.player]), campaign: newCampaign(seedHash(campaign.growth.seed + '/restart')) };
@@ -2127,7 +2737,7 @@ export function applyAction(state, playerId, action) {
 
 export function isGameOver(state) {
   const campaign = state.campaign;
-  const over = campaign.journey ? Boolean(campaign.done.lantern) : Boolean(campaign.conclusion);
+  const over = campaign.journey?.beyond ? Boolean(campaign.done.lastFerry) : campaign.journey ? Boolean(campaign.done.lantern) : Boolean(campaign.conclusion);
   return { over, winners: over && campaign.foundation ? [state.player] : [] };
 }
 
@@ -2263,5 +2873,16 @@ export function runSelfTests() {
   const demoWins = ['gold', 'nascent'].flatMap(rank => Object.keys(JOURNEY_PRESETS).map(path =>
     runBattle(rank === 'gold' ? 'pass' : 'lantern', newJourneyTrial(rank, path)).phase));
   check('all five schools have a working preset for each advanced demo', demoWins, Array(10).fill('win'));
+  const frontier = newFrontierTrial();
+  const voidBattle = runBattle('lastFerry', frontier);
+  const voidReplay = replayBattle(voidBattle);
+  while (voidReplay.phase === 'playing') stepBattle(voidReplay);
+  check('void echoes re-simulate from the starting record', voidReplay.events, voidBattle.events);
+  enterRift(frontier, 'marsh');
+  chooseRiftNode(frontier, 'loot');
+  const frontierReloaded = clone(frontier);
+  restoreFrontier(frontierReloaded);
+  check('a new expedition retains its route and rolls through serialization',
+    [riftOptions(frontierReloaded), frontierReloaded.frontier.run.trail], [riftOptions(frontier), ['loot']]);
   return report;
 }

@@ -73,6 +73,7 @@ try {
   const desktop = controls(page);
   await desktop.phase('ready');
   assert.equal(await desktop.save(), null);
+  await page.click('.opening-extras summary');
   await desktop.click('trial');
   assert.equal((await desktop.state()).encounter, 'reedscreen');
   assert.match(await page.$eval('#side', node => node.textContent), /芦卫挡住普通攻击/);
