@@ -1,6 +1,6 @@
 import {
-  ARENAS, CHOICES, GOODS, ITEMS, LINKS, MILESTONES, PATHS, RELICS, TRIALS, TRIAL_PRESETS,
-  advanceOpening, advanceTime, age, arenaFor, arrange, attune, battleSlot, boardCells, boardError, breakthrough, buyRelic, canBattle,
+  ARENAS, CHOICES, CURRENT_BATTLE_RULES, GOODS, ITEMS, LINKS, MILESTONES, PATHS, RELICS, TRIALS, TRIAL_PRESETS,
+  advanceOpening, advanceTime, age, arenaFor, arrange, attune, battleSlot, boardCells, boardError, breakthrough, buyRelic, canAttune, canBattle, castCost,
   conclude, exchangeMedicine, growthText, isOpening, makeChoice, newCampaign, newOpening, newTrial, nextYear, pendingChoice, playerTurnOutcomes, predict, presetsFor, recoveryAt,
   replayBattle, reviewBattle, runSelfTests, settleBattle, startBattle, stepBattle, travel,
 } from './logic.js';
@@ -130,7 +130,7 @@ function readSave(value) {
       !Array.isArray(current.board) || !(current.progression ? [2, 3, 4, 6, 8] : [8]).includes(current.board.length) || !current.board.every(id => id === null || RELICS.includes(id)) ||
       !Array.isArray(current.timeline) || !current.inventory || !current.choice || !current.done || !current.seen ||
       !current.nurture || !current.mastery || !Object.hasOwn(PATHS, current.path)) return null;
-    if (current.progression && (!Number.isInteger(current.spiritSlot) || current.spiritSlot < 0 ||
+    if (current.progression && (!canAttune(current) || !Number.isInteger(current.spiritSlot) || current.spiritSlot < 0 ||
         current.spiritSlot >= current.board.length)) current.spiritSlot = null;
     if (data.battle && !validReplay(data.battle)) return null;
     return data;
@@ -362,20 +362,25 @@ function wheel(formation) {
       const name = item ? item.name : spirit ? '聚灵吐纳' : '吐纳';
       const tx = forecast.first[index];
       const next = forecast.next[index];
-      const active = !selectingSpirit && typeof selected === 'number' && selected === (cell?.start ?? index);
+      const active = selectingSpirit ? spirit : typeof selected === 'number' && selected === (cell?.start ?? index);
       const dangerous = index + 1 >= arena.danger[0] && index + 1 <= arena.danger[1];
-      const first = cell?.charge ? '蓄势 · ' : item ? '耗' + item.cost + ' · ' : '回' + recoveryAt(formation, index, cell) + ' · ';
-      const detail = tx?.missing ? '差' + tx.missing + '气' : tx?.type === 'sealed' ? '受封' :
-        tx?.type === 'empty' ? (cell?.follow ? '待蓄势' : '无响应') : tx ? first + '余' + tx.qi : first.replace(' · ', '');
-      const risk = next?.missing && !tx?.missing ? '<small class="warning">次周差' + next.missing + '气</small>' : '';
+      const cost = item ? castCost(formation, index, id) : 0;
+      const recovery = tx?.type === 'qi' ? tx.amount : recoveryAt(formation, index, cell);
+      const economy = cell?.charge ? '蓄势' : item ? '耗' + cost : recovery ? '回' + recovery : '气已满';
+      const blocked = tx?.missing ? '差' + tx.missing + '气' : tx?.type === 'sealed' ? '受封' :
+        tx?.type === 'empty' ? (cell?.follow ? '待蓄势' : '无响应') : '';
+      const detail = economy + (blocked ? ' · ' + blocked : tx ? ' · 余' + tx.qi : '');
+      const extra = blocked ? '余' + tx.qi + '气' : next?.missing ? '次周差' + next.missing + '气' :
+        spirit && item?.cost === 1 ? '已是最低1气' : '';
+      const secondary = extra ? '<small' + (!blocked && next?.missing ? ' class="warning"' : '') + '>' + extra + '</small>' : '';
       const emerging = growthFrom != null && index >= growthFrom;
       return '<button type="button" class="slot ' + (dangerous ? 'danger ' : '') + (id ? '' : 'empty ') +
         (spirit ? 'spirit-slot ' : '') + (emerging ? 'slot-awaken ' : '') +
         '" aria-pressed="' + active + '"' + (full ? ' style="grid-area:' + slots[index].join('/') + '"' : '') +
-        ' data-action="slot" data-id="' + index + '" aria-label="第' + chars[index] + '息，' + name + '，' + detail +
+        ' data-action="slot" data-id="' + index + '" aria-label="第' + chars[index] + '息，' + name + '，' + detail + (spirit ? '，有聚灵印' : '') + (extra ? '，' + extra : '') +
         '" draggable="' + Boolean(id && !selectingSpirit) + '">' +
         '<span class="slot-n">' + chars[index] + '</span>' + relicIcon(id) + '<span><strong>' + name + '</strong><small' +
-        (tx?.missing ? ' class="warning"' : '') + '>' + detail + '</small>' + risk + '</span></button>';
+        (tx?.missing ? ' class="warning"' : '') + '>' + detail + '</small>' + secondary + '</span></button>';
     }).join('') + '</div>';
 }
 
@@ -395,6 +400,19 @@ function formationLinks(formation) {
   return relevant.map(({ name, text }) => '<p class="formation-link"><b>' + name + '</b>　' + text + '</p>').join('');
 }
 
+function spiritStatus(formation) {
+  const mark = formation.spiritSlot;
+  if (mark == null) return '限一枚 · 空格回 2 气，有器少耗 1';
+  const lead = '第' + chars[mark] + '格 · ';
+  const cell = boardCells(formation.board)[mark];
+  if (!cell) return lead + '空格回 2 气';
+  const item = ITEMS[cell.id];
+  if (item.cost === 1) return lead + item.name + '已是最低 1 气' + (item.single ? '，用后回 2 气' : '');
+  const settle = cell.charge ? (mark + 1) % formation.board.length : mark;
+  const cost = castCost(formation, settle, cell.id);
+  return lead + item.name + ' ' + item.cost + ' → ' + cost + ' 气' + (item.span === 2 ? ' · 第' + chars[settle] + '格结算' : '');
+}
+
 function drawPrep() {
   const formation = loadout();
   const count = formation.board.length;
@@ -403,14 +421,14 @@ function drawPrep() {
     .filter(([, preset]) => !boardError(preset.board, formation));
   const arena = arenaNow();
   const ward = encounter === 'rival' && campaign.rivalSawBell;
-  const spirit = formation.progression && count >= 6;
+  const spirit = canAttune(formation);
   drawStage(arena.place, (trial ? arena.name : (practice ? '洞府推演 · ' : '临战 · ') + arena.name),
     '对手 · ' + arena.foe + '　' + arena.hp + ' 气血' + (arena.guardHp ? ' · 芦卫 ' + arena.guardHp : ''),
     count > 2 ? '留心' + dangerLabel(arena) : '两息一周');
   const intro = count === 2 ? '剑耗一气，空格回一气。试完便开第三格。' :
     encounter === 'guard' && count === 3 ? '第三息竹哨响。换镜的位置，看气血怎样变。' :
     count === 4 && encounter === 'toad' ? '守到第八息即可。选一套阵，看看谁来接石蟾的第一口。' :
-    spirit && (encounter === 'crane' || encounter === 'kiln') ? '空位可聚灵。石傀占两格，先蓄势，后耗气。' : '';
+    spirit && (encounter === 'crane' || encounter === 'kiln') ? '聚灵印可加回气或减耗。石傀先蓄势，下一格才耗气。' : '';
   const controls = presets.map(([id, preset]) => actionButton('preset', preset.name, {
     id, kind: 'tag-button', pressed: formation.board.every((item, index) => item === preset.board[index]),
   })).join('');
@@ -426,13 +444,12 @@ function drawPrep() {
     (controls ? '<div class="trial-presets" role="group" aria-label="推荐阵型">' + controls + '</div>' : '') +
     wheel(formation) + (count >= 4 ? formationLinks(formation) : '') +
     '<div class="prep-note"><span class="' + (warning ? 'warning' : '') + '">' +
-    (warning || (selectingSpirit ? '点一个空格刻印，再点原格可撤。' : typeof selected === 'number' ? '点另一格换位，也可取下。' :
+    (warning || (selectingSpirit ? '点空格或法器格移印，再点原格可撤。' : typeof selected === 'number' ? '点另一格换位，也可取下。' :
       selected ? '点一个格位摆放。' : count > 2 ? '起手 2 气 · 上限 4 气' : '点青竹剑，再点空格可换先后。')) + '</span>' +
     (typeof selected === 'number' && !selectingSpirit ? actionButton('remove', '取下', { kind: 'quiet' }) : '') + '</div>' +
     (spirit ? '<div class="spirit-tools">' +
       actionButton('spirit', '聚灵印', { kind: 'tag-button', pressed: selectingSpirit }) +
-      '<small>' + (formation.spiritSlot == null ? '限一枚 · 空格回 2 气' : '第' + chars[formation.spiritSlot] + '格 · ' +
-        (boardCells(formation.board)[formation.spiritSlot] ? '有器，印休眠' : '空格回 2 气')) + '</small>' +
+      '<small>' + spiritStatus(formation) + '</small>' +
       (formation.spiritSlot == null ? '' : actionButton('spirit-clear', '撤印', { kind: 'quiet' })) + '</div>' : '') +
     '<div class="side-footer">' +
     actionButton('start', advanced ? '开阵试剑' : earlyBattle() ? '开始试手' : practice ? '开始推演' : '开阵斗法', { kind: 'primary', arrow: true }) +
@@ -470,6 +487,7 @@ function partyHealth(team, name, enemy = false) {
     Number(team.maxHp) + '</small></div><div class="gauge" data-hp="' + (team.hp / team.maxHp * 100) + '" data-before="' +
     ((changing ? previous : team.hp) / team.maxHp * 100) + '"><span></span><i></i></div>' +
     '<div class="qi-dots"><span>' + extras + (team.shield ? ' · 护体' : '') + '</span><span aria-label="灵气 ' + Number(team.qi) + '">' +
+    (!enemy && battle.rules >= 4 && team.board.length >= 6 ? Number(team.qi) + '/4 ' : '') +
     Array.from({length:4},(_,i) => '<i class="' + (i < team.qi ? 'live' : '') + '"></i>').join('') + '</span></div></div>';
 }
 
@@ -490,13 +508,15 @@ const CAST_ACTIONS = {
   flag: '雷击敌阵', seal: '布下封印',
 };
 
-function outcomeText(event, current) {
+function outcomeText(event, current, combo) {
   switch (event.type) {
     case 'cast': {
-      const label = event.slot === current ? CAST_ACTIONS[event.item] : '提前回巢';
+      const label = combo ? { sword: '飞剑折光', swarm: '催蜂分群', stone: '引雷震地' }[combo.link] :
+        event.slot === current ? CAST_ACTIONS[event.item] : '提前回巢';
       const cost = -event.amount || ITEMS[event.item].cost;
       const lamp = event.item === 'lamp' && battle.events.find(row => row.type === 'lamp' && row.turn === battle.turn && row.side === 'you');
-      return label + ' · 耗' + cost + (lamp?.amount != null ? ' 回' + lamp.amount : '');
+      return label + ' · 耗' + cost + (cost < ITEMS[event.item].cost ? '（减1）' : '') +
+        (lamp?.amount != null ? ' 回' + lamp.amount : '');
     }
     case 'qi': return (event.item ? '符已用 · ' : '') + (event.amount ? '回' + event.amount + '气' : '灵气已满');
     case 'charge': return '正在蓄势';
@@ -512,7 +532,7 @@ function battleCue(outcomes, current, combos) {
   return outcomes.map(event => {
     const item = ITEMS[event.item];
     const combo = event.type === 'cast' && combos.find(entry => entry.slots[1] === event.slot);
-    const action = combo ? { sword: '飞剑折光', swarm: '催蜂分群', stone: '引雷震地' }[combo.link] : outcomeText(event, current);
+    const action = outcomeText(event, current, combo);
     return '<span class="battle-event' + (event.type === 'cast' ? ' cast' : '') + '">' + (item ? relicIcon(event.item) : '') +
       '<span>' + (item ? '<strong>' + item.name + '</strong> ' : '') + '<span>' + action + '</span></span></span>';
   }).join('');
@@ -529,8 +549,10 @@ function beatStrip(current, activeSlots, linkedSlots) {
     const nextTurn = last + (index - last % cells.length + cells.length) % cells.length;
     const foeCell = foes[nextTurn % foes.length];
     const enemy = foeCell ? '敌·' + (trial || encounter === 'lesson' || encounter === 'crane' || encounter === 'toad' || campaign.scouts[encounter] || index < battle.turn ? ITEMS[foeCell.id].name : '将出手') : danger ? '留心敌情' : '';
-    const recovery = recoveryAt(battle.you, index, cell);
-    const economy = !cell || battle.you.spent.includes(cell.id) ? '回' + recovery : cell.charge ? '蓄势' : '耗' + ITEMS[cell.id].cost;
+    const rules = battle.rules ?? 0;
+    const empty = !cell || battle.you.spent.includes(cell.id);
+    const economy = empty ? '回' + recoveryAt(battle.you, index, cell, rules) :
+      cell.charge ? '蓄势' : '耗' + castCost(battle.you, index, cell.id, rules);
     const note = [economy, enemy].filter(Boolean).join(' · ');
     return '<div class="beat' + (danger ? ' danger' : '') + (now ? ' now' : '') + (activeSlots.has(index) ? ' cast' : '') + (linkedSlots.has(index) ? ' linked' : '') + '"' +
       (now ? ' aria-current="step"' : '') + '><b class="beat-title">' + (cell ? relicIcon(cell.id) + ITEMS[cell.id].name : '回气') +
@@ -634,7 +656,7 @@ function openGuide() {
     <div class="guide-step" aria-live="polite" aria-atomic="true"></div>
   </section>
   ${count >= 4 ? '<details><summary>缺气、符箓与随从</summary><p>起手 2 气，最多 4 气。缺气会跳过。符箓用完后回气。灵蜂和石傀在场时会自行攻击。</p></details>' : ''}
-  ${count >= 6 ? '<details><summary>聚灵印与蓄势</summary><p>只有一枚印，刻在空格回 2 气。格上有器时停用，可随时撤印或换到另一空格。大件占两息，后一息才耗气。</p></details>' : ''}
+  ${count >= 6 ? '<details><summary>聚灵印与蓄势</summary><p>只有一枚印。刻空格回 2 气，刻法器格每次发动少耗 1 气，最低 1 气。双格法器刻任一格，只在结算时减一次。印留在所刻格位，换器或换预设时随新摆法生效。</p></details>' : ''}
   <div class="actions-row">${actionButton('guide-close', '返回游戏', { kind: 'primary' })}</div>`;
   guideBeat = guarding ? 2 : 0;
   chooseGuideExample('trial');
@@ -938,8 +960,10 @@ function selectRelic(id) {
 
 function selectSlot(index) {
   if (selectingSpirit) {
-    if (!attune(loadout(), index)) warning = '先腾出一个空格再刻印。';
-    else { selectingSpirit = false; warning = ''; sound.note(580); }
+    if (!attune(loadout(), index)) return;
+    selectingSpirit = false;
+    warning = '';
+    sound.note(580);
     drawPrep();
     store();
     focusAction('slot', index);
@@ -1009,7 +1033,7 @@ function playCopiedReplay() {
     const record = data.battle;
     const number = (value, max, fallback = 0) => Number.isFinite(value) ? Math.max(0, Math.min(max, Math.trunc(value))) : fallback;
     const loadout = newCampaign();
-    loadout.progression = record.rules === 3;
+    loadout.progression = record.rules >= 3;
     loadout.board = record.you.board;
     const returnTo = { view, encounter, battle, practice, resultReward, speed, paused, selected, itemDetail, intelOpen, logOpen, growthFrom };
     trial = { returnTo, loadout, kind: 'replay' };
@@ -1017,7 +1041,7 @@ function playCopiedReplay() {
     practice = true;
     speed = 1;
     battle = replayBattle({
-      id: encounter, rules: number(record.rules, 3), limit: number(record.limit, 32) || arenaFor(encounter, loadout).max,
+      id: encounter, rules: number(record.rules, CURRENT_BATTLE_RULES), limit: number(record.limit, 32) || arenaFor(encounter, loadout).max,
       guardHp: number(record.guardHp, 100) || undefined, ward: Boolean(record.ward),
       swarmSize: Math.max(2, number(record.swarmSize, 3)), path: Object.hasOwn(PATHS, record.path) ? record.path : 'sword',
       mastery: number(record.mastery, 60), response: record.response === 'recall' ? 'recall' : null,

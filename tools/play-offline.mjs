@@ -217,8 +217,52 @@ try {
   await year(46);
   assert.equal((await state()).nurture,30);
 
+  await click('tab','routes');
+  await click('prep','kiln');
+  await slots(6);
+  assert.ok(await page.$(selector('spirit')));
+  await click('preset','clear');
+  await click('relic','twig');
+  await click('slot',0);
+  await click('relic','vine');
+  await click('slot',1);
+  await click('spirit');
+  await click('slot',3);
+  const slotText = index => page.$eval(selector('slot',index), node => node.textContent);
+  assert.match(await slotText(1), /耗2 · 差1气/);
+  assert.match(await slotText(3), /回2/);
+  await capture('09-刻在空格-第二息缺气.png');
+
+  await click('spirit');
+  await click('slot',1);
+  assert.equal((await state()).spiritSlot, 1);
+  assert.equal(await page.$$('.slot.spirit-slot').then(nodes => nodes.length), 1);
+  assert.match(await slotText(1), /耗1 · 余0/);
+  assert.match(await slotText(3), /回1/);
+  assert.match(await page.$eval('.spirit-tools', node => node.textContent), /青藤剑 2 → 1 气/);
+  await capture('10-移印到青藤剑-第二息可出手.png');
+  await click('spirit-clear');
+  assert.match(await slotText(1), /耗2 · 差1气/);
+  await click('spirit');
+  await click('slot',0);
+  assert.match(await page.$eval('.spirit-tools', node => node.textContent), /青竹剑已是最低 1 气/);
+  await click('spirit');
+  await click('slot',1);
+  await page.reload();
+  await click('continue');
+  assert.equal((await state()).spiritSlot, 1);
+  assert.match(await slotText(1), /耗1 · 余0/);
+  await click('start');
+  await battleTurn(2);
+  assert.match(await page.$eval('.battle-cue', node => node.textContent), /青藤剑.*耗1（减1）/);
+  await capture('11-第二息青藤剑实际只耗一气.png');
+  await click('speed',4);
+  await phase('win');
+  await click('return');
+
   await click('prep','crane');
   await slots(6);
+  await click('spirit-clear');
   await click('preset','swarm');
   await click('relic','thunder');
   await click('slot',5);
@@ -259,11 +303,15 @@ try {
   // even for players who never spent a stone on the travelling merchant's relics.
   await click('preset','counter');
   assert.equal((await state()).board[7], 'vine');
+  await click('spirit');
+  await click('slot',7);
   await capture('05-八格潮前再约.png');
   await launchFast();
   await phase('win');
   const beforeReplay = await snapshot();
   await page.click('#dock summary');
+  const originalDiscount = await page.$eval('.analysis-log', node => node.textContent);
+  assert.match(originalDiscount, /青藤剑发动，消耗1气（聚灵印减1）/);
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
       writeText(text) { window.copiedReplay = text; return Promise.resolve(); },
@@ -272,12 +320,16 @@ try {
   await click('copy-replay');
   const copied = await page.evaluate(() => window.copiedReplay);
   assert.match(copied, /shanzhong-replay-v1/);
+  assert.equal(JSON.parse(copied).battle.rules, 4);
+  assert.equal(JSON.parse(copied).battle.you.spiritSlot, 7);
   await click('menu');
   await click('paste-replay');
   await page.locator('#replay-text').fill(copied);
   await click('play-pasted');
   await click('speed',4);
   await phase('win');
+  await page.click('#dock summary');
+  assert.equal(await page.$eval('.analysis-log', node => node.textContent), originalDiscount);
   assert.equal(await snapshot(), beforeReplay);
   await click('return');
   await phase('win');

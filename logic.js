@@ -1,5 +1,6 @@
 // The browser and OpenGame's deterministic runner share this rule module.
 export const meta = { minPlayers: 1, maxPlayers: 1, tickRate: 1 };
+export const CURRENT_BATTLE_RULES = 4;
 export const ITEMS = {
   hive: { name: '蜂房', mark: '巢', kind: 'swarm', cost: 2, text: '唤出两只灵蜂。蜂后养满三十年则为三只，每只每息叮刺五点。' },
   bell: { name: '归巢铃', mark: '铃', kind: 'swarm', cost: 1, sound: true, text: '召回活蜂两息。回巢时免受伤害，也停止攻击。' },
@@ -82,9 +83,10 @@ export function newOpening() {
   return newCampaign();
 }
 
+export const canAttune = campaign => Boolean(campaign.progression) && campaign.board.length >= 6;
+
 export function attune(campaign, slot) {
-  if (!campaign.progression || campaign.board.length < 6 || (slot !== null &&
-      (!inBoard(slot, campaign.board) || boardCells(campaign.board)[slot]))) return false;
+  if (!canAttune(campaign) || (slot !== null && !inBoard(slot, campaign.board))) return false;
   campaign.spiritSlot = campaign.spiritSlot === slot ? null : slot;
   return true;
 }
@@ -216,7 +218,19 @@ export function predict(campaign, id) {
 
 export const battleSlot = (battle, side = 'you') => (battle.turn - 1) % battle[side].board.length;
 const battleRound = (battle, side) => Math.floor((battle.turn - 1) / battle[side].board.length);
-export const recoveryAt = (team, slot, cell) => !cell && team.spiritSlot === slot ? 2 : 1;
+// Older battles and copied replays retain the rules they started with.
+export function recoveryAt(team, slot, cell, rules = CURRENT_BATTLE_RULES) {
+  const empty = !cell || (rules >= 4 && team.spent?.includes(cell.id));
+  return empty && team.spiritSlot === slot ? 2 : 1;
+}
+
+export function castCost(team, slot, id, rules = CURRENT_BATTLE_RULES) {
+  const { cost, span } = ITEMS[id];
+  const mark = team.spiritSlot;
+  if (rules < 4 || cost <= 1 || mark == null) return cost;
+  const markedCharge = span === 2 && team.board[mark] === id && nextSlot(mark, team.board) === slot;
+  return mark === slot || markedCharge ? cost - 1 : cost;
+}
 
 function sideState(hp, board, spiritSlot = null) {
   return { hp, maxHp: hp, qi: 2, shield: 0, shieldUntil: 0, sealUntil: 0, markUntil: 0, brand: 0, units: [], spent: [], skip: {}, charged: null, board: board.slice(), spiritSlot };
@@ -236,14 +250,14 @@ export function startBattle(id, campaign, practice = false) {
   if (id === 'rival' && campaign.rivalBond < 0) board[7] = 'tide';
   const baseHp = isOpening(id) ? 86 : 90 + (campaign.foundation ? 32 : 0);
   return {
-    id, rules: campaign.progression ? 3 : 2, turn: 0, phase: 'playing', reason: '',
+    id, rules: campaign.progression ? CURRENT_BATTLE_RULES : 2, turn: 0, phase: 'playing', reason: '',
     practice: practice || Object.hasOwn(TRIALS, id), events: [], history: [], ward,
     limit: arena.max, guardHp: arena.guardHp, crop: id === 'toad' ? 2 : null, nextUnit: arena.guardHp ? 2 : 1,
     swarmSize: campaign.nurture.hive >= 30 ? 3 : 2,
     path: campaign.path, mastery: campaign.mastery[campaign.path], response: campaign.foundation && campaign.response,
     stoneLife: Math.min(10, Math.floor(campaign.nurture.stone / 3)),
     swordEdge: Math.min(6, Math.floor(campaign.nurture.vine / 5)),
-    tactic: campaign.tactic, you: sideState(baseHp, campaign.board, campaign.spiritSlot), foe: battleFoe(arena.hp, board, arena.guardHp),
+    tactic: campaign.tactic, you: sideState(baseHp, campaign.board, canAttune(campaign) ? campaign.spiritSlot : null), foe: battleFoe(arena.hp, board, arena.guardHp),
   };
 }
 
@@ -280,7 +294,7 @@ function prepareBeat(battle, side, slot) {
   if (!cell || team.spent.includes(cell.id) || team.skip[cell.id] === battleRound(battle, side)) {
     if (!cell || team.spent.includes(cell.id)) {
       const before = team.qi;
-      team.qi = Math.min(4, team.qi + recoveryAt(team, slot, cell));
+      team.qi = Math.min(4, team.qi + recoveryAt(team, slot, cell, battle.rules ?? 0));
       const amount = team.qi - before;
       const source = cell ? ITEMS[cell.id].name + '已用，' : team.spiritSlot === slot ? '聚灵位运转，' : '空位运转，';
       log(battle, 'qi', side, source + (amount ? '回' + amount + '气。' : '灵气已满。'), { slot, item: cell?.id ?? null, amount });
@@ -309,8 +323,9 @@ function pay(battle, side, id, slot) {
     log(battle, 'empty', side, item.name + '无活蜂可响应。', { ...source, reason: 'no-target' });
     return false;
   }
-  if (team.qi < item.cost) {
-    const missing = item.cost - team.qi;
+  const cost = castCost(team, slot, id, battle.rules ?? 0);
+  if (team.qi < cost) {
+    const missing = cost - team.qi;
     log(battle, 'dry', side, item.name + '灵气不足，还差' + missing + '气。', { ...source, missing });
     return false;
   }
@@ -319,9 +334,10 @@ function pay(battle, side, id, slot) {
     log(battle, 'sealed', side, item.name + '被封铃符截住。', source);
     return false;
   }
-  team.qi -= item.cost;
+  team.qi -= cost;
   if (item.single) team.spent.push(id);
-  log(battle, 'cast', side, item.name + '发动，消耗' + item.cost + '气。', { ...source, amount: -item.cost });
+  const saving = cost < item.cost ? '（聚灵印减1）' : '';
+  log(battle, 'cast', side, item.name + '发动，消耗' + cost + '气' + saving + '。', { ...source, amount: -cost });
   return true;
 }
 
@@ -539,7 +555,7 @@ function announceIntent(battle, slot) {
 
 function checkFurnace(battle) {
   const foe = battle.foe;
-  if ((battle.id === 'furnace' || (battle.id === 'rival' && battle.rules === 3)) && !foe.enraged && foe.hp > 0 && foe.hp <= foe.maxHp / 2) {
+  if ((battle.id === 'furnace' || (battle.id === 'rival' && battle.rules >= 3)) && !foe.enraged && foe.hp > 0 && foe.hp <= foe.maxHp / 2) {
     foe.enraged = true;
     const phase = battle.id === 'rival' ? '许照水换手立势' : '炉甲崩裂';
     if (foe.shield) log(battle, 'shatter', 'foe', '余下护体消散。');
@@ -556,7 +572,7 @@ function resolveBeat(battle) {
   announceIntent(battle, slots.foe);
   const bellSlot = battle.you.board.indexOf('bell');
   if (battle.response === 'recall' && ['gale', 'gust'].includes(actions.foe) && bellSlot !== -1 && battle.you.skip.bell !== round && actions.you !== 'bell') {
-    if (active(battle.you, 'bee', battle.turn).length && battle.you.qi >= ITEMS.bell.cost && battle.you.sealUntil < battle.turn) {
+    if (active(battle.you, 'bee', battle.turn).length && battle.you.qi >= castCost(battle.you, bellSlot, 'bell', battle.rules ?? 0) && battle.you.sealUntil < battle.turn) {
       support(battle, 'you', 'bell', bellSlot);
       battle.you.skip.bell = round;
       log(battle, 'response', 'you', '筑基应变：感风提前召回，原铃位本圈静置。');
@@ -667,7 +683,7 @@ export function reviewBattle(battle) {
   const you = battle.events.filter(event => event.side === 'you');
   const wind = battle.events.find(event => event.type === 'gale');
   const combo = you.find(event => event.type === 'link');
-  if (battle.rules === 3 && battle.id === 'lesson') return you.some(event => event.effect === 'sword' && event.amount)
+  if (battle.rules >= 3 && battle.id === 'lesson') return you.some(event => event.effect === 'sword' && event.amount)
     ? '剑花一气，吐纳补回一气。两息一周，下一周还能出剑。' : '从器囊点选青竹剑，放到第一格。再留一格吐纳，就能持续出剑。';
   if (battle.id === 'guard') {
     const block = you.find(event => event.type === 'block');
@@ -686,7 +702,8 @@ export function reviewBattle(battle) {
   if (battle.id === 'crane' && battle.phase === 'win') return you.some(event => event.type === 'return')
     ? '归巢躲过罡风，蜂群返场后继续追击，拿下了玉髓芝。' : '赶在鹤妖衔芝前打足九十点，玉髓芝留在了谷中。';
   const miss = you.find(event => event.type === 'dry');
-  if (battle.phase !== 'win' && miss) return '第' + miss.turn + '息' + miss.text + '在它之前留空一格，或放聚灵盏。';
+  if (battle.phase !== 'win' && miss) return '第' + miss.turn + '息' + miss.text + (battle.rules >= 4 && battle.you.board.length >= 6
+    ? '可在前一空格刻印回气，或把印移到耗气较高的法器格。' : '在它之前留空一格，或放聚灵盏。');
   if (battle.rules) {
     const board = battle.you.board;
     if (board.includes('bell') && board.includes('drum') && you.some(event => event.type === 'return') && wind) {
@@ -986,7 +1003,7 @@ export function validateAction(state, playerId, action) {
     case 'choice': return Object.hasOwn(CHOICES, action.event) && pendingChoice(campaign) === action.event;
     case 'advance': return Boolean(campaign.choice.essence) && Number.isInteger(action.months) && action.months > 0 && action.months <= 120;
     case 'preset': return Object.hasOwn(presetsFor(campaign), action.id);
-    case 'attune': return action.slot === null || inBoard(action.slot, campaign.board);
+    case 'attune': return canAttune(campaign) && (action.slot === null || inBoard(action.slot, campaign.board));
     case 'opening-next': return campaign.progression && isOpening(state.battle?.id) && !state.battle.practice && state.battle.phase !== 'playing';
     case 'arrange': return (inBoard(action.source, campaign.board) || RELICS.includes(action.source)) && (action.target === null || inBoard(action.target, campaign.board));
     case 'buy': return GOODS.some(good => good.id === action.id);

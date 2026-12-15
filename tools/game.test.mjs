@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  advanceOpening, advanceTime, applyAction, arrange, attune, battleSlot, boardError, breakthrough, canBattle, exchangeMedicine,
+  advanceOpening, advanceTime, applyAction, arrange, attune, battleSlot, boardError, breakthrough, castCost, expandBoard, canBattle, exchangeMedicine,
   isGameOver, makeChoice, newCampaign, newTrial, playerTurnOutcomes, predict, presetsFor, referenceRoute, replayBattle,
   reviewBattle, runBattle, runSelfTests, settleBattle, setup, startBattle, stepBattle, validateAction, viewFor,
 } from '../logic.js';
@@ -110,7 +110,6 @@ test('moving one spirit mark changes a six-slot cast, and preview, replay and sp
   makeChoice(campaign, 'kiln', 'share');
   advanceTime(campaign, 120);
   campaign.board = ['hive', null, 'bell', null, 'drum', 'thunder'];
-  assert.equal(attune(campaign, 0), false);
   assert.equal(predict(campaign, 'crane').first[5].missing, 1);
   const before = runBattle('crane', campaign);
   assert.equal(before.events.find(event => event.turn === 6 && event.side === 'you').type, 'dry');
@@ -127,9 +126,100 @@ test('moving one spirit mark changes a six-slot cast, and preview, replay and sp
   assert.equal(attune(campaign, 1), true);
   assert.equal(campaign.spiritSlot, null);
   campaign.board = ['stone', null, null, 'thunder', null, null];
-  assert.equal(attune(campaign, 1), false);
   assert.equal(predict(campaign, 'kiln').first[1].type, 'cast');
   assert.equal(predict(campaign, 'kiln').next[3].type, 'qi');
+});
+
+function sixSlots() {
+  const campaign = newCampaign();
+  advanceOpening(campaign, 'lesson');
+  advanceOpening(campaign, 'guard');
+  expandBoard(campaign, 6);
+  return campaign;
+}
+
+test('moving the one mark from an empty slot to the heavy sword changes a dry beat into a cast', () => {
+  const fresh = setup(null, [playerId]);
+  assert.equal(attune(fresh.campaign, 0), false);
+  assert.equal(validateAction(fresh, playerId, { type: 'attune', slot: 0 }), false);
+  const campaign = sixSlots();
+  campaign.board = ['twig', 'vine', null, null, null, null];
+  assert.equal(attune(campaign, 3), true);
+  assert.equal(predict(campaign, 'kiln').first[1].missing, 1);
+  assert.equal(predict(campaign, 'kiln').first[3].amount, 2);
+  assert.equal(attune(campaign, 1), true);
+  const forecast = predict(campaign, 'kiln').first;
+  assert.deepEqual([forecast[1].type, forecast[1].amount, forecast[1].qi, forecast[3].amount], ['cast', -1, 0, 1]);
+
+  const first = runBattle('kiln', campaign);
+  assert.ok(first.events.some(event => event.type === 'cast' && event.item === 'vine' && event.turn === 2 &&
+    event.amount === -1 && event.text.includes('聚灵印减1')));
+  const replay = replayBattle(first);
+  while (replay.phase === 'playing') stepBattle(replay);
+  assert.deepEqual(replay.events, first.events);
+  assert.deepEqual(replay.history, first.history);
+
+  assert.equal(attune(campaign, 1), true);
+  assert.equal(campaign.spiritSlot, null);
+  assert.equal(predict(campaign, 'kiln').first[1].missing, 1);
+  assert.equal(attune(campaign, 1), true);
+  campaign.board = arrange(campaign, 1, 0).board;
+  assert.equal(campaign.spiritSlot, 1, 'Swapping relics keeps the mark on its slot');
+  assert.equal(castCost(campaign, 1, 'twig'), 1, 'The minimum cost is one');
+  campaign.board = arrange(campaign, 1, null).board;
+  assert.equal(predict(campaign, 'kiln').first[1].amount, 2);
+
+  const state = { player: playerId, campaign, battle: null };
+  applyAction(state, playerId, { type: 'preset', id: 'stone' });
+  assert.equal(campaign.spiritSlot, 1);
+  assert.equal(predict(campaign, 'kiln').first[1].amount, -1);
+  assert.equal(attune(campaign, null), true);
+  assert.equal(campaign.spiritSlot, null);
+});
+
+test('either half of a large relic discounts settlement once, including across the cycle boundary', () => {
+  const campaign = sixSlots();
+  campaign.inventory.flag = 1;
+  campaign.board = ['twig', null, 'flag', null, null, null];
+  assert.equal(predict(campaign, 'kiln').first[3].missing, 1);
+  for (const mark of [2, 3]) {
+    assert.equal(attune(campaign, mark), true);
+    const forecast = predict(campaign, 'kiln').first;
+    assert.deepEqual([forecast[2].type, forecast[2].qi, forecast[3].type, forecast[3].amount, forecast[3].qi],
+      ['charge', 2, 'cast', -2, 0]);
+  }
+  campaign.board = [null, 'twig', null, null, null, 'flag'];
+  assert.equal(attune(campaign, 5), true);
+  let forecast = predict(campaign, 'kiln');
+  assert.equal(forecast.first[0].type, 'empty');
+  assert.equal(forecast.next[0].amount, -2);
+  assert.equal(attune(campaign, 0), true);
+  forecast = predict(campaign, 'kiln');
+  assert.equal(forecast.next[0].amount, -2);
+});
+
+test('a marked talisman pays one, recovers two once spent, and leaves earlier replays unchanged', () => {
+  const campaign = sixSlots();
+  campaign.inventory.thunder = 1;
+  campaign.board = ['thunder', 'vine', null, 'twig', null, 'mirror'];
+  assert.equal(attune(campaign, 0), true);
+  const modern = startBattle('kiln', campaign);
+  const oldReplay = replayBattle({ ...modern, rules: 3 });
+  for (let turn = 1; turn <= 7; turn++) {
+    stepBattle(modern);
+    stepBattle(oldReplay);
+    if (turn === 1) {
+      assert.equal(playerTurnOutcomes(modern)[0].amount, -1);
+      assert.equal(modern.you.qi, 1);
+    }
+  }
+  assert.deepEqual([playerTurnOutcomes(modern)[0].amount, modern.you.qi], [2, 3]);
+  assert.deepEqual([playerTurnOutcomes(oldReplay)[0].amount, oldReplay.you.qi], [1, 2]);
+  campaign.board = ['twig', 'vine', null, null, null, null];
+  assert.equal(attune(campaign, 1), true);
+  const oldSword = replayBattle({ ...startBattle('kiln', campaign), rules: 3 });
+  stepBattle(oldSword);
+  assert.deepEqual(outcomes(stepBattle(oldSword)), [['dry', 1, 'vine']]);
 });
 
 test('medicine routes and the eight-slot rematch preserve branch progress and legacy boards', () => {
