@@ -143,8 +143,9 @@ function icon(name, extra = '') {
 }
 
 function actionButton(action, label, options = {}) {
-  const { kind = 'secondary', id, disabled, pressed, arrow = false } = options;
+  const { kind = 'secondary', id, disabled, pressed, arrow = false, ariaLabel } = options;
   return '<button type="button" class="' + kind + '" data-action="' + action + '"' + (id == null ? '' : ' data-id="' + id + '"') +
+    (ariaLabel ? ' aria-label="' + escapeText(ariaLabel) + '"' : '') +
     (disabled ? ' disabled' : '') + (pressed == null ? '' : ' aria-pressed="' + pressed + '"') + '>' +
     label + (arrow ? icon('arrow') : '') + '</button>';
 }
@@ -920,11 +921,13 @@ function drawTreasureHouse() {
 function cacheView(offer, replay = false, revealed = false) {
   const state = worldLoadout().treasure;
   const readOnly = replay || offer.serial !== state.offer?.serial;
-  const cards = offer.relics.map((id,index) => '<div class="cache-reveal-card" style="--reveal-delay:' + (520+index*230) + 'ms">' +
-    treasureCard(id, state, revealed && !readOnly ? actionButton('cache-claim', '选' + TREASURES[id].name,
-      { id:offer.serial + '.' + id, kind:'primary', arrow:true }) : readOnly && offer.chosen === id ? '<small>上次选择</small>' : '') + '</div>').join('');
+  const cards = offer.relics.map((id,index) => '<div class="cache-reveal-card" style="--reveal-delay:' + (620+index*215) + 'ms">' +
+    treasureCard(id, state, revealed && !readOnly ? actionButton('cache-claim', '选这件',
+      { id:offer.serial + '.' + id, kind:'primary', arrow:true, ariaLabel:'选择' + TREASURES[id].name }) : readOnly && offer.chosen === id ? '<small>上次选择</small>' : '') + '</div>').join('');
   openDialog(CACHES[offer.tier].name, '<div class="cache-ceremony' + (revealed ? ' revealed' : '') + '">' +
-    cacheArt(offer.tier, true) + '<p class="cache-caption">' + (offer.tier === 'welcome' ? '三选一 · 白狐逐灯随你同行' : '三选一 · 好物择一带走') +
+    '<div class="cache-stage">' + cacheArt(offer.tier, true) + (!revealed ? '<div class="cache-flight" aria-hidden="true">' +
+      offer.relics.map(id => '<span>' + treasureArt(id) + '</span>').join('') + '</div>' : '') +
+    '</div><p class="cache-caption">' + (offer.tier === 'welcome' ? '三选一 · 白狐逐灯随你同行' : '三选一 · 好物择一带走') +
     '</p><div class="treasure-gallery cache-gallery">' + cards + '</div></div>',
     (revealed && !readOnly ? '' : !revealed ? actionButton('cache-skip', '快速揭晓', { kind:'tag-button' }) : '') +
     actionButton('close', readOnly ? '合上宝匣' : '稍后再选', { kind:'quiet' }));

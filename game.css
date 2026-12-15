@@ -593,13 +593,14 @@ dialog .actions-row { margin-top: 13px; }
 .treasure-entry > div { display: grid; min-width: 0; }
 .treasure-entry small, .treasure-wallet, .treasure-card-body small, .cache-tile p { color: var(--muted); }
 .treasure-entry .tag-button { flex-shrink: 0; }
-.treasure-dialog { width: min(820px, calc(100vw - 28px)); }
+dialog.treasure-dialog { width: min(770px, calc(100vw - 28px)); max-width: calc(100vw - 28px); }
 .treasure-dialog > .actions-row { margin-top: 14px; }
 .treasure-gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-block: 9px; }
-.treasure-card { min-width: 0; min-height: 100%; background: var(--tonal); border-radius: 8px; overflow: hidden; }
+.treasure-card { display: flex; flex-direction: column; min-width: 0; min-height: 100%; background: var(--tonal); border-radius: 8px; overflow: hidden; }
 .treasure-card.rare .curio-art { background: radial-gradient(ellipse at center, var(--soil), var(--ink)); }
 .curio-art { width: 100%; aspect-ratio: 220/128; display: block; background: var(--ink); }
-.treasure-card-body { padding: 10px; display: grid; gap: 4px; align-content: start; }
+.treasure-card-body { padding: 10px; display: flex; flex: 1; flex-direction: column; gap: 4px; }
+.treasure-card-body .treasure-plan { flex: 1; }
 .treasure-card-body h3 { font-size: 17px; color: var(--text); overflow-wrap: anywhere; }
 .treasure-card-body > p { font-size: 12px; }
 .treasure-card-body .treasure-rarity { color: var(--jade); }
@@ -613,7 +614,18 @@ dialog .actions-row { margin-top: 13px; }
 .cache-tile p { font-size: 12px; }
 .cache-tile .tag-button { margin-top: 5px; }
 .cache-art { width: 100%; display: block; }
-.cache-ceremony > .cache-art { width: min(320px,90%); margin-inline: auto; }
+.cache-stage { position: relative; width: min(320px,90%); margin-inline: auto; }
+.cache-flight { position: absolute; inset: 0; pointer-events: none; }
+.cache-flight span { position: absolute; left: 50%; top: 61%; width: 22%; opacity: 0; animation: cache-fly .66s var(--fly-delay) ease-out both; }
+.cache-flight span:nth-child(1) { --fly-x: -165%; --fly-y: -130%; --fly-delay: 370ms; }
+.cache-flight span:nth-child(2) { --fly-x: -50%; --fly-y: -185%; --fly-delay: 480ms; }
+.cache-flight span:nth-child(3) { --fly-x: 70%; --fly-y: -134%; --fly-delay: 590ms; }
+.cache-flight .curio-art { background: transparent; filter: drop-shadow(0 0 6px var(--gold)); }
+@keyframes cache-fly {
+  0% { transform: translate(-50%, -35%) scale(.46); opacity: 0; }
+  54% { transform: translate(var(--fly-x), var(--fly-y)) scale(1.16); opacity: 1; }
+  100% { transform: translate(var(--fly-x), -48%) scale(.78); opacity: 0; }
+}
 .cache-caption { text-align: center; color: var(--gold); }
 .cache-ceremony .cache-gallery { min-height: 240px; }
 .cache-light { opacity: 0; transform-origin: center; }
@@ -651,5 +663,5 @@ dialog .actions-row { margin-top: 13px; }
   .cache-gallery .primary { min-height: 43px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cache-animation :is(.cache-rune, .cache-lid, .cache-clasp, .cache-light), .cache-reveal-card { animation: none; }
+  .cache-animation :is(.cache-rune, .cache-lid, .cache-clasp, .cache-light), .cache-reveal-card, .cache-flight { animation: none; }
 }
