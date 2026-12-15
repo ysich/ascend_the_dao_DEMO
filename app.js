@@ -1,7 +1,7 @@
 import {
   ARENAS, CHOICES, GOODS, ITEMS, MILESTONES, PATHS, PRESETS, RELICS,
   advanceTime, age, arrange, boardCells, boardError, breakthrough, buyRelic, canBattle,
-  conclude, exchangeMedicine, makeChoice, newCampaign, nextYear, pendingChoice, predict,
+  conclude, exchangeMedicine, makeChoice, newCampaign, nextYear, pendingChoice, playerTurnOutcomes, predict,
   replayBattle, reviewBattle, runSelfTests, settleBattle, startBattle, stepBattle, travel,
 } from './logic.js';
 import { createScenery } from './art.js';
@@ -381,12 +381,9 @@ function partyHealth(team, name, enemy = false) {
     Array.from({length:4},(_,i) => '<i class="' + (i < team.qi ? 'live' : '') + '"></i>').join('') + '</span></div></div>';
 }
 
-const HIGHLIGHTS = ['gale','recall','sealed','dry','shield','block','summon','return','drum','mark','intercept','crop','fled','pressure','response'];
-function highlights() {
-  const displayed = battle.events.filter(event => event.type !== 'qi' && event.type !== 'hit');
-  const focused = displayed.filter(event => HIGHLIGHTS.includes(event.type));
-  const pool = focused.length ? focused : displayed;
-  return pool.filter((event,i) => !i || event.turn !== pool[i-1].turn || event.text !== pool[i-1].text).slice(-6).reverse();
+function recentReport() {
+  const rows = battle.events.filter(event => event.type !== 'hit' && (event.type !== 'qi' || event.side === 'you'));
+  return rows.filter((event,i) => !i || event.turn !== rows[i-1].turn || event.text !== rows[i-1].text).slice(-6).reverse();
 }
 
 function feed(rows) {
@@ -395,31 +392,62 @@ function feed(rows) {
     '</span></li>').join('') + '</ul>';
 }
 
-function beatStrip() {
+const CAST_ACTIONS = {
+  hive: '调动灵蜂', bell: '灵蜂回巢', drum: '击鼓催阵', vine: '飞剑直击', tide: '飞剑直击',
+  thunder: '雷击本体', incense: '标记敌方', stone: '石傀守前', lamp: '回聚灵气', mirror: '展开护体',
+  flag: '雷击敌阵', seal: '布下封印',
+};
+
+function outcomeText(event, current) {
+  switch (event.type) {
+    case 'cast': return event.slot === current ? CAST_ACTIONS[event.item] : '提前回巢';
+    case 'qi': return (event.item ? '符已用 · ' : '') + (event.amount ? '回一气' : '灵气已满');
+    case 'charge': return '正在蓄势';
+    case 'dry': return '缺气跳过' + (event.missing ? ' · 差' + event.missing + '气' : '');
+    case 'sealed': return '被封铃符截住';
+    case 'empty': return event.reason === 'uncharged' ? '尚未蓄势' : '无活蜂可响应';
+    case 'skip': return '已提前发动 · 此格静置';
+  }
+}
+
+function battleCue(outcomes, current) {
+  if (!outcomes.length) return '<span>' + (battle.turn ? '本息无出手' : '周天初启，依序行气。') + '</span>';
+  return outcomes.map(event => {
+    const item = ITEMS[event.item];
+    return '<span class="battle-event' + (event.type === 'cast' ? ' cast' : '') + '">' + (item ? relicIcon(event.item) : '') +
+      '<span>' + (item ? '<strong>' + item.name + '</strong> ' : '') + '<span>' + outcomeText(event, current) + '</span></span></span>';
+  }).join('');
+}
+
+function beatStrip(current, activeSlots) {
   const arena = ARENAS[encounter];
   const cells = boardCells(battle.you.board);
   const foes = boardCells(battle.foe.board);
-  const current = (Math.max(1,battle.turn)-1)%8;
   return '<div class="beat-strip">' + cells.map((cell,index) => {
     const danger = index+1 >= arena.danger[0] && index+1 <= arena.danger[1];
-    return '<div class="beat ' + (danger ? 'danger ' : '') + (current === index ? 'now' : '') + '"><b>' + chars[index] + ' · ' +
-      (cell ? ITEMS[cell.id].name + (cell.charge ? ' 蓄势' : '') : '回气') + '</b><small>' +
-      (foes[index] ? '敌 · ' + (encounter === 'lesson' || encounter === 'crane' || encounter === 'toad' || campaign.scouts[encounter] || index < battle.turn ? ITEMS[foes[index].id].name : '将出手') : danger ? '留心敌情' : '—') +
-      '</small></div>';
+    const now = current === index;
+    const enemy = foes[index] ? '敌·' + (encounter === 'lesson' || encounter === 'crane' || encounter === 'toad' || campaign.scouts[encounter] || index < battle.turn ? ITEMS[foes[index].id].name : '将出手') : danger ? '留心敌情' : '';
+    const note = [cell?.charge ? '蓄势' : '', enemy].filter(Boolean).join(' · ') || '—';
+    return '<div class="beat' + (danger ? ' danger' : '') + (now ? ' now' : '') + (activeSlots.has(index) ? ' cast' : '') + '"' +
+      (now ? ' aria-current="step"' : '') + '><b class="beat-title">' + (cell ? relicIcon(cell.id) + ITEMS[cell.id].name : '回气') +
+      '</b><small><span class="beat-index">' + chars[index] + '</span><span class="beat-note" title="' + note + '">' + note + '</span></small></div>';
   }).join('') + '</div>';
 }
 
 function drawBattle() {
   const arena = ARENAS[encounter];
-  const rows = highlights();
+  const rows = recentReport();
   const ended = view === 'result';
+  const current = !ended && battle.turn ? (battle.turn - 1) % 8 : -1;
+  const outcomes = ended ? [] : playerTurnOutcomes(battle);
+  const activeSlots = new Set(outcomes.filter(event => event.type === 'cast').map(event => event.slot));
   const resultTitle = battle.phase === 'win' ? '得胜' : battle.phase === 'draw' ? '两败而止' : '惜败';
-  const recent = rows[0]?.text || '周天初启，依序行气。';
   const alert = encounter === 'crane' && battle.turn < 4 ? '第四息 · 罡风将起' : encounter === 'crane' && battle.turn < 8 ? '第八息末 · 鹤妖离场' : '';
   stage.innerHTML = '<div class="health-row">' + partyHealth(battle.you,'你') + '<div class="beat-count"><b>' + Number(battle.turn) + '</b><small>息 · ' +
     Math.ceil(Math.max(1,battle.turn)/8) + '周</small></div>' + partyHealth(battle.foe,arena.foe,true) + '</div>' +
     (ended ? '<div class="battle-end"><strong>' + resultTitle + '</strong></div>' : '') +
-    '<div class="stage-caption"><span class="battle-cue">' + escapeText(recent) + '</span><span class="cue">' + (ended ? arena.name : alert || (paused ? '斗法暂停' : arena.name)) + '</span></div>';
+    '<div class="stage-caption battle-caption"><div class="battle-cue" aria-label="本息结算">' + (ended ? '' : battleCue(outcomes, current)) +
+    '</div><span class="cue">' + (ended ? arena.name : paused ? '斗法暂停' : alert || arena.name) + '</span></div>';
   if (ended) {
     side.innerHTML = '<div class="section-type">战后复盘 · ' + arena.name + '</div><h2>' + resultTitle + '</h2><p class="verse">' +
       escapeText(reviewBattle(battle)) + '</p><div class="result-notice">' + (battle.practice ? '推演记录 · 不消耗器物、时间和资源。' : escapeText(resultReward)) + '</div>' +
@@ -438,7 +466,7 @@ function drawBattle() {
   }
   dock.innerHTML = '<div class="dock-panel"><div class="dock-header"><h3>出手时序</h3><small>' +
     (ended ? '共 ' + Number(battle.turn) + ' 息' : '从第一格顺时针运转') +
-    '</small></div>' + beatStrip() + (ended ? '<details class="prep-intel"' + (logOpen ? ' open' : '') +
+    '</small></div>' + beatStrip(current, activeSlots) + (ended ? '<details class="prep-intel"' + (logOpen ? ' open' : '') +
       '><summary>查看逐息记录与灵气</summary><div class="analysis-log"><div class="site-notice">己方余气 · ' +
       (battle.history || []).map(row=>Number(row.qi)).join(' / ') + '</div>' +
       feed(battle.events.filter(event=>event.type!=='hit'||event.target==='body').slice().reverse()) + '</div></details>' : '') + '</div>';

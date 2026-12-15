@@ -141,49 +141,56 @@ function prepareBeat(battle, side, slot) {
   const cell = boardCells(team.board)[slot];
   if (!cell || team.spent.includes(cell.id) || team.skip[cell.id] === Math.floor((battle.turn - 1) / 8)) {
     if (!cell || team.spent.includes(cell.id)) {
+      const before = team.qi;
       team.qi = Math.min(4, team.qi + 1);
-      log(battle, 'qi', side, '空位运转，回一气。');
+      const amount = team.qi - before;
+      const source = cell ? ITEMS[cell.id].name + '已用，' : '空位运转，';
+      log(battle, 'qi', side, source + (amount ? '回一气。' : '灵气已满。'), { slot, item: cell?.id ?? null, amount });
+    } else {
+      log(battle, 'skip', side, ITEMS[cell.id].name + '本周已提前发动，此格静置。', { slot, item: cell.id });
     }
     return null;
   }
   if (cell.charge) {
     team.charged = { id: cell.id, turn: battle.turn };
-    log(battle, 'charge', side, ITEMS[cell.id].name + '正在蓄势。');
+    log(battle, 'charge', side, ITEMS[cell.id].name + '正在蓄势。', { slot, item: cell.id });
     return null;
   }
   if (cell.follow && (team.charged?.id !== cell.id || team.charged.turn !== battle.turn - 1)) {
-    log(battle, 'empty', side, ITEMS[cell.id].name + '等待上一格蓄势。', { item:cell.id });
+    log(battle, 'empty', side, ITEMS[cell.id].name + '等待上一格蓄势。', { slot, item: cell.id, reason: 'uncharged' });
     return null;
   }
   return cell.id;
 }
 
-function pay(battle, side, id) {
+function pay(battle, side, id, slot) {
   const team = battle[side];
   const item = ITEMS[id];
+  const source = { slot, item: id };
   if ((id === 'bell' || id === 'drum') && !active(team, 'bee', battle.turn).length) {
-    log(battle, 'empty', side, item.name + '无活蜂可响应。', { item: id });
+    log(battle, 'empty', side, item.name + '无活蜂可响应。', { ...source, reason: 'no-target' });
     return false;
   }
   if (team.qi < item.cost) {
-    log(battle, 'dry', side, item.name + '灵气不足，还差' + (item.cost - team.qi) + '气。', { item: id });
+    const missing = item.cost - team.qi;
+    log(battle, 'dry', side, item.name + '灵气不足，还差' + missing + '气。', { ...source, missing });
     return false;
   }
   if (item.sound && team.sealUntil >= battle.turn) {
     team.sealUntil = 0;
-    log(battle, 'sealed', side, item.name + '被封铃符截住。', { item: id });
+    log(battle, 'sealed', side, item.name + '被封铃符截住。', source);
     return false;
   }
   team.qi -= item.cost;
   if (item.single) team.spent.push(id);
-  log(battle, 'cast', side, item.name + '发动，消耗' + item.cost + '气。', { item: id });
+  log(battle, 'cast', side, item.name + '发动，消耗' + item.cost + '气。', source);
   return true;
 }
 
 const SUPPORT = ['seal', 'mirror', 'lamp', 'incense', 'bell', 'hive', 'stone'];
 
-function support(battle, side, id) {
-  if (!pay(battle, side, id)) return;
+function support(battle, side, id, slot) {
+  if (!pay(battle, side, id, slot)) return;
   const team = battle[side];
   const enemy = battle[other(side)];
   switch (id) {
@@ -234,7 +241,7 @@ function strike(battle, hits, side, payload) {
 }
 
 function magic(battle, hits, side, id, slot) {
-  if (!pay(battle, side, id)) return;
+  if (!pay(battle, side, id, slot)) return;
   const team = battle[side];
   const enemy = battle[other(side)];
   const hit = (amount, effect, direct = true, target) => strike(battle, hits, side, { amount, effect, direct, target });
@@ -317,15 +324,16 @@ function resolveBeat(battle) {
   const round = Math.floor((battle.turn - 1) / 8);
   const actions = { you: prepareBeat(battle, 'you', slot), foe: prepareBeat(battle, 'foe', slot) };
   const sides = ['you', 'foe'];
-  if (battle.response === 'recall' && actions.foe === 'gale' && battle.you.board.includes('bell') && battle.you.skip.bell !== round && actions.you !== 'bell') {
+  const bellSlot = battle.you.board.indexOf('bell');
+  if (battle.response === 'recall' && actions.foe === 'gale' && bellSlot !== -1 && battle.you.skip.bell !== round && actions.you !== 'bell') {
     if (active(battle.you, 'bee', battle.turn).length && battle.you.qi >= ITEMS.bell.cost && battle.you.sealUntil < battle.turn) {
-      support(battle, 'you', 'bell');
+      support(battle, 'you', 'bell', bellSlot);
       battle.you.skip.bell = round;
       log(battle, 'response', 'you', '筑基应变：感风提前召回，原铃位本圈静置。');
     }
   }
   // Counter-spells, shields and deployment resolve before offensive hits.
-  for (const id of SUPPORT) for (const side of sides) if (actions[side] === id) support(battle, side, id);
+  for (const id of SUPPORT) for (const side of sides) if (actions[side] === id) support(battle, side, id, slot);
   const hits = [];
   const drum = {};
   for (const side of sides) {
@@ -374,6 +382,28 @@ export function stepBattle(battle) {
   resolveBeat(battle);
   (battle.history ??= []).push({ turn: battle.turn, qi: battle.you.qi, enemyQi: battle.foe.qi });
   return battle;
+}
+
+const SLOT_OUTCOMES = new Set(['qi', 'charge', 'empty', 'dry', 'sealed', 'cast', 'skip']);
+
+export function playerTurnOutcomes(battle) {
+  if (!battle.turn) return [];
+  const slot = (battle.turn - 1) % 8;
+  const outcomes = battle.events.filter(event => event.turn === battle.turn && event.side === 'you' && SLOT_OUTCOMES.has(event.type));
+  if (!outcomes.length && battle.you.board[slot] === 'bell' && battle.events.some(event =>
+    event.type === 'response' && event.side === 'you' && event.turn >= battle.turn - slot && event.turn < battle.turn)) {
+    return [{ type: 'skip', slot, item: 'bell' }];
+  }
+  return outcomes.map(event => {
+    if (event.slot !== undefined) return event;
+    // Earlier saves logged outcomes without the slot or recovery amount.
+    const cell = boardCells(battle.you.board)[slot];
+    const source = event.type === 'cast' && event.item === 'bell' && cell?.id !== 'bell' ? battle.you.board.indexOf('bell') : slot;
+    const item = event.item ?? cell?.id ?? null;
+    const before = battle.history?.[battle.turn - 2]?.qi ?? 2;
+    const reason = event.type === 'empty' ? (cell?.follow ? 'uncharged' : 'no-target') : event.reason;
+    return { ...event, slot: source, item, amount: event.type === 'qi' ? Math.min(1, 4 - before) : event.amount, reason };
+  });
 }
 
 export function runBattle(id, campaign) {
