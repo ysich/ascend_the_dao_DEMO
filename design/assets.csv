@@ -1,4 +1,6 @@
 file,description,source,license,paid
 art.js,"Ferry and mountain washes, river reflections, cave, layered character costumes, encounter vignettes, creatures, relics and combat effects",Original procedural drawing,Project artwork,no
+art.js,"Four sequel landscapes, stone bearer, bridge guardian variant, cicada silhouette, lantern master, Dan halo, clone and talisman effects",Original procedural drawing,Project artwork,no
+app.js,"Eight relic glyphs and the clone glyph",Original inline vector drawing,Project artwork,no
 audio.js,"Pentatonic accompaniment and combat cues",Original Web Audio synthesis,Project audio,no
 game.css,"HUD treatments and layout",Original game interface,Project artwork,no

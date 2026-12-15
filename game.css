@@ -499,3 +499,31 @@ dialog .actions-row { margin-top: 13px; }
   .slot > .icon, .relic > .icon { width: 20px; height: 20px; }
   .growth-nav small { margin-inline-start: 0; }
 }
+
+.realm-tools { margin-block: 10px; padding: 9px 11px; border-radius: 6px; background: var(--tonal); }
+.realm-tools p, .power-forecast { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.realm-controls { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px 10px; }
+.realm-controls label { display: grid; gap: 3px; color: var(--jade); font-size: 12px; }
+.realm-controls select, [data-setting="relic-filter"] {
+  width: 100%; min-width: 0; min-height: 38px; padding-inline: 5px; border-radius: 5px;
+  background: var(--panel); color: var(--text);
+}
+.site-notice .relic-filter { display: inline-flex; gap: 8px; align-items: center; white-space: nowrap; }
+.relic-filter select { width: auto; }
+.power-forecast { padding-inline-start: 0; list-style: none; }
+.power-forecast time, .realm-slot small { color: var(--gold); }
+.journey-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.journey-summary p { color: var(--muted); flex: 1 1 180px; }
+.side-footer > .choice-list { width: 100%; margin-top: 0; }
+.side-footer { flex-wrap: wrap; }
+.side-footer > .primary { flex-basis: max-content; }
+.beat-title .icon:last-child { color: var(--jade); }
+.realm-promotion strong { color: var(--gold); }
+@media (min-width: 761px) {
+  [data-late] .game-grid { align-items: start; }
+  [data-late] .stage { min-height: clamp(460px,45vw,630px); }
+}
+@media (max-width: 760px) {
+  .realm-controls select, [data-setting="relic-filter"] { min-height: 44px; }
+  .realm-controls label { font-size: 13px; }
+}

@@ -5,7 +5,206 @@ import {
   addRelic, age, conclude, encounterNow, pathStudy, pendingChoice, previewRefine, refineRelic, relicGrowth, resolveEncounter, restoreGrowth, selectStudy, travel,
   isGameOver, makeChoice, newCampaign, newTrial, playerTurnOutcomes, predict, presetsFor, referenceRoute, replayBattle,
   reviewBattle, runBattle, runSelfTests, settleBattle, setup, startBattle, stepBattle, validateAction, viewFor,
+  applyJourneyPreset, continueJourney, ITEMS, JOURNEY_PRESETS, journeyStep, learnNewPath, NEW_RELICS, newJourneyTrial,
+  restoreBattleRealm, restoreJourney, tuneJourney, walkJourney,
 } from '../logic.js';
+
+function firstEnding() {
+  const state = setup(null, ['player-1']);
+  for (const { action } of referenceRoute()) if (validateAction(state, 'player-1', action)) applyAction(state, 'player-1', action);
+  return state.campaign;
+}
+
+test('both roads keep the first ending and reach the replayable Nascent landing through real battles', () => {
+  for (const road of ['river', 'ridge']) {
+    const campaign = firstEnding();
+    const archive = structuredClone(campaign.conclusion);
+    assert.equal(continueJourney(campaign), true);
+    assert.equal(continueJourney(campaign), false);
+    assert.equal(walkJourney(campaign, road), true);
+    assert.equal(walkJourney(campaign, road), false);
+    assert.ok(applyJourneyPreset(campaign, 'swarm'));
+    campaign.tactic = 'flank';
+    for (const id of ['steles', 'pass', 'hollowSky', 'lantern']) {
+      if (id === 'hollowSky') assert.ok(walkJourney(campaign, road));
+      assert.equal(journeyStep(campaign).arena, id);
+      assert.ok(canBattle(campaign, id));
+      if (id === 'steles') {
+        const savedBoard = campaign.board;
+        campaign.board = Array(8).fill(null);
+        const loss = finish(startBattle(id, campaign));
+        assert.notEqual(loss.phase, 'win');
+        const oldMonths = campaign.months;
+        settleBattle(campaign, loss);
+        assert.equal(campaign.months, oldMonths + 3);
+        campaign.board = savedBoard;
+        assert.equal(campaign.journey.rank, 'foundation');
+      }
+      const preview = finish(startBattle(id, campaign, true));
+      const before = JSON.stringify(campaign);
+      assert.equal(settleBattle(campaign, preview), '');
+      assert.equal(JSON.stringify(campaign), before);
+      const battle = finish(startBattle(id, campaign));
+      assert.equal(battle.phase, 'win', id + ' / ' + road);
+      assert.ok(settleBattle(campaign, battle));
+      assert.equal(settleBattle(campaign, battle), '');
+      restoreJourney(restoreGrowth(campaign));
+    }
+    assert.equal(campaign.journey.rank, 'nascent');
+    assert.ok(age(campaign) >= 178);
+    assert.ok(canBattle(campaign, 'lanternTide'));
+    assert.ok(canBattle(campaign, 'lanternMoon'));
+    assert.deepEqual(campaign.conclusion, archive);
+  }
+});
+
+test('an ended penniless mortal can recover without reopening the first chapter or buying medicine', () => {
+  const campaign = newCampaign();
+  advanceOpening(campaign, 'lesson');
+  advanceOpening(campaign, 'guard');
+  makeChoice(campaign, 'essence', 'gift');
+  advanceTime(campaign, 720, false);
+  const ending = conclude(campaign);
+  assert.ok(continueJourney(campaign));
+  assert.equal(campaign.journey.rank, 'recover');
+  campaign.stones = 0;
+  campaign.favor = 0;
+  makeChoice(campaign, 'market', 'work');
+  makeChoice(campaign, 'kiln', 'share');
+  assert.ok(exchangeMedicine(campaign, true));
+  for (const months of [120, 120]) advanceTime(campaign, months);
+  assert.ok(breakthrough(campaign));
+  assert.equal(campaign.board.length, 8);
+  assert.equal(campaign.journey.rank, 'foundation');
+  assert.equal(campaign.conclusion, ending);
+});
+
+test('the eight new relics offer engravings and both starter kits can be used at four slots', () => {
+  assert.equal(NEW_RELICS.length, 8);
+  for (const path of ['talisman','thunder']) {
+    const campaign = newCampaign(path);
+    advanceOpening(campaign, 'lesson');
+    advanceOpening(campaign, 'guard');
+    makeChoice(campaign, 'essence', 'drink');
+    assert.ok(learnNewPath(campaign, path));
+    assert.equal(learnNewPath(campaign, path), false);
+    assert.equal(pathStudy(campaign, path).points, 2);
+    resolveEncounter(campaign, 'first', 'leave');
+    campaign.path = path;
+    campaign.board = presetsFor(campaign)[path].board;
+    assert.ok(!boardError(campaign.board, campaign));
+    assert.equal(runBattle('toad', campaign).phase, 'win');
+    campaign.stones = 70;
+    campaign.growth.sand = 40;
+    for (const id of NEW_RELICS) {
+      if (!campaign.inventory[id]) addRelic(campaign, id);
+      assert.equal(ITEMS[id].single, undefined);
+      assert.ok(refineRelic(campaign, id));
+      assert.ok(refineRelic(campaign, id));
+      const [trait] = relicGrowth(campaign, id).affixes;
+      assert.equal(relicGrowth(campaign, id).affixes.length, 2);
+      assert.ok(refineRelic(campaign, id, trait));
+      assert.ok(!relicGrowth(campaign, id).affixes.includes(trait));
+    }
+  }
+});
+
+test('a delayed sigil follows its own source slot and only truly early ink activates the torrent branch', () => {
+  const campaign = newJourneyTrial('gold', 'talisman');
+  campaign.growth.study.talisman.branch = 'torrent';
+  campaign.growth.gear.paper = { rank:1, affixes:['rain'] };
+  campaign.board = ['paper','ink',null,null,null,null,null,null];
+  const early = runBattle('pass', campaign);
+  assert.ok(early.events.some(row => row.key === 'talisman/torrent' && row.turn === 2));
+  assert.ok(early.events.some(row => row.key === 'paper/rain' && row.slot === 0));
+  assert.equal(early.events.filter(row => row.turn === 2 && row.effect === 'sigil').length, 1);
+  campaign.board = ['paper',null,'ink',null,null,null,null,null];
+  const timed = runBattle('pass', campaign);
+  assert.ok(timed.events.some(row => row.effect === 'sigil' && row.turn === 3));
+  assert.ok(!timed.events.some(row => row.key === 'talisman/torrent'));
+  campaign.growth.study.talisman.branch = 'binding';
+  assert.ok(runBattle('pass', campaign).events.some(row => row.metric === 'drain' && row.key === 'talisman/binding'));
+});
+
+test('thunder caps stored charge, expends it once, and either branch changes the same cast', () => {
+  const campaign = newJourneyTrial('gold', 'thunder');
+  campaign.board = ['coil','pin',null,'bolt',null,null,null,null];
+  campaign.spiritSlot = null;
+  tuneJourney(campaign, 'bond', null);
+  campaign.growth.gear.bolt = { rank:1, affixes:['spark'] };
+  const sting = runBattle('lanternMoon', campaign);
+  assert.ok(sting.events.some(row => row.type === 'volts' && row.item === 'pin' && row.amount === 3));
+  assert.ok(sting.events.some(row => row.key === 'bolt/spark' && row.turn === 4));
+  assert.equal(sting.events.filter(row => row.key === 'thunder/tempest').length, 1);
+  campaign.growth.study.thunder.branch = 'conserve';
+  const conserve = runBattle('lanternMoon', campaign);
+  assert.ok(conserve.events.some(row => row.key === 'thunder/conserve' && row.amount === 2));
+  assert.ok(!conserve.events.some(row => row.key === 'thunder/tempest'));
+  assert.ok(conserve.you.volts <= 3);
+});
+
+test('bond tuning stays locked, misses if off-board or dry, and never recurs on a second cycle', () => {
+  const campaign = newJourneyTrial('gold', 'thunder');
+  campaign.board = ['bolt',null,null,null,null,null,null,null];
+  campaign.spiritSlot = null;
+  assert.ok(tuneJourney(campaign, 'bond', 'bolt'));
+  assert.ok(tuneJourney(campaign, 'mode', 'ward'));
+  const battle = startBattle('lanternMoon', campaign, true);
+  battle.you.qi = 1;
+  stepBattle(battle);
+  assert.ok(!battle.you.bondUsed);
+  tuneJourney(campaign, 'mode', 'breath');
+  finish(battle);
+  assert.equal(battle.events.filter(row => row.power === 'bond').length, 1);
+  assert.equal(battle.events.find(row => row.power === 'bond').turn, 9);
+  assert.equal(battle.events.find(row => row.power === 'bond').amount, 14);
+  campaign.board = Array(8).fill(null);
+  assert.equal(startBattle('steles', campaign).realm.bond, null);
+});
+
+test('a clone consumes one qi only on the chosen first cycle beat and cannot strike after simultaneous death', () => {
+  const campaign = newJourneyTrial('nascent', 'thunder');
+  campaign.board = ['bolt',null,null,null,null,null,null,null];
+  campaign.spiritSlot = null;
+  tuneJourney(campaign, 'bond', null);
+  tuneJourney(campaign, 'echo', { kind:'strike', slot:0 });
+  const dry = runBattle('lanternMoon', campaign);
+  assert.equal(dry.events.filter(row => row.power === 'echo').length, 1);
+  assert.ok(dry.events.some(row => row.power === 'echo' && row.missed));
+  const battle = startBattle('lanternMoon', campaign, true);
+  battle.foe.board[0] = 'hollow';
+  battle.you.hp = 10;
+  battle.foe.hp = 10;
+  battle.you.qi = 3;
+  stepBattle(battle);
+  assert.equal(battle.phase, 'draw');
+  assert.ok(!battle.events.some(row => row.power === 'echo'));
+  tuneJourney(campaign, 'echo', { kind:'guard', slot:0 });
+  const guarded = startBattle('lanternMoon', campaign, true);
+  guarded.you.qi = 3;
+  guarded.foe.board[0] = 'hollow';
+  stepBattle(guarded);
+  assert.equal(guarded.you.qi, 0);
+  assert.equal(guarded.you.maxHp - guarded.you.hp, 6);
+  assert.equal(restoreBattleRealm({ rank:'nascent', echo:{slot:8,kind:'guard'} }, campaign.board).echo, null);
+});
+
+test('all five schools win a late fight and preview, saved runtime and replay retain matching power events', () => {
+  for (const path of Object.keys(JOURNEY_PRESETS)) {
+    const campaign = newJourneyTrial('nascent', path);
+    const preview = predict(campaign, 'lantern');
+    const live = startBattle('lantern', campaign, true);
+    for (let turn = 0; turn < 4; turn++) stepBattle(live);
+    const restored = finish(JSON.parse(JSON.stringify(live)));
+    const played = finish(live);
+    const replay = finish(replayBattle(played));
+    assert.equal(played.phase, 'win', path);
+    assert.deepEqual(replay.events, played.events);
+    assert.equal(JSON.stringify(restored.events), JSON.stringify(played.events));
+    assert.deepEqual(preview.first.flatMap(row => row.powers), played.events.filter(row =>
+      row.turn <= 8 && ['realm','sigil','volts'].includes(row.type)));
+  }
+});
 
 for (const [name, result] of Object.entries(runSelfTests())) {
   test(name, () => assert.ok(result.pass, result.detail));

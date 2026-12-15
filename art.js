@@ -142,6 +142,10 @@ function boat(ctx, x, y, scale, sail = true) {
 }
 
 function scenery(ctx, mode, evening, reflection) {
+  if (['steles', 'pass', 'hollowSky', 'lantern'].includes(mode)) {
+    journeyLandscape(ctx, mode);
+    return;
+  }
   const random = rng(mode === 'valley' ? 422 : 309);
   const valley = mode === 'valley';
   ctx.fillStyle = gradient(ctx, 0, H, [[0, '#607b73'], [.31, '#c8c29b'], [.57, '#b2b58c'], [1, '#395748']]);
@@ -257,6 +261,106 @@ function scenery(ctx, mode, evening, reflection) {
     path(ctx, 'M169 164V85 M153 164Q168 145 185 164L186 205Q170 223 152 205Z', '#a87b43', '#d6bd79', 2);
     path(ctx, 'M158 170H180 M158 199H180 M169 213V230', null, '#e0b16c', 2);
   }
+}
+
+function journeyLandscape(ctx, mode) {
+  const moon = mode === 'hollowSky' || mode === 'lantern';
+  const random = rng({ steles: 414, pass: 921, hollowSky: 1603, lantern: 2747 }[mode]);
+  ctx.fillStyle = gradient(ctx, 0, H, moon ?
+    [[0, '#172d3b'], [.46, '#4a7775'], [.72, '#7d9d89'], [1, '#1b3c3d']] :
+    [[0, '#465e52'], [.36, '#b7ba8f'], [.65, '#8ea087'], [1, '#21473d']]);
+  ctx.fillRect(0, 0, W, H);
+  const sunX = moon ? 690 : 542;
+  const sunY = moon ? 229 : 231;
+  for (let ring = 8; ring >= 1; ring--) oval(ctx, sunX, sunY, 43 + ring * 8, 43 + ring * 8, moon ? '#b9e6cf09' : '#f4e3aa0d');
+  oval(ctx, sunX, sunY, 40, 40, moon ? '#c5e7cb' : '#f3d78d');
+  if (moon) {
+    for (let i = 0; i < 58; i++) oval(ctx, random() * W, 54 + random() * 231, .6 + random(), .8, '#d6e8c696');
+  }
+  for (let layer = 0; layer < 4; layer++) {
+    const points = [[-70, 112 + layer * 18], [32, 100 + layer * 29], [165, 151 + layer * 19],
+      [214, 85 + layer * 52], [274, 157 + layer * 52], [343, 171 + layer * 46], [445, 285 + layer * 21],
+      [515, 309 + layer * 17], [609, 346 + layer * 13], [779, 309 + layer * 20], [887, 205 + layer * 32],
+      [937, 118 + layer * 29], [1001, 158 + layer * 13], [1074, 74 + layer * 28], [1230, 150 + layer * 38]];
+    mountain(ctx, random, 417 + layer * 14, ['#7b9b89', '#527c70', '#355f58', '#214a45'][layer],
+      moon ? '#99bba2' : '#98ac8a', points.map(([x, y]) => [x, y + random() * 31]));
+  }
+  ctx.fillStyle = gradient(ctx, 420, 588, [[0, '#93a78e88'], [.36, '#78a18c88'], [1, '#28554d']]);
+  ctx.fillRect(0, 420, W, 169);
+  for (let line = 0; line < 140; line++) {
+    const x = random() * W;
+    const y = 426 + random() * 140;
+    ctx.fillStyle = Math.abs(x - sunX) < 90 ? (moon ? '#dbefd454' : '#f9df935c') : '#b7d4ab25';
+    ctx.fillRect(x, y, 4 + random() * 68, 1 + random());
+  }
+  if (mode === 'steles') {
+    for (const [x, y, size] of [[150, 560, 1.6], [471, 472, .6], [578, 490, .55], [701, 458, .42], [1048, 538, 1.2]]) {
+      ctx.save(); ctx.translate(x, y); ctx.scale(size, size);
+      path(ctx, 'M-26 2 -19-105 -10-116 21-111 28 2Z', '#365b53', '#acc2a7', 2);
+      path(ctx, 'M-14-89H14M-12-71H8M-8-57H16M-13-46H-2M3-36H15M-10-24H13', null, '#e5c280', 3);
+      ctx.restore();
+    }
+  } else if (mode === 'pass') {
+    path(ctx, 'M0 527Q173 517 329 450Q608 308 882 452Q1009 514 1200 501L1200 521Q959 534 820 471Q607 370 389 472Q205 551 0 554Z',
+      '#436a5d', '#a7b597', 4);
+    path(ctx, 'M0 511Q166 511 324 438Q609 292 888 438Q1026 502 1200 486', null, '#c9c39a', 5);
+    for (let i = 0; i < 19; i++) {
+      const x = 116 + i * 55;
+      const y = 514 - Math.sin(i / 18 * Math.PI) ** 1.6 * 141;
+      path(ctx, 'M' + x + ' ' + y + 'v-25', null, '#a4aa88', 4);
+    }
+  } else if (mode === 'hollowSky') {
+    path(ctx, 'M478 449Q605 425 745 451Q608 478 478 449Z M414 476Q629 446 841 479Q628 513 414 476Z', null, '#b8dcafaa', 2);
+    path(ctx, 'M499 409 571 197 582 192 586 189 606 186 618 196 694 408 M562 251H645', null, '#6b9d88', 4);
+    path(ctx, 'M522 447 591 543 612 557 673 447 M565 506H636', null, '#a8cdaf77', 2);
+  } else {
+    for (let i = 0; i < 17; i++) {
+      const x = 65 + i * 65 + random() * 24;
+      const y = 442 + random() * 65;
+      oval(ctx, x, y, 22, 13, '#e9ba5d31');
+      oval(ctx, x, y, 6, 4, '#f5d08c');
+      path(ctx, 'M' + (x - 13) + ' ' + (y + 4) + 'q13 9 26-1Z', '#34554f');
+      oval(ctx, x + 2, y + 16, 9, 2, '#eac47358');
+    }
+  }
+  path(ctx, 'M0 571Q164 528 333 548T615 548Q827 530 962 552T1200 539V650H0Z',
+    gradient(ctx, 525, H, [[0, '#486952'], [1, '#1d3834']]), '#6d9078', 2);
+  for (let i = 0; i < 170; i++) {
+    const x = random() * W;
+    const y = 574 + random() * 72;
+    oval(ctx, x, y, 3 + random() * 15, 1 + random() * 3, i % 3 ? '#94a68136' : '#1b3533ae', .06);
+  }
+  pine(ctx, 92, 578, 1.18, 1, random, '#223f36');
+  pine(ctx, 1159, 573, 1.13, -1, random, '#234641');
+}
+
+function journeyEnemy(ctx, mode, x, y, pose) {
+  ctx.save();
+  ctx.translate(x - pose * 18, y);
+  oval(ctx, 0, 1, 80, 12, '#142e2c92');
+  if (mode === 'hollowSky') {
+    path(ctx, 'M-6-107C-41-189-101-222-137-194-132-144-107-95-28-66L-4-79 25-67C111-96 133-143 139-200 112-227 43-187 6-105Z',
+      '#224a4e', '#a1c6a9', 3);
+    path(ctx, 'M-133-194Q-70-190-20-84M-119-159Q-66-153-33-94M134-199Q67-187 19-86M119-157Q62-150 31-93',
+      null, '#71a095', 4);
+    path(ctx, 'M0-175 22-132 17-62 5-6-10-19-20-69-27-132Z', '#345f58', '#c8d9a7', 3);
+    oval(ctx, -5, -137, 8, 8, '#dfeaa9');
+  } else if (mode === 'lantern') {
+    path(ctx, 'M-8-208 36-164 28-139 75-109 52 1 11-14-64 0-51-67-96-104-33-136-45-164Z',
+      '#213c45', '#91baa7', 3);
+    path(ctx, 'M-49-154Q0-219 49-153L29-145H-27ZM37-128 82-164 115-159 65-112Z', '#3a5f62', '#b4c4a2', 3);
+    oval(ctx, 98, -134, 18, 25, '#e0ba72');
+    path(ctx, 'M92-159 89-113M103-159 108-113', null, '#fae5a5', 2);
+    path(ctx, 'M-27-150 9-152 27-139M-28-110Q0-100 36-110L17-16M-28-90-48-11', null, '#89b3ae', 3);
+  } else {
+    path(ctx, 'M-82-93-67-161-45-174-36-212 41-227 59-197 58-117 93-102 65-69 45-62 58-8 14-3-2-46-21-4-72 0-51-70Z',
+      '#304b45', '#b5bd92', 4);
+    path(ctx, 'M-36-209 37-222 49-198 46-137-27-119Z', '#547065', '#a8b99d', 2);
+    path(ctx, 'M-16-194 32-201M-3-173H28M-16-147 16-155M-64-135 13-112 51-131M-69-78-37-61M59-94 32-65', null, '#dac38b', 3);
+    oval(ctx, -34, -113, 6, 4, '#ffdf89');
+    oval(ctx, -13, -108, 5, 3, '#ffdf89');
+  }
+  ctx.restore();
 }
 
 function person(ctx, x, y, scale, flip, variant, pose, time, recoil = 0) {
@@ -487,6 +591,31 @@ function castEffect(ctx, event, progress, fromX, toX, ground, unitPositions) {
   const start = unitPositions[event.from];
   if (touch) toX = touch.x;
   if (start) fromX = start.x;
+  if (event.type === 'realm' && !event.missed) {
+    ctx.save();
+    ctx.globalAlpha = actionArc(progress);
+    if (event.power === 'echo') {
+      const x = event.timing === 'guard' ? fromX + 98 : mix(fromX + 82, toX - 98, clamp(progress / CONTACT));
+      person(ctx, x, ground - 9, 1.15, 1, 'wind', 0, 0);
+      strokeArc(ctx, x, ground - 89, 51, 64, 0, TAU, '#c4eee1', 3);
+    } else if (event.power === 'bond') {
+      oval(ctx, fromX, ground - 118, 15, 15, '#ffdda1');
+      strokeArc(ctx, fromX, ground - 118, 29 + progress * 35, 29 + progress * 35, 0, TAU, '#f9d888', 4);
+    } else shieldRing(ctx, fromX, ground, .72 * actionArc(progress));
+    ctx.restore();
+  }
+  if (event.type === 'sigil' || event.type === 'volts') {
+    ctx.save();
+    ctx.globalAlpha = .8 * actionArc(progress);
+    const x = event.type === 'sigil' && event.amount ? toX : fromX;
+    for (let i = 0; i < 3; i++) {
+      ctx.save(); ctx.translate(x + (i - 1) * 42, ground - 141 + i * 9); ctx.rotate((i - 1) * .24);
+      if (event.type === 'sigil') path(ctx, 'M-9-24H12L9 15 1 21-9 18Z M-4-11H7M-4-3H7M0-10V10', '#e3df94', '#6c492a', 2);
+      else path(ctx, 'M2-20-10 4 2 1-2 20 13-7 3-3Z', '#d1e6fc', '#6d9fba', 2);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
   if (event.type === 'gale') {
     ctx.save(); ctx.globalAlpha = actionArc(progress) * .82; ctx.lineWidth = 3;
     for (let i=0; i<6; i++) {
@@ -698,7 +827,7 @@ export function createScenery(canvas, getFrame) {
     const guard = battle?.foe.units.find(unit => unit.kind === 'guard');
     const charged = battle && battle.foe.intent?.due === battle.turn + 1 && !battle.foe.intent.broken;
     const recently = (type, id) => id != null && events.some(event => event.type === type && (event.unit === id || event.target === id));
-    const showGuard = (state.encounter === 'reedscreen' || state.rivalGuard) && (!battle || guard?.hp || recently('hit', guard?.id));
+    const showGuard = (state.encounter === 'reedscreen' || state.rivalGuard || state.journeyGuard) && (!battle || guard?.hp || recently('hit', guard?.id));
     const guardMoves = recently('intercept', guard?.id) || events.some(event => event.effect === 'guard');
     const guardRecoil = reducedMotion.matches || !recently('hit', guard?.id) ? 0 : 24 * impact(progress);
     const guardPose = guardMoves && !reducedMotion.matches ? actionArc(progress) : 0;
@@ -730,6 +859,19 @@ export function createScenery(canvas, getFrame) {
     ctx.globalAlpha = battle?.you.hp === 0 && progress >= CONTACT ? 1 - .65 * clamp((progress - CONTACT) * 3) : 1;
     person(ctx,left,front+27,state.opening?1.52:1.37,1,'you',poses.you,time,struck.you);
     ctx.globalAlpha = 1;
+    if (state.promotion) {
+      const gold = state.promotion === 'steles';
+      const center = { x:left + 102, y:front - 120 };
+      for (let i = 0; i < 4; i++) {
+        strokeArc(ctx, center.x, center.y, 29 + i * 23, 29 + i * 23, .27 * i, TAU - .27 * i, gold ? '#f5d591bd' : '#b0e8d1bd', 3 - i * .4);
+      }
+      if (gold) oval(ctx, center.x, center.y, 25, 25, '#f7db8e');
+      else {
+        ctx.globalAlpha = .72;
+        person(ctx, center.x + 94, front + 11, 1.1, -1, 'wind', 0, time);
+        ctx.globalAlpha = 1;
+      }
+    }
     if (state.opening) {
       relicBox(ctx, 939, front+28, 1.17, Math.sin(time*3)*.6);
       for (let i=0;i<3;i++) bee(ctx, 915+i*27+Math.sin(time*1.9+i)*8, front-69+Math.cos(time*2+i)*16, time,i);
@@ -740,6 +882,7 @@ export function createScenery(canvas, getFrame) {
       else if (state.encounter === 'reedscreen') person(ctx,right,front+24,1.2,-1,'wind',poses.foe,time,struck.foe);
       else if (state.encounter === 'furnace') furnace(ctx,right + struck.foe * 12,front+27,poses.foe,charged ? 1 : 0,battle?.foe.enraged);
       else if (state.encounter === 'kiln') golem(ctx,right,front+20,-1,poses.foe);
+      else if (state.journeyEnemy) journeyEnemy(ctx, state.journeyEnemy, right + struck.foe * 17, front + 24, poses.foe);
       else if (state.encounter !== 'toad') person(ctx,right,front+24,1.31,-1,'rival',poses.foe,time,struck.foe);
       ctx.globalAlpha = 1;
     } else if (mode !== 'home') {
