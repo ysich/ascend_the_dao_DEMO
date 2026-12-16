@@ -381,7 +381,7 @@ async function oldChronicle() {
     await viewport(game,320,640);
     await game.page.reload();
     await game.click('continue');
-    assert.equal((await stored(game)).campaign.months,3);
+    assert.equal((await stored(game)).campaign.months,months);
     await game.shot('新-320-旧档守苗补救');
     await main(game,'guided-formation');
     assert.equal((await game.state()).phase,'prep');
