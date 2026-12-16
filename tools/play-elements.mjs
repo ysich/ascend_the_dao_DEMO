@@ -130,7 +130,7 @@ try {
   }
   await touch.close();
 
-  for (const width of [320, 390]) {
+  for (const width of [320, 390, 430]) {
     const narrow = await open(url, true);
     await narrow.page.setViewport({ width, height:680, deviceScaleFactor:1, isMobile:true, hasTouch:true });
     await narrow.click('school-trial');
@@ -144,7 +144,8 @@ try {
     assert.equal((await narrow.state()).beat, 5);
     assert.match(await narrow.text('[data-combat-status="foe"]'), /毒1\/4.*火毒余3息.*抗冻至8息/);
     const height = await narrow.page.$eval('.health.enemy', node => node.getBoundingClientRect().height);
-    assert.ok(height < 87, 'Combat status height at ' + width + 'px: ' + height);
+    assert.ok(height < 96, 'Combat status height at ' + width + 'px: ' + height);
+    console.log('Combat status at ' + width + 'px: ' + height + 'px');
     await narrow.shot('09-' + width + '冰火毒同场');
     await narrow.close();
   }

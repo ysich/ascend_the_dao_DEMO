@@ -49,7 +49,7 @@ const schoolTrial = () => trial?.kind === 'schools';
 const elementDuel = () => Object.hasOwn(ELEMENT_DUELS, encounter);
 const tacticalArena = () => Object.hasOwn(POISON_ARENAS, encounter) || Object.hasOwn(SCHOOL_DUELS, encounter) || elementDuel();
 const schoolPresets = () => elementDuel() ? ELEMENT_PRESETS : SCHOOL_PRESETS;
-const compactCombat = matchMedia('(max-width: 420px)');
+const compactCombat = matchMedia('(max-width: 480px)');
 const treasureTrial = () => trial?.kind === 'treasure';
 const worldLoadout = () => frontierTrial() || treasureTrial() ? loadout() : campaign;
 let treasurePane = 'relics';
