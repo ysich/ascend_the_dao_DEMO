@@ -3220,7 +3220,8 @@ export function settleBattle(campaign, battle) {
     campaign.favor += id === 'rival' ? 0 : 2;
     if (id === 'crane' && !campaign.medicine) campaign.medicine = '鹤妖谷亲采';
     if (id === 'toad') {
-      const service = battle.reason === 'guarded' ? 'nursery' : 'harvest';
+      const defended = battle.events.some(event => event.side === 'foe' && event.type === 'hit' && event.effect === 'gulp');
+      const service = battle.crop === 2 && defended ? 'nursery' : 'harvest';
       campaign.choice.cropService = service;
       chronicle(campaign, service === 'nursery' ? '药童把防扑的护苗阵写进药方，二十六岁到小会领取。' : '断下的蟾蜕有商客求购，二十六岁到小会取赶集钱。');
       payCropService(campaign);

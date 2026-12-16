@@ -20,7 +20,7 @@ import {
   ELEMENT_DUELS, ELEMENT_PRESETS, ELEMENT_EVENTS, claimElementKit, grantPartyReward, settleTide, tideFormation,
   TIDE_ARENAS, TIDE_COMPANIONS, postponeTide, restoreTide, shelveTide, tideArena, tideBattle, tideBrief,
   tideEligible, tideMemory, tideMilestone, tideOffer, tideRecommended, visitTide, ferryEra, oneSlotRemedy,
-} from './logic.js?v=chronicle-1';
+} from './logic.js?v=chronicle-2';
 import { cacheArt, createScenery, encounterArt, treasureArt } from './art.js?v=chronicle-1';
 import { createSound } from './audio.js?v=secret-1';
 import { CONTACT, healthAt, scoreBeat } from './playback.js';

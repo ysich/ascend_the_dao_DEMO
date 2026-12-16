@@ -45,6 +45,15 @@ test('both seedling routes grow independently of the stone and pay their own mar
   }
 });
 
+test('a finishing swarm still qualifies for the remedy if it protected both seedlings', () => {
+  const campaign = newLife('feed');
+  resolveEncounter(campaign,'first','bees');
+  campaign.board = ['hive',null,'drum',null];
+  const battle = guard(campaign);
+  assert.equal(battle.crop,2);
+  assert.equal(campaign.choice.cropService,'nursery');
+});
+
 test('archived study uses each path’s actual training and leaves an old replay and gift untouched', () => {
   const campaign = newLife();
   delete campaign.growth.studyLedger;
