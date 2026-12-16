@@ -740,11 +740,11 @@ function journeyEnemy(ctx, mode, x, y, pose) {
   ctx.restore();
 }
 
-function person(ctx, x, y, scale, flip, variant, pose, time, recoil = 0, gesture = null) {
+function person(ctx, x, y, scale, flip, variant, pose, time, recoil = 0, gesture = null, palette = null) {
   const rival = variant === 'rival';
   const wind = variant === 'wind';
-  const silk = wind ? ['#9fbab1','#537e80','#2b4c4c'] : rival ?
-    ['#bc845b','#793d35','#3c292d'] : ['#b3dcc5','#548f83','#2a5455'];
+  const silk = palette ?? (wind ? ['#9fbab1','#537e80','#2b4c4c'] : rival ?
+    ['#bc845b','#793d35','#3c292d'] : ['#b3dcc5','#548f83','#2a5455']);
   const light = rival ? '#e2b77d' : '#e2ebc5';
   const ink = '#182b29';
   const step = Math.max(0, pose);
@@ -903,6 +903,105 @@ function person(ctx, x, y, scale, flip, variant, pose, time, recoil = 0, gesture
     x: x + flip * scale * (hip + wrist.x * Math.cos(tilt) - wrist.y * Math.sin(tilt)),
     y: y + scale * (-70 + sink + wrist.y * Math.cos(tilt) + wrist.x * Math.sin(tilt)),
   } : tip;
+}
+
+const partySilks = {
+  boat:['#c6b878','#827644','#364f44'], steel:['#e5bb85','#a85144','#4b3643'],
+  herb:['#b9d48b','#58835e','#305851'], storm:['#b0bce5','#6772a2','#373654'],
+  snow:['#ecf1e7','#82acb2','#426475'], flame:['#f0bc77','#ac613d','#653c3c'],
+  raider:['#dcae8b','#8a5049','#4f3039'], spark:['#d0b5e1','#756082','#442f58'],
+  needle:['#d6ad8c','#7a4c3c','#422c3b'], medic:['#dfd3a8','#8c825c','#5d4d49'], veil:['#e6b58a','#9d583d','#583a41'], marsh:['#b6bd78','#77784a','#424b3b'],
+  iron:['#cab386','#696660','#3d403f'], boss:['#e9c49c','#9e465c','#4b2c46'],
+};
+const partyTools = {
+  herb:'venom', storm:'thunder', snow:'frost', flame:'paper', iron:'guard', marsh:'venom', boss:'guard', spark:'thunder', needle:'frost', medic:'venom', veil:'paper',
+};
+
+export function paintPartyActor(canvas, unit, pose, recoil, time, effect) {
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.save();
+  const flip = unit.team === 'ally' ? 1 : -1;
+  const x = canvas.width / 2 + 14 * pose * flip;
+  if (!unit.hp) {
+    ctx.translate(x,canvas.height-11);
+    ctx.rotate(-.47*flip);
+    ctx.translate(-x,-canvas.height+11);
+    ctx.globalAlpha = .42;
+  }
+  const variant = ['boat','herb','snow','marsh','medic','veil'].includes(unit.skin) ? 'wind' :
+    ['steel','iron','raider','boss'].includes(unit.skin) ? 'rival' : 'you';
+  const kind = ({ thunder:'thunder', frost:'frost', ember:'paper', poison:'venom', heal:'venom', guard:'guard', sigil:'paper' })[effect] ??
+    partyTools[unit.skin];
+  const gesture = kind ? { kind, amount:.72, angle:pose > 0 ? -.22 : -.67 } : null;
+  person(ctx,x,canvas.height-11,.82,flip,variant,pose,time,recoil,gesture,partySilks[unit.skin]);
+  if (unit.skin === 'boat') {
+    ctx.translate(x,canvas.height-11);
+    ctx.scale(flip,1);
+    path(ctx,'M-48-4L39-86M-48-6l-8 9-4-3 9-9Z',null,'#e2cc89',3);
+  }
+  if (['storm','spark','flame','veil'].includes(unit.skin)) {
+    const y = canvas.height-68;
+    const mark = x+flip*47;
+    if (['spark','storm'].includes(unit.skin))
+      path(ctx,'M' + (mark+7) + ' ' + (y-14) + 'l-15 16h9l-6 13 16-18h-8Z','#ded1f6','#563f76',1.7);
+    else {
+      oval(ctx,mark,y,10,16,'#4b333b');
+      oval(ctx,mark,y,7,11,'#efb96b');
+    }
+  }
+  if (unit.skin === 'medic') {
+    path(ctx,'M' + (x-29*flip) + ' ' + (canvas.height-90) + 'v-46m-5 13 5-6 6 6-6 7Z',null,'#e7d897',3);
+  }
+  if (unit.skin === 'boss' && unit.hp * 2 <= unit.maxHp) {
+    strokeArc(ctx,x,canvas.height-80,44,54,-1.3,4.3,'#e3a1a0',2.5);
+  }
+  ctx.restore();
+}
+
+export function paintPartyContact(ctx, from, to, type, progress, reduced) {
+  const contact = progress >= .43;
+  const charge = Math.min(1,progress/.43);
+  const life = contact ? Math.max(0,1-(progress-.43)/.57) : 1;
+  const tint = ({ sword:'#ffe6b1', frost:'#e0faff', thunder:'#d0dcff', heal:'#beeaae',
+    poison:'#b4d48f', ember:'#ffad6c', guard:'#f2d596', pulse:'#dc9aa5', hammer:'#ffb18c' })[type] ?? '#f0dfae';
+  if (reduced && (!contact || progress > .72)) return;
+  ctx.save();
+  ctx.strokeStyle = tint;
+  ctx.fillStyle = tint;
+  ctx.lineCap = 'round';
+  ctx.globalAlpha = life*.8;
+  if (contact || type === 'guard' || type === 'heal') {
+    const radius = reduced ? 16 : 9 + 23*(1-life);
+    ctx.beginPath(); ctx.ellipse(to.x,to.y,radius,radius*.77,0,0,Math.PI*2);
+    ctx.lineWidth = type === 'guard' ? 3 : 1.8;
+    ctx.stroke();
+    if (type === 'heal') {
+      ctx.fillRect(to.x-1.5,to.y-9,3,18);
+      ctx.fillRect(to.x-9,to.y-1.5,18,3);
+    }
+  }
+  if (!reduced && !['pulse','guard','frostStop','limit'].includes(type) && from !== to) {
+    ctx.lineWidth = contact ? (type === 'hammer' ? 5 : 3) : 1.3;
+    const x = mix(from.x,to.x,charge), y = mix(from.y,to.y,charge);
+    ctx.beginPath(); ctx.moveTo(from.x,from.y);
+    if (type === 'thunder') {
+      ctx.lineTo(mix(from.x,x,.37),mix(from.y,y,.37)-18);
+      ctx.lineTo(mix(from.x,x,.61),mix(from.y,y,.61)+6);
+    }
+    ctx.quadraticCurveTo(mix(from.x,x,.74),mix(from.y,y,.74)-18,x,y);
+    ctx.stroke();
+    if (!contact) oval(ctx,x,y,3.4,3.4,tint);
+  }
+  if (contact && ['sword','thunder','ember','hammer','frost'].includes(type)) {
+    for (let i=0;i<6;i++) {
+      const angle = i*Math.PI/3;
+      const length = reduced ? 13 : 9+21*(1-life);
+      ctx.beginPath(); ctx.moveTo(to.x+Math.cos(angle)*length,to.y+Math.sin(angle)*length);
+      ctx.lineTo(to.x+Math.cos(angle)*(length+5),to.y+Math.sin(angle)*(length+5)); ctx.stroke();
+    }
+  }
+  ctx.restore();
 }
 
 function crane(ctx, x, y, scale, time, gust, leave) {
@@ -1770,6 +1869,11 @@ export function createScenery(canvas, getFrame) {
     }
     const ctx = context;
     ctx.drawImage(backdrop, 0, 0);
+    if (state.party) {
+      waterLight(ctx, time);
+      requestAnimationFrame(frame);
+      return;
+    }
     const front = state.opening ? 546 : 523;
     const left = state.opening ? 839 : 322;
     const right = 853;

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tools/game.test.mjs",
+    "test": "node --test tools/game.test.mjs tools/party.test.mjs",
     "test:offline": "node tools/play-offline.mjs",
     "build:offline": "node tools/offline.mjs"
   },

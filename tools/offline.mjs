@@ -7,8 +7,8 @@ const [output] = process.argv.slice(2);
 if (!output) throw new Error('Pass a new output filename.');
 
 const project = new URL('../', import.meta.url);
-const stylesheet = '<link rel="stylesheet" href="./game.css">';
-const script = '<script type="module" src="./app.js"></script>';
+const stylesheet = /<link rel="stylesheet" href="\.\/game\.css(?:\?[^"]*)?">/;
+const script = /<script type="module" src="\.\/app\.js(?:\?[^"]*)?"><\/script>/;
 const [template, css, bundle] = await Promise.all([
   readFile(new URL('index.html', project), 'utf8'),
   readFile(new URL('game.css', project), 'utf8').then(source => transform(source, { loader: 'css', minify: true })),
@@ -23,7 +23,7 @@ const [template, css, bundle] = await Promise.all([
   }),
 ]);
 
-if (!template.includes(stylesheet) || !template.includes(script)) {
+if (!stylesheet.test(template) || !script.test(template)) {
   throw new Error('The HTML entry must reference game.css and app.js.');
 }
 

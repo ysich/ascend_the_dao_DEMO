@@ -2219,6 +2219,19 @@ function chronicle(campaign, text) {
   campaign.timeline.length = Math.min(campaign.timeline.length, 120);
 }
 
+export function grantPartyReward(campaign, grant) {
+  if (!grant) return '';
+  if (grant.relic) {
+    const duplicate = campaign.inventory[grant.relic] && !ITEMS[grant.relic].single;
+    if (duplicate) campaign.stones += 2;
+    else addRelic(campaign, grant.relic);
+    chronicle(campaign, grant.text + (duplicate ? ' 已有此器，换得两枚灵石。' : ''));
+    grant = { ...grant, text:grant.text + (duplicate ? ' 已有此器，换得两枚灵石。' : ' 器囊已收录。') };
+  }
+  campaign.favor += grant.favor;
+  return grant.text + (grant.favor ? ' 贡献 +' + grant.favor + '。' : '');
+}
+
 function addYears(years, months) {
   return Math.round((years * 12 + months) * 1e8) / 12e8;
 }

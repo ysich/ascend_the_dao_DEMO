@@ -16,11 +16,13 @@ import {
   CACHES, PETS, TREASURES, befriendPet, claimCache, equipPet, equipTreasure, exchangeTreasure, newTreasureTrial, openCache,
   restoreBattleTreasure, restoreTreasure, trainPet, treasureAvailable, treasureCost, treasureSlots,
   POISON_ARENAS, SCHOOL_DUELS, SCHOOL_PRESETS, newSchoolTrial, claimPoisonKit, battleStatus,
-  ELEMENT_DUELS, ELEMENT_PRESETS, ELEMENT_EVENTS, claimElementKit,
-} from './logic.js';
-import { cacheArt, createScenery, encounterArt, treasureArt } from './art.js';
+  ELEMENT_DUELS, ELEMENT_PRESETS, ELEMENT_EVENTS, claimElementKit, grantPartyReward,
+} from './logic.js?v=party-1';
+import { cacheArt, createScenery, encounterArt, treasureArt } from './art.js?v=party-1';
 import { createSound } from './audio.js';
 import { CONTACT, healthAt, scoreBeat } from './playback.js';
+import { partyAvailable, restoreParty } from './party.js?v=party-1';
+import { createPartyUI } from './party-ui.js?v=party-1';
 
 const $ = selector => document.querySelector(selector);
 const root = $('#game');
@@ -40,6 +42,12 @@ let campaign = newCampaign(lifeSeed());
 let growthWalk = null;
 let saved = null;
 let trial = null;
+let partyTrial = false;
+let partyReturn = null;
+const partyUI = createPartyUI({
+  stage,side,dock,button:actionButton,sound,announce,persist:store,
+  reward:grant=>grantPartyReward(campaign,grant),leave:leaveParty,
+});
 const loadout = () => trial?.loadout ?? campaign;
 const openingTrial = () => trial?.kind === 'opening';
 const earlyBattle = () => isOpening(encounter) && loadout().progression;
@@ -213,6 +221,7 @@ function readSave(value) {
     restoreJourney(current);
     restoreFrontier(current);
     restoreTreasure(current);
+    restoreParty(current);
     if (data.battle?.growth) data.battle.growth = restoreBattleGrowth(data.battle.growth, data.battle.path);
     if (data.battle?.rules >= 7) data.battle.lineage = restoreLineage(data.battle.lineage);
     if (data.battle?.rules >= 9) data.battle.treasure = restoreBattleTreasure(data.battle.treasure);
@@ -226,7 +235,7 @@ function readSave(value) {
 }
 
 function store() {
-  if (view === 'title' || trial || localPlayback || growthWalk) return;
+  if (view === 'title' || trial || partyTrial || localPlayback || growthWalk) return;
   const snapshot = JSON.stringify({ campaign, tab, encounter, view, battle: view === 'battle' || view === 'result' ? battle : null,
     retryFrom: view === 'prep' ? retryFrom : null, practice, resultReward });
   saved = readSave(snapshot);
@@ -255,12 +264,12 @@ function topbar() {
   const rank = active.journey?.rank;
   const step = journeyStep(campaign);
   const fightVolume = ['prep','battle','result'].includes(view) && skyBattle() ? (skyBattle().style === 'union' ? 'union' : 'grand') : null;
-  $('#volume').textContent = schoolTrial() ? '洗药汀 · 流派试招' : treasureTrial() ? '快试 · 开箱共斗' : frontierTrial() ? '后续试玩 · ' + realmNames[rank] :
+  $('#volume').textContent = view === 'party' ? '雁回渡 · 结伴斗法' : schoolTrial() ? '洗药汀 · 流派试招' : treasureTrial() ? '快试 · 开箱共斗' : frontierTrial() ? '后续试玩 · ' + realmNames[rank] :
     trial?.kind === 'journey' ? '境界试玩' : step && view !== 'title' && rank !== 'recover' ? VOLUME_NAMES[fightVolume ?? step.style] : '卷一 · 雁回渡';
   const ascended = Object.keys(active.sky?.lineages ?? {}).length > 0;
   const level = ascended ? '飞升' : realmNames[rank] ??
     (campaign.foundation ? '筑基初期' : '炼气' + Math.min(13, Math.ceil(Math.max(1,campaign.cultivation) / 6.5)) + '层');
-  $('#resources').innerHTML = view === 'title' || trial ? '' : '<div class="age">' + age(campaign) + '岁 <small>' + (campaign.months % 12 + 1) + '月</small></div>' +
+  $('#resources').innerHTML = view === 'title' || trial || partyTrial ? '' : '<div class="age">' + age(campaign) + '岁 <small>' + (campaign.months % 12 + 1) + '月</small></div>' +
     '<div class="resource"><b>' + level + '</b><span>' + (({ grand:'道力已成', union:'分身可合', void:'虚位已开', spirit:'领域已布', nascent:'分身已成', gold:'本命已启' })[rank] ??
       (
       campaign.foundation ? '道基已成' : '修为 ' + Math.min(84,Math.floor(campaign.cultivation)) + '/84')) + '</span></div>' +
@@ -273,7 +282,8 @@ function drawTitle() {
     '<p>十六岁，你从江里捞起一只蜂箱。<br>六十年后，等潮水送你去找师父。</p><div class="actions-row">' +
     (saved ? actionButton('continue', '继续修行', { kind: 'primary', arrow: true }) + actionButton('new-prompt', '重开一生') :
       actionButton('new', '入山修行', { kind: 'primary', arrow: true })) +
-    actionButton('frontier-trial', '快试后续篇') + actionButton('treasure-trial', '开箱试宠') + actionButton('school-trial', '流派试招') + '</div><details class="opening-extras"><summary>更多试玩与入门</summary><div class="actions-row">' +
+    actionButton('party-trial', '结伴斗法') + '</div><details class="opening-extras"><summary>更多试玩与入门</summary><div class="actions-row">' +
+    actionButton('frontier-trial', '快试后续篇') + actionButton('treasure-trial', '开箱试宠') + actionButton('school-trial', '流派试招') +
     actionButton('journey-trial', '快试金丹 / 元婴') + actionButton('opening-trial', '渡口试练') + actionButton('trial', '试剑台') +
     actionButton('growth-walk', '雁回游历') + actionButton('guide', icon('book') + '斗法入门') + '</div></details></div><div class="opening-mark">潮往山中　｜　故人待渡</div>';
   side.replaceChildren();
@@ -1065,13 +1075,17 @@ function drawWorld() {
         actionButton('journey-continue', campaign.foundation ? '继续修行 · 沉碑问丹' : '续灯修行 · 补筑基', { kind:'primary', arrow: true }) +
         actionButton('growth-walk', '雁回游历')) +
       actionButton('tab', '翻阅年谱', { id: 'journal', kind: 'quiet' }) + '</div>';
-  } else side.innerHTML = worldSide() + encounterNotice();
+  } else side.innerHTML = worldSide() + partyEntry() + encounterNotice();
+  if (ending && !step) side.insertAdjacentHTML('beforeend',partyEntry());
   if (growthAvailable(campaign) && !campaign.growth.gift && (!ending || step) && !pendingChoice(campaign)) {
     side.insertAdjacentHTML('beforeend', '<div class="growth-notice"><div><small>陆蒲赠试器与心得</small><strong>初学符雷</strong></div>' +
       actionButton('learn-path', '试符修', { id:'talisman', kind:'tag-button' }) +
       actionButton('learn-path', '试雷修', { id:'thunder', kind:'tag-button' }) + '</div>');
   }
-  if (!pendingChoice(campaign)) side.insertAdjacentHTML('afterbegin', poisonEntry(campaign));
+  if (!pendingChoice(campaign)) {
+    const poisons = poisonEntry(campaign);
+    if (poisons) side.insertAdjacentHTML('beforeend', '<details class="world-side-activities"><summary>洗药汀 · 修法与试招</summary>' + poisons + '</details>');
+  }
   if (campaign.treasure?.boxes.welcome && !growthWalk && !campaign.treasure.pets.fox) {
     side.insertAdjacentHTML('beforeend', '<div class="treasure-entry"><div><strong>阿芦的渡口赠匣</strong><small>择一件宝具，白狐也愿同行。</small></div>' +
       actionButton('tab', '去开箱', { id:'treasure', kind:'tag-button' }) + '</div>');
@@ -1646,6 +1660,7 @@ function draw() {
   switch (view) {
     case 'title': drawTitle(); break;
     case 'world': drawWorld(); break;
+    case 'party': partyUI.render(); break;
     case 'prep': drawPrep(); break;
     case 'battle':
     case 'result': drawBattle(); break;
@@ -1756,6 +1771,12 @@ function retreatDialog(id) {
 }
 
 function menuDialog() {
+  if (view === 'party') {
+    partyUI.setPaused(true);
+    openDialog('结伴斗法', '<p>' + (partyTrial ? '自由试阵不写入年谱。' : '斗法进度会随年谱保存。') + '</p>',
+      actionButton('party-exit','返回') + actionButton('close','收起',{kind:'primary'}));
+    return;
+  }
   if (growthWalk && !trial && view !== 'battle') {
     openDialog('雁回游历', '<p>借用临时器囊与心得。结束游历就回到原处。</p>',
       actionButton('growth-exit', '结束游历', { kind:'primary' }) + actionButton('close', '继续游历'));
@@ -1825,10 +1846,57 @@ function resumeGame(data = saved) {
     beatAt = pauseAt - 1500;
   }
   sdk()?.lifecycle?.gameplayStart?.();
+  if (data.view === 'party' && partyAvailable(campaign)) {
+    view = 'world';
+    tab = worldTabs.includes(data.tab) ? data.tab : 'story';
+    enterParty(false);
+    return;
+  }
   const next = data.view === 'prep' && canBattle(campaign,encounter,practice) ? 'prep' :
     battle ? (battle.phase === 'playing' ? 'battle' : 'result') : 'world';
   show(next, worldTabs.includes(data.tab) ? data.tab : 'story');
   scrollTop();
+}
+
+function partyEntry() {
+  if (growthWalk || trial || !partyAvailable(campaign)) return '';
+  const ledger = campaign.party;
+  const established = Boolean(ledger?.wins?.ferry);
+  const echo = age(campaign) >= 56 || campaign.journey;
+  const text = echo ? '舟契留影，渡口的旧友还在灯下候你。' : established ? '旧舟待渡，换道友，续探照影关。' :
+    campaign.done.toad ? '阿芦听说你守住了药苗，邀你一起过滩。' : '阿芦横篙候你。两人并肩，试一次过渡。';
+  return '<div class="party-entry"><div><b>雁回舟契</b><small>' + text + '</small></div>' +
+    actionButton('party-campaign',ledger?.active ? '续战' : '结伴斗法',{kind:'tag-button'}) + '</div>';
+}
+
+function enterParty(independent, url = null) {
+  if (!independent && (!partyAvailable(campaign) || growthWalk || trial)) return;
+  if (view === 'battle' || view === 'party') return;
+  partyReturn = { view,tab };
+  partyTrial = independent;
+  view = 'party';
+  root.dataset.view = view;
+  root.removeAttribute('data-frontier');
+  root.removeAttribute('data-late');
+  partyUI.enter(independent ? null : campaign,independent ? null : restoreParty(campaign),url);
+  topbar();
+  store();
+  scrollTop();
+}
+
+function leaveParty() {
+  if (modal.open) modal.close();
+  const back = partyReturn ?? { view:'title',tab:'story' };
+  const fromTrial = partyTrial;
+  partyTrial = false;
+  partyReturn = null;
+  if (fromTrial) {
+    view = back.view;
+    tab = back.tab;
+    draw();
+  } else show(back.view,back.tab);
+  scrollTop();
+  focusAction(fromTrial ? 'party-trial' : 'party-campaign');
 }
 
 function scrollTop() {
@@ -2038,6 +2106,7 @@ function drawGauges(now) {
 
 function tick(now) {
   renderedFrames++;
+  if (view === 'party') partyUI.tick(now);
   if (view === 'battle' && !paused && hiddenAt === null) {
     const progress = playbackProgress(now);
     const pending = [];
@@ -2414,6 +2483,8 @@ function showSkyCeremony(id) {
 }
 
 const commands = {
+  'party-trial'() { enterParty(true); },
+  'party-campaign'() { enterParty(false); },
   'school-trial'() { enterSchoolTrial(); },
   'school-foe': enterSchoolTrial,
   'element-kit'() {
@@ -2762,11 +2833,14 @@ document.addEventListener('click',event => {
   const target = event.target.closest('button[data-action]');
   if (!target || target.disabled) return;
   if (target.dataset.action !== 'mute') sound.play();
-  commands[target.dataset.action]?.(target.dataset.id);
+  const {action,id} = target.dataset;
+  if (view === 'party' && action.startsWith('party-')) partyUI.command(action.slice(6),id);
+  else commands[action]?.(id);
 });
 
 document.addEventListener('change',async event => {
   const target = event.target;
+  if (view === 'party' && target.dataset.partySetting) { partyUI.change(target.dataset.partySetting,target.value); return; }
   if (target.id === 'save-import') {
     const file = target.files?.[0];
     if (file && file.size <= 2_000_000) {
@@ -2813,6 +2887,10 @@ document.addEventListener('toggle',event => {
 },true);
 
 document.addEventListener('keydown',event => {
+  if (event.code === 'Space' && view === 'party' && !modal.open && !event.target.closest('button,select,summary')) {
+    event.preventDefault();
+    partyUI.command('pause');
+  }
   if (event.code === 'Space' && view === 'battle' && !modal.open && !event.target.closest('button,select')) {
     event.preventDefault();
     setPaused(!paused);
@@ -2857,10 +2935,13 @@ document.addEventListener('dragend',() => {
   document.querySelectorAll('.drop-target').forEach(node=>node.classList.remove('drop-target'));
 });
 document.addEventListener('visibilitychange',() => {
+  if (document.hidden && view === 'party') partyUI.setPaused(true);
   if (document.hidden && view === 'battle' && !paused) setPaused(true);
 });
 
 const art = createScenery($('#landscape'),now => {
+  if (view === 'party') return { party:true, place:partyUI.scene(), year:partyTrial ? 16 : age(campaign),
+    paused:partyUI.isPaused(), time:0 };
   const active = !skyCeremony && (view === 'battle' || view === 'result') ? battle : null;
   const shown = view === 'prep' || active ? encounter : null;
   const progress = active && view === 'battle' ? reviewFrame ?? playbackProgress(now) : 1;
@@ -2888,7 +2969,8 @@ const art = createScenery($('#landscape'),now => {
 
 try { saved = readSave(localStorage.getItem(saveKey)); } catch { canStore = false; }
 const directTrial = new URL(location.href).searchParams.get('trial');
-if (directTrial === 'ember' || directTrial === 'frost') {
+if (directTrial === 'party') enterParty(true,new URL(location.href).searchParams);
+else if (directTrial === 'ember' || directTrial === 'frost') {
   enterSchoolTrial(directTrial === 'ember' ? 'schoolEmber' : 'schoolFrost');
 } else draw();
 requestAnimationFrame(tick);
@@ -2901,7 +2983,7 @@ async function initSdk() {
     bridge.lifecycle?.firstFrameReady?.();
     bridge.lifecycle?.ready?.();
     bridge.platform?.onAudioChange?.(enabled => sound.hostEnabled(typeof enabled === 'boolean' ? enabled : enabled?.enabled !== false));
-    bridge.platform?.onPauseChange?.(value => { if (value === true || value?.paused) setPaused(true); });
+    bridge.platform?.onPauseChange?.(value => { if (value === true || value?.paused) { if (view === 'party') partyUI.setPaused(true); else setPaused(true); } });
     if (!saved && bridge.storage?.getJson) {
       const remote = readSave(await bridge.storage.getJson(saveKey,null));
       if (remote && !saved) {
@@ -2914,6 +2996,11 @@ async function initSdk() {
 void initSdk();
 
 function getState() {
+  if (view === 'party') {
+    const party = partyUI.resumeState();
+    return { selfId:'player-1',players:{'player-1':{connected:true,x:322,y:0,z:0}},
+      phase:party.phase,view,trial:partyTrial,paused:party.pause,speed:party.speed,party };
+  }
   return {
     selfId:'player-1', players:{'player-1':{connected:true,x:322,y:0,z:0}},
     phase: view === 'battle' ? (paused ? 'paused' : 'playing') : view === 'result' ? battle.phase :
@@ -2928,11 +3015,14 @@ function getState() {
 
 window.__omGame = {
   getState,
-  getStats: () => ({fps:art.getFps(),drawCalls:1,triangles:0,entities:2+(battle?.you.units.length ?? 0),tick:renderedFrames}),
+  getStats: () => ({fps:art.getFps(),drawCalls:1,triangles:0,entities:view === 'party' ? partyUI.resumeState().units.length : 2+(battle?.you.units.length ?? 0),tick:renderedFrames}),
   runSelfTests,
   sendAction(action) {
     if (action?.type === 'start' && view === 'title') saved ? resumeGame() : beginNew();
-    if (action?.type === 'restart' && !trial) beginNew();
-    if (action?.type === 'pause') setPaused(!paused);
+    if (action?.type === 'restart' && !trial && view !== 'party') beginNew();
+    if (action?.type === 'pause') {
+      if (view === 'party') partyUI.command('pause');
+      else setPaused(!paused);
+    }
   },
 };

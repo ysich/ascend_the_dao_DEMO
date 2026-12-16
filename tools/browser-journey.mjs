@@ -42,7 +42,7 @@ export async function createBrowserJourney(target, evidence) {
     const save = () => page.evaluate(key => localStorage.getItem(key), key);
     const click = async (action, id, scope = '') => {
       const selector = scope + sel(action,id) + ':not(:disabled):not([hidden])';
-      const folded = await page.$('.opening-extras:not([open]):has(' + selector + ') > summary');
+      const folded = await page.$('details:is(.opening-extras,.world-side-activities):not([open]):has(' + selector + ') > summary');
       if (folded) await folded.click();
       await page.waitForSelector(selector, {visible:true,timeout:5500});
       if (mobile) {
