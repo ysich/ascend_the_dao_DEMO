@@ -17,12 +17,12 @@ import {
   restoreBattleTreasure, restoreTreasure, trainPet, treasureAvailable, treasureCost, treasureSlots,
   POISON_ARENAS, SCHOOL_DUELS, SCHOOL_PRESETS, newSchoolTrial, claimPoisonKit, battleStatus,
   ELEMENT_DUELS, ELEMENT_PRESETS, ELEMENT_EVENTS, claimElementKit, grantPartyReward,
-} from './logic.js?v=formation-1';
-import { cacheArt, createScenery, encounterArt, treasureArt } from './art.js?v=formation-1';
+} from './logic.js?v=formation-2';
+import { cacheArt, createScenery, encounterArt, treasureArt } from './art.js?v=formation-2';
 import { createSound } from './audio.js';
 import { CONTACT, healthAt, scoreBeat } from './playback.js';
-import { partyAvailable, restoreParty } from './party.js?v=formation-1';
-import { createPartyUI } from './party-ui.js?v=formation-1';
+import { partyAvailable, restoreParty } from './party.js?v=formation-2';
+import { createPartyUI } from './party-ui.js?v=formation-2';
 
 const $ = selector => document.querySelector(selector);
 const root = $('#game');
@@ -134,7 +134,7 @@ function formationExercise(state = 'active') {
   return null;
 }
 
-function formationStep() {
+function formationStep(selection = selected) {
   if (!formationExercise()) return null;
   const board = loadout().board;
   if (encounter === 'lesson' || encounter === 'guard') {
@@ -143,7 +143,7 @@ function formationStep() {
     const target = sword ? 0 : 2;
     if (board[target] !== item) {
       const lead = sword ? '一格走一息，走完再回第一格。' : '看盘上的「竹哨」：许照水第三息重击。';
-      return selected === item
+      return selection === item
         ? { action:'slot', id:target, item, target, text:sword ? '点第一格，放入青竹剑。' : '点第三格，让镜与竹哨同息。' }
         : { action:'relic', id:item, item, target, text:'点器囊里的' + ITEMS[item].name + '。', hint:lead };
     }
@@ -154,12 +154,12 @@ function formationStep() {
     action:'formation-clear', text:'点清盘，腾出旧阵的格子。', hint:'青竹剑和护身镜会留在器囊。石蟾第三、六息扑苗。',
   };
   const hive = board.indexOf('hive');
-  if (hive === -1 || selected === hive) return selected === 'hive' || selected === hive
-    ? { action:'slot', item:'hive', source:selected === hive ? hive : undefined, targets:[1,2].filter(slot => slot !== hive),
+  if (hive === -1 || selection === hive) return selection === 'hive' || selection === hive
+    ? { action:'slot', item:'hive', source:selection === hive ? hive : undefined, targets:[1,2].filter(slot => slot !== hive),
       text:hive < 0 ? '把蜂房放第二或第三格，赶上扑咬。' : '把蜂房换到高亮格，再试另一种时机。',
       hint:'第一格留空回气。第三息同格时，先放蜂再结算扑咬。' }
     : { action:'relic', id:'hive', item:'hive', text:'点器囊里的蜂房。', hint:'石蟾第三、六息扑苗。有蜂在场，它就先扑蜂。' };
-  if (!board.includes('drum')) return selected === 'drum'
+  if (!board.includes('drum')) return selection === 'drum'
     ? { action:'slot', item:'drum', targets:[3], text:'点第四格，让花鼓在蜂房之后催蜂。', hint:'其余空格留着回气，让下周也能出蜂。' }
     : { action:'relic', id:'drum', item:'drum', text:'蜂房已换位。点器囊里的花鼓。', hint:'有活蜂在场，花鼓才能催它们再攻。' };
   return { action:'start', text:'蜂鼓就位。开阵，看看谁替药苗挨扑。', hint:'也可点盘上的蜂房，再点空格换位。' };
@@ -2447,7 +2447,8 @@ function moveRelic(source, target) {
   if (formationExercise('recommended')) { formationWarning('点「自己换阵」即可自由摆放。'); return; }
   reviewSlot = null;
   const formation = loadout();
-  const exercise = formationStep();
+  const movingHive = encounter === 'toad' && typeof source === 'number' && formation.board[source] === 'hive';
+  const exercise = formationStep(movingHive ? source : selected);
   if (exercise) {
     const error = checkFormationMove(exercise, source, target, formation.board);
     if (error) { formationWarning(error); return; }

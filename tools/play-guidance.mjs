@@ -30,6 +30,18 @@ const partyFinish = async (game,outcome = 'win') => { await game.click('party-sp
 const board = async game => (await game.state()).board;
 const warn = game => game.text('#formation-warning');
 
+async function dragSlot(game, from, to) {
+  const source = await game.page.$(action('slot',from));
+  const target = await game.page.$(action('slot',to));
+  const [origin, destination] = await Promise.all([source.boundingBox(), target.boundingBox()]);
+  const x = origin.x + origin.width / 2;
+  const y = origin.y + origin.height / 2;
+  await game.page.mouse.move(x,y);
+  await game.page.mouse.down();
+  await game.page.mouse.move(destination.x + destination.width / 2, destination.y + destination.height / 2, {steps:16});
+  await game.page.mouse.up();
+}
+
 async function shapeGarden(game, hiveSlot) {
   await main(game,'formation-clear');
   assert.deepEqual(await board(game),[null,null,null,null]);
@@ -214,6 +226,13 @@ async function formationPractice() {
     await game.fight('win');
     await game.click('opening-next');
     await shapeGarden(game, 1);
+    assert.deepEqual(await board(game),[null,null,'hive','drum']);
+    await dragSlot(game,2,0);
+    assert.deepEqual(await board(game),[null,null,'hive','drum']);
+    assert.match(await warn(game),/第一格先留空/);
+    await dragSlot(game,2,1);
+    assert.deepEqual(await board(game),[null,'hive',null,'drum']);
+    await game.shot('桌面-拖动蜂房换位');
     await game.fight('win');
     assert.match(await game.text('#side .verse'),/守住 2 株/);
     await game.shot('桌面-独立练习完成');
