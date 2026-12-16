@@ -430,8 +430,14 @@ function queueTide(campaign) {
 export function tideOffer(campaign, manual = false) {
   if (!tideEligible(campaign)) return null;
   const tide = campaign.tide ?? restoreTide(campaign);
-  const context = id => id === 'first' && tide.seedlings === 1 ?
-    {line:'幸存的药苗旁漂来一枚湿灯芯。许照水、陆蒲都在汀上，先去接谁？'} : {};
+  const context = id => {
+    if (id === 'treasure') {
+      const gift = ferryGift(campaign);
+      return { name:gift.title, line:gift.handoff + '宝舍可以开匣。' };
+    }
+    return id === 'first' && tide.seedlings === 1 ?
+      {line:'幸存的药苗旁漂来一枚湿灯芯。许照水、陆蒲都在汀上，先去接谁？'} : {};
+  };
   if (tide.run && !tide.run.shelved) {
     return {id:tide.run.id, ...rounds[tide.run.id], ...context(tide.run.id), active:true};
   }
@@ -2652,6 +2658,31 @@ const TRAILS = [
 ];
 
 const TRAIL_BY_ID = Object.fromEntries(TRAILS.map(event => [event.id, event]));
+const stoneScenes = {
+  alu: {
+    pledge:'把织好的苇丝交给阿芦。她请你过些年再来看河灯。',
+    accepted:'阿芦把苇丝系在灯下，托你过些年再来。',
+    echo:'灯下的苇丝已经晒干。阿芦请补铃匠照绳结打了一枚蜂纹铃，把它搁在渡棚等你。',
+    bell:'阿芦把蜂纹铃递给你。',
+    shared:'你把铃留在渡棚，请阿芦转交药童。',
+  },
+  ating: {
+    first:'阿汀取出祖母封存的砺石和苇丝。你可以磨剑，或替渡灯织一道护蜂绳。',
+    pledge:'把织好的苇丝交给阿汀，请掌桨一家照祖母的旧法补灯，过三年回渡验绳。',
+    accepted:'阿汀将护蜂绳系在灯下，把归来看灯的日子记进舟簿。',
+    echo:'掌桨一家照舟簿验过灯绳。补铃匠沿你织的苇结刻出蜂纹，把铃和回信装进旧木匣。',
+    bell:'掌桨人照舟簿把蜂纹铃交给你。',
+    shared:'你请掌桨人将蜂纹铃交给药棚。',
+  },
+  empty: {
+    first:'空渡桩系着一只木屉。砺石底下压着苇丝和阿芦的旧信，信里请你磨剑或替渡灯织一道护蜂绳。',
+    pledge:'照旧信把织好的苇丝系在空渡桩，让守灯人接过去补灯，过三年再查桩上的回信。',
+    accepted:'你将护蜂绳系上空渡桩，留下年谱上的姓名给守灯人。',
+    echo:'药棚的守灯人巡岸时认出苇绳上的名字，照旧信修了灯。补铃匠把蜂纹刻在铃舌上，用油布包好，挂回渡桩。',
+    bell:'你在空渡桩解开油布，取走蜂纹铃。',
+    shared:'你把包好的蜂纹铃留给药棚守灯人。',
+  },
+};
 const STUDY_LEVELS = [0, 2, 4, 8];
 const studyLevel = points => points >= 8 ? 3 : points >= 4 ? 2 : points >= 2 ? 1 : 0;
 const sandCap = 99;
@@ -2836,10 +2867,12 @@ export function encounterNow(campaign) {
   const echoDue = growth?.pledgeMonth != null && age(campaign) >= 36 && campaign.months - growth.pledgeMonth >= 36 && !growth.seen.echo;
   const event = TRAIL_BY_ID[echoDue ? 'echo' : growth?.pending];
   if (!event) return null;
-  const text = age(campaign) >= 66 && event.id === 'first' ? (campaign.boatBond ? '阿汀取出祖母封存的砺石和苇丝。' :
-    '阿芦在渡桩留下一只木屉。砺石底下压着一束苇丝，旧信请你任选一件。') + '你还能借它磨剑，或替渡灯织一道护蜂绳。' : event.text;
+  const scene = stoneScenes[ferryEra(campaign).captain];
+  const text = event.id === 'first' ? scene.first ?? event.text : event.id === 'echo' ? scene.echo : event.text;
   return { ...event, text, choices: [...event.choices, { id: 'leave', name: '谢过离开', sand: 1 }].map(option => ({
     ...option, result: eventGear(campaign, event, option),
+    ...(option.pledge ? { detail:scene.pledge, note:scene.accepted } : {}),
+    ...(event.id === 'echo' ? { note:option.id === 'bell' ? scene.bell : option.id === 'share' ? scene.shared : '你读完回信，把铃留在原处。' } : {}),
     affordable: campaign.stones >= (option.stones ?? 0) && campaign.favor >= (option.favor ?? 0),
   })) };
 }
@@ -2911,8 +2944,9 @@ export function resolveEncounter(campaign, id, choice) {
     const learned = teach(campaign, ...option.study);
     if (learned) message += ' · ' + learned;
   }
-  chronicle(campaign, message + '。');
-  return message;
+  const entry = message + '。' + (option.note ?? '');
+  chronicle(campaign, entry);
+  return option.note ? entry : message;
 }
 
 export function newGrowthWalk(seed) {
@@ -2960,6 +2994,16 @@ export function ferryEra(campaign) {
   if (year < 100) return { captain, repaired, shore:'market', text:boat };
   const sect = campaign.frontier?.sect && SECTS[campaign.frontier.sect]?.name;
   return { captain, repaired, shore:sect ? 'sect' : 'ruin', text:boat + (sect ? sect + '沿石阶设了巡药亭。' : '集棚已散，旧山门石柱间又生出一片芦苇。') };
+}
+
+export function ferryGift(campaign) {
+  const { captain } = ferryEra(campaign);
+  if (captain === 'ating') return { title:'掌桨人家的赠匣', handoff:'掌桨一家从祖母的旧木匣取出钥匙，连同阿芦留下的名单一起交还。',
+    opened:'掌桨一家把阿芦留下的名单收回木匣，在你的名字旁添了一个小小的狐爪印。' };
+  if (captain === 'empty') return { title:'空渡桩的留匣', handoff:'空渡桩的油布里裹着钥匙和阿芦的信。宝舍照信上的名字验封。',
+    opened:'宝舍把阿芦的旧信重新包好，钥匙旁留了一枚白狐踩出的泥印。' };
+  return { title:'渡口的一只箱', handoff:'阿芦把钥匙交给你。',
+    opened:'你拆开阿芦留下的绳结，箱边的白狐也跟了上来。' };
 }
 
 function payCropService(campaign) {

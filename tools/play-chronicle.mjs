@@ -210,7 +210,9 @@ try {
   await nascent.page.select('.prep-quick [data-setting="realm-slot"]','1');
   assert.match(await nascent.text('[data-echo-budget]'),/第二息正身后余/);
   await nascent.shot('390-eight-echo',true);
-  await tap(nascent,'quick-start');
+  assert.equal(await nascent.page.$$('button[data-action="start"]').then(buttons => buttons.length),1);
+  assert.match(await nascent.text('button[data-action="start"]'),/开始推演/);
+  await tap(nascent,'start');
   await tap(nascent,'pause');
   const before = await nascent.state();
   await nascent.page.setViewport({width:390,height:568,deviceScaleFactor:1,isMobile:true,hasTouch:true});

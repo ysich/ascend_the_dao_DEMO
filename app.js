@@ -19,8 +19,8 @@ import {
   POISON_ARENAS, SCHOOL_DUELS, SCHOOL_PRESETS, newSchoolTrial, claimPoisonKit, battleStatus,
   ELEMENT_DUELS, ELEMENT_PRESETS, ELEMENT_EVENTS, claimElementKit, grantPartyReward, settleTide, tideFormation,
   TIDE_ARENAS, TIDE_COMPANIONS, postponeTide, restoreTide, shelveTide, tideArena, tideBattle, tideBrief,
-  tideEligible, tideMemory, tideMilestone, tideOffer, tideRecommended, visitTide, ferryEra, oneSlotRemedy,
-} from './logic.js?v=chronicle-2';
+  tideEligible, tideMemory, tideMilestone, tideOffer, tideRecommended, visitTide, ferryEra, ferryGift, oneSlotRemedy,
+} from './logic.js?v=ferry-polish-1';
 import { cacheArt, createScenery, encounterArt, treasureArt } from './art.js?v=chronicle-1';
 import { createSound } from './audio.js?v=secret-1';
 import { CONTACT, healthAt, scoreBeat } from './playback.js';
@@ -646,7 +646,7 @@ function openEncounter() {
       const points = Math.min(study[1], 8 - pathStudy(campaign, study[0]).points);
       if (points) rewards.push(STUDIES[study[0]].name + '心得 +' + points);
     }
-    if (choice.pledge) rewards.push('把一束苇丝交给阿芦。她说多年后再来取。');
+    if (choice.detail) rewards.push(choice.detail);
     return option('encounter-choice', event.id + '.' + choice.id, choice.name,
       (cost ? '耗 ' + cost + ' · ' : '') + rewards.join(' · '), !choice.affordable);
   }).join('');
@@ -1207,22 +1207,21 @@ function cacheShelf(current) {
 function drawTreasureHouse() {
   const current = worldLoadout();
   const state = current.treasure;
+  const gift = ferryGift(current);
   drawStage('雁回渡宝舍', treasureTrial() ? '开箱试宠 · 临时器囊' : age(current) + '岁 · 渡口藏品',
-    state.pets.fox !== undefined ? '箱盖上的旧绳结，是许照水教你的那一个。' : '箱盖下传来爪尖挠木的声音。');
+    state.pets.fox !== undefined ? gift.opened : '箱盖下传来爪尖挠木的声音。');
   const call = state.offer ? actionButton('cache-resume', '挑一件宝具', { kind:'primary', arrow:true }) :
     state.boxes.welcome ? actionButton('cache-open', '开启渡口赠匣', { id:'welcome', kind:'primary', arrow:true }) :
     actionButton('treasure-fight', '带上宝具与灵宠试阵', { kind:'primary', arrow:true });
-  side.innerHTML = '<div class="section-type">宝匣与共斗</div><h2>' + (state.pets.fox !== undefined ? '把新宝具用起来' : '渡口的一只箱') +
+  side.innerHTML = '<div class="section-type">宝匣与共斗</div><h2>' + (state.pets.fox !== undefined ? '把新宝具用起来' : gift.title) +
     '</h2><p class="verse">' + (state.pets.fox !== undefined ?
       '法器仍按原来的格位运转。宝具看时机插手，灵宠会在阵中自行寻找机会。' :
-      (ferryEra(current).captain === 'alu' ? '阿芦把钥匙交给你。' : ferryEra(current).captain === 'ating' ?
-        '掌桨一家从祖母的旧木匣取出钥匙，连同阿芦留下的名单一起交还。' : '空渡桩的油布里裹着钥匙和阿芦的信。宝舍照信上的名字验封。') +
-      '三件宝具选一件带走，白狐也愿跟你去试一局。') +
+      gift.handoff + '三件宝具选一件带走，白狐也愿跟你去试一局。') +
     '</p>' + treasureEntry(current) + keepsakeEntry(current) + '<div class="side-footer">' + call +
     (treasureTrial() ? actionButton('return', '退出开箱试玩', { kind:'quiet' }) : actionButton('tab', '返回行程', { id:'story', kind:'quiet' })) +
-    '</div>';
+    '</div>' + setProgress(current);
   dock.innerHTML = '<div class="dock-panel">' + (treasureTrial() ? '' : dockNav()) +
-    '<div class="dock-header"><h3>宝匣</h3><small>拓砂 ' + state.dust + '</small></div>' + cacheShelf(current) + setProgress(current) +
+    '<div class="dock-header"><h3>宝匣</h3><small>拓砂 ' + state.dust + '</small></div>' + cacheShelf(current) +
     '<details class="prep-intel"><summary>掉落与兑换</summary><p>宝匣里有 12 件良品与珍品。只要还有未收录宝具，每匣至少出现一件；保底按打开此档宝匣计算，看见珍品即重计。选重样会多得拓砂，可在藏品里定领或结契养宠。</p></details>' +
     '</div>';
 }
@@ -1234,7 +1233,7 @@ function setProgress(current) {
   const equipped = pieces.every(id => current.treasure.equipped.includes(id));
   const stage = missing.length ? '尚缺 ' + missing.map(id => TREASURES[id].name).join('、') + '。青纹、云纹匣可出，也可在藏品用拓砂定领。' :
     equipped ? '两件已装备。把吐纳格摆在悬河符匣和落雨之间。' : treasureSlots(current) < 2 ? '两件已收齐。八格并收录三件宝具后，可开第二宝具位。' : '两件已收齐，到藏品分别装入两格。';
-  return '<details class="prep-intel"><summary>套装 · ' + name + ' · ' + (pieces.length - missing.length) + '/2</summary><p>' + text +
+  return '<details class="prep-intel treasure-set"><summary>套装 · ' + name + ' · ' + (pieces.length - missing.length) + '/2</summary><p>' + text +
     '</p><p>' + stage + '</p>' + actionButton('treasure-kit','打开藏品',{kind:'tag-button'}) + '</details>';
 }
 
@@ -1275,11 +1274,12 @@ function stopCacheAnimation() {
 
 function revealCache() {
   if (!cachePresentation) return;
+  const keepClose = modal.contains(document.activeElement) && document.activeElement.dataset.action === 'close';
   stopCacheAnimation();
   const { offer, replay } = cachePresentation;
   cacheView(offer, replay, true);
-  const first = modal.querySelector('[data-action="cache-claim"]');
-  if (first) first.focus({ preventScroll:true });
+  const next = modal.querySelector(keepClose ? '.dialog-header [data-action="close"]' : '[data-action="cache-claim"]');
+  next?.focus({ preventScroll:true });
 }
 
 function showCache(offer, replay = false) {
@@ -1298,7 +1298,9 @@ function showCache(offer, replay = false) {
   cacheTimers.push(setTimeout(() => sound.chest('rising'), 235));
   cacheTimers.push(setTimeout(() => sound.chest('revealed'), 565));
   cacheTimers.push(setTimeout(() => sound.chest('settle'), 980));
-  cacheTimers.push(setTimeout(revealCache, 1350));
+  cacheTimers.push(setTimeout(() => {
+    if (modal.matches('.cache-dialog[open]')) revealCache();
+  }, 1350));
 }
 
 function treasureComparison(formation) {
@@ -1852,11 +1854,15 @@ function drawPrep() {
   const mount = treasureEntry(formation) + keepsakeEntry(formation);
   const relay = encounter === 'shoalRelay';
   const echo = formation.journey?.echo;
-  const submit = '<div class="side-footer">' +
-    actionButton('start', schoolTrial() ? '开阵试招' : advanced ? '开阵试剑' : earlyBattle() ? '开始试手' : practice ? '开始推演' : '开阵斗法', { kind:help ? 'quiet' : 'primary', arrow:!help }) +
+  const mobileTools = count >= 4 && !help ? '<div class="prep-quick" role="group" aria-label="临战操作">' +
+    actionButton('bag-jump','器囊',{kind:'tag-button'}) +
+    (echo && !formation.journey.union ? '<label>分身时机 <select data-setting="realm-slot">' + formation.board.map((_,index) =>
+      '<option value="' + index + '"' + (index === echo.slot ? ' selected' : '') + '>' + beatName(index + 1) + '</option>').join('') + '</select></label>' : '') + '</div>' : '';
+  const submit = '<div class="side-footer prep-actions">' +
+    actionButton('start', earlyBattle() ? '开始试手' : practice ? '开始推演' : '开阵斗法', { kind:'primary', arrow:true }) +
     (relay && relayLoan() ? actionButton('relay-demo','摆示范阵',{kind:'tag-button'}) : '') +
     actionButton(relayLoan() ? 'relay-back' : secretTrial() ? 'secret-back' : treasureTrial() ? 'treasure-back' : sandbox ? 'frontier-back' : 'return', secretTrial() ? '返回浅滩' : encounter === 'treasureDuel' ? '返回宝舍' : skyBattle() ? '返回行程' : sandbox ? '返回后续试玩' :
-      journeyDemo ? '退出境界试玩' : schoolTrial() ? '退出流派试招' : trial ? '离开试剑台' : '返回', { kind:'quiet' }) + '</div>';
+      journeyDemo ? '退出境界试玩' : schoolTrial() ? '退出流派试招' : trial ? '离开试剑台' : '返回', { kind:'quiet' }) + mobileTools + '</div>';
   const heading = '<div class="section-type">' + (secretTrial() ? '奇缘试玩 · 不写年谱' : schoolTrial() ? '流派试招 · 不写年谱' : journeyDemo || sandbox ? '境界试玩 · 不写入年谱' : trial ? '试剑台 · 独立器囊' : (practice ? '无耗推演' : '斗法预备')) + ' · ' + arena.name + '</div>';
   const highlighted = help ? '<div class="first-action"><h2>' + arena.name + '</h2><p>' + help.cue +
     '</p><div class="actions-row">' + (suggested ?
@@ -1888,11 +1894,7 @@ function drawPrep() {
     (realmTools(formation, forecast) || powerForecast(forecast));
   side.innerHTML = heading + (schoolTrial() ? schoolOpponents() : journeyDemo ? journeyTrials() : advanced ? trialOpponents() : '') +
     (help ? highlighted + wheel(formation, forecast) + '<details class="formation-details"' + (detailsOpen ? ' open' : '') +
-      '><summary>换阵与敌情</summary>' + secondary + '</details>' + actionButton('return', '返回行程', { kind:'quiet' }) : secondary) +
-    (count >= 4 && !help ? '<div class="prep-quick" aria-label="临战操作">' + actionButton('quick-start','开阵',{kind:'primary'}) +
-      actionButton('bag-jump','器囊',{kind:'tag-button'}) +
-      (echo && !formation.journey.union ? '<label>分身时机 <select data-setting="realm-slot">' + formation.board.map((_,index) =>
-        '<option value="' + index + '"' + (index === echo.slot ? ' selected' : '') + '>' + beatName(index + 1) + '</option>').join('') + '</select></label>' : '') + '</div>' : '');
+      '><summary>换阵与敌情</summary>' + secondary + '</details>' + actionButton('return', '返回行程', { kind:'quiet' }) : secondary);
   growthFrom = null;
   const owned = (count === 2 ? ['twig'] : count === 3 ? ['twig', 'mirror'] : RELICS).filter(id => formation.inventory[id]);
   const filtered = owned.filter(id => !relicFilter || (relicFilter === 'equipped' ? formation.board.includes(id) : ITEMS[id].kind === relicFilter));
@@ -3804,7 +3806,6 @@ const commands = {
   remove() { moveRelic(selected,null); },
   preset: applyPreset,
   start: launchBattle,
-  'quick-start': launchBattle,
   retry,
   'retry-one': retryOne,
   'retry-apply'(key) {
@@ -3857,6 +3858,7 @@ document.addEventListener('change',async event => {
   const setting = target.dataset.setting;
   if (!setting) return;
   if (setting === 'relic-filter' || setting.startsWith('realm-')) {
+    const tools = target.closest('.prep-quick') ? '.prep-quick ' : setting === 'realm-slot' ? '.realm-controls ' : '';
     const formation = view === 'prep' ? loadout() : campaign;
     const key = setting.slice(6);
     if (setting === 'relic-filter') relicFilter = target.value;
@@ -3871,7 +3873,7 @@ document.addEventListener('change',async event => {
     if (view === 'prep') drawPrep();
     else worldDock();
     store();
-    root.querySelector('[data-setting="' + setting + '"]')?.focus({ preventScroll:true });
+    root.querySelector(tools + '[data-setting="' + setting + '"]')?.focus({ preventScroll:true });
     return;
   }
   (setting === 'tactic' ? loadout() : campaign)[setting] = target.value || null;

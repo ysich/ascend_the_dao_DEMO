@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  addRelic, advanceOpening, advanceTime, ferryEra, makeChoice, newCampaign, newRelayLoan, newSecretTrial,
+  addRelic, advanceOpening, advanceTime, encounterNow, ferryEra, ferryGift, makeChoice, newCampaign, newRelayLoan, newSecretTrial,
   newTreasureTrial, oneSlotRemedy, pathStudy, relayContact, replayBattle, resolveEncounter, resolveSecret,
   restoreGrowth, restoreSecrets, runBattle, secretArchive, secretEvent, selectStudy, settleBattle, stepBattle,
   travel, treasureRehearsal, visitSecret,
@@ -52,6 +52,36 @@ test('a finishing swarm still qualifies for the remedy if it protected both seed
   const battle = guard(campaign);
   assert.equal(battle.crop,2);
   assert.equal(campaign.choice.cropService,'nursery');
+});
+
+test('late weavers and recipients follow the recorded ferry branch and collect one bell', () => {
+  const young = newLife('feed');
+  assert.match(encounterNow(young).choices.find(choice => choice.pledge).detail,/交给阿芦/);
+  assert.match(resolveEncounter(young,'first','bees'),/阿芦把苇丝系在灯下/);
+  assert.match(ferryGift(young).handoff,/阿芦把钥匙交给你/);
+
+  for (const { repair, handoff, answer, accepted, gift } of [
+    { repair:true, handoff:/交给阿汀/, answer:/照舟簿/, accepted:/照舟簿把蜂纹铃交给你/, gift:/掌桨人家/ },
+    { repair:false, handoff:/空渡桩/, answer:/守灯人/, accepted:/在空渡桩解开油布/, gift:/空渡桩/ },
+  ]) {
+    const campaign = newLife();
+    campaign.months = 86 * 12;
+    campaign.journey = { beyond:true };
+    campaign.choice.boat = repair ? 'repair' : 'retreat';
+    campaign.boatBond = repair ? 2 : 0;
+    assert.match(ferryGift(campaign).title,gift);
+    assert.match(encounterNow(campaign).choices.find(choice => choice.pledge).detail,handoff);
+    assert.match(resolveEncounter(campaign,'first','bees'),repair ? /阿汀将护蜂绳/ : /空渡桩/);
+    advanceTime(campaign,35);
+    assert.notEqual(encounterNow(campaign)?.id,'echo');
+    advanceTime(campaign,1);
+    assert.match(encounterNow(campaign).text,answer);
+    assert.match(resolveEncounter(campaign,'echo','bell'),accepted);
+    assert.equal(campaign.inventory.bell,1);
+    restoreGrowth(campaign);
+    assert.equal(resolveEncounter(campaign,'echo','bell'),'');
+    assert.equal(campaign.inventory.bell,1);
+  }
 });
 
 test('archived study uses each path’s actual training and leaves an old replay and gift untouched', () => {
