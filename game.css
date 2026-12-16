@@ -762,8 +762,8 @@ button.party-unit:hover, .party-unit[data-acting] { background:var(--tonal); }
   #game[data-view="party"] .stage:has([data-count="2"]) { min-height:280px; }
   .party-stage header { padding:8px 10px 2px; }
   .party-field { padding-inline:6px; gap:3px 8px; }
-  .party-unit { grid-template-columns:53px minmax(0,1fr); padding-inline:4px; }
-  .party-unit[data-team="foe"] { grid-template-columns:minmax(0,1fr) 53px; }
+  .party-unit { grid-template-columns:61px minmax(0,1fr); padding-inline:4px; }
+  .party-unit[data-team="foe"] { grid-template-columns:minmax(0,1fr) 61px; }
   .party-figure canvas { width:122px; }
   .party-line { font-size:11px; }
   #game[data-view="world"] .game-grid:has(.party-entry) .stage { min-height:202px; }
