@@ -794,3 +794,55 @@ button.party-unit:hover, .party-unit[data-acting] { background:var(--tonal); }
   #game[data-view="party"] .game-grid:has([data-party-guided]) .stage { min-height: 298px; }
   #game[data-view="party"] .game-grid:has([data-party-guided] [data-action="party-start"]) .stage { min-height: 282px; }
 }
+
+/* The ferry lesson reuses the game board and keeps its bag alongside it. */
+#game[data-formation-exercise] .game-grid { grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr); }
+#game[data-formation-exercise] .dock:empty { display: none; }
+.formation-coach {
+  border-inline-start: 2px solid var(--gold); padding: 8px 11px;
+  background: linear-gradient(90deg, var(--tonal), transparent);
+}
+.formation-coach h2 { margin-block: 3px 6px; }
+.formation-instruction { font-weight: 700; }
+.formation-hint, .formation-warning { font-size: 12px; line-height: 1.45; }
+.formation-hint { color: var(--muted); margin-top: 2px; }
+.formation-warning { color: var(--red); padding-block: 3px; }
+.formation-warning:empty { padding: 0; }
+.formation-board-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 5px; }
+.formation-label { color: var(--jade); font-size: 14px; }
+.formation-label span { color: var(--gold); }
+.formation-label small { color: var(--muted); font-family: var(--sans); font-weight: 400; }
+.formation-board-heading + .short-wheel { margin-top: 3px; }
+.formation-bag { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
+.formation-bag .relic { min-height: 44px; padding: 4px 6px; gap: 4px; font-size: 12px; }
+.formation-bag .relic small { white-space: nowrap; }
+.formation-bag .relic .slot-icon svg { width: 16px; height: 16px; }
+.formation-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.formation-actions > button, .formation-board-heading > button { min-height: 44px; }
+.formation-actions > button { font-size: 12px; }
+.formation-ready, [data-formation-target] { box-shadow: inset 0 0 0 2px var(--gold); }
+#game[data-formation-exercise] [data-formation-target] { position: relative; box-shadow: inset 0 0 0 2px var(--gold); }
+[data-formation-target]::after {
+  content: ""; position: absolute; top: 5px; right: 6px; pointer-events: none;
+  width: 6px; height: 6px; border: solid var(--gold); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+#game[data-formation-exercise] .slot[aria-pressed="true"],
+#game[data-formation-exercise] .relic[aria-pressed="true"] { background: var(--soil); box-shadow: inset 0 0 0 2px var(--jade); }
+#game[data-formation-exercise] .short-wheel .slot strong,
+#game[data-formation-exercise] .short-wheel .slot small { overflow: visible; white-space: normal; }
+#game[data-formation-exercise] .short-wheel .formation-threat { color: var(--red); }
+
+@media (max-width: 760px) {
+  #game[data-formation-exercise] .game-grid { grid-template-columns: minmax(0, 1fr); }
+  #game[data-formation-exercise][data-view="prep"] .stage { min-height: clamp(100px, calc(100svh - 670px), 210px); }
+  #game[data-formation-exercise] .stage-meta { top: 5px; }
+  #game[data-formation-exercise] .stage-caption { padding-bottom: 4px; }
+  #game[data-formation-exercise] .short-wheel .slot { min-height: 52px; }
+  #game[data-formation-exercise] .short-wheel[data-slots="3"] .slot {
+    grid-template-columns: minmax(0, 1fr); gap: 0; text-align: center; padding: 6px 2px 5px;
+  }
+  #game[data-formation-exercise] .short-wheel[data-slots="3"] .slot-icon { margin-inline: auto; }
+  #game[data-formation-exercise] .short-wheel[data-slots="3"] .slot-icon svg { width: 18px; height: 18px; }
+  #game[data-formation-exercise] .short-wheel .slot strong { font-size: 13px; }
+  #game[data-formation-battle][data-view="result"] .stage { min-height: 195px; }
+}

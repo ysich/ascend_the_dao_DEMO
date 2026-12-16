@@ -90,9 +90,10 @@ try {
   await click('new');
   await click('prep','lesson');
   assert.equal((await main.state()).board.length,2);
+  await click('formation-skip');
   await fight('win');
   await click('opening-next');
-  await click('guided-formation');
+  await click('formation-skip');
   await fight('win');
   await click('opening-next');
   await click('choice','essence.gift');

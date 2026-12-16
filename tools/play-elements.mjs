@@ -61,9 +61,10 @@ try {
   await touch.click('prep','lesson');
   assert.equal((await touch.state()).board.length, 2);
   assert.equal(await touch.page.$('[data-action="element-kit"]'), null);
+  await touch.click('formation-skip');
   await touch.fight('win');
   await touch.click('opening-next');
-  await touch.click('preset','guard');
+  await touch.click('formation-skip');
   await touch.fight('win');
   await touch.click('opening-next');
   await touch.click('choice','essence.gift');

@@ -144,9 +144,10 @@ try {
   if (mode === 'opening') {
     await game.click('new');
     await game.click('prep','lesson');
+    await game.click('formation-skip');
     await game.fight('win');
     await game.click('opening-next');
-    await game.click('preset','guard');
+    await game.click('formation-skip');
     await game.fight('win');
     await game.click('opening-next');
     assert.equal((await game.state()).board.length, 4);

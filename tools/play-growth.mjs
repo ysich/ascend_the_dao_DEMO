@@ -68,12 +68,13 @@ try {
   await desk.click('prep', 'lesson');
   assert.equal(await page.$$eval('.slot', elements => elements.length), 2);
   await desk.shot('02-两格首战');
+  await desk.click('formation-skip');
   await desk.click('start');
   await desk.click('speed', '4');
   await desk.phase('win');
   await desk.click('opening-next');
   assert.equal(await page.$$eval('.slot', elements => elements.length), 3);
-  await desk.click('preset', 'guard');
+  await desk.click('formation-skip');
   await desk.click('start');
   await desk.click('speed', '4');
   await desk.phase('win');
@@ -96,6 +97,8 @@ try {
   await desk.click('encounter-choice', 'first.blade');
   await desk.missing('encounter-open');
   await desk.click('prep','toad');
+  await desk.click('formation-skip');
+  await desk.click('formation-free');
   await desk.click('preset','sword');
   await desk.click('relic','vine');
   await sees(page, '#dock .trait-list', '听空');

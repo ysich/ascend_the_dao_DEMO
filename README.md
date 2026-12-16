@@ -6,9 +6,11 @@
 
 ## 渡口引路
 
-点「入山修行」，先看两格出剑与回气，再把护身镜摆在第三格挡下竹哨。三种灵髓任选其一，下一阵都能借蜂房与花鼓护住两株药苗。开六格后，废窑试石傀，鹤妖第四息起风时留蜂到第五格再放。筑基再约可用蜂群、护身镜与青竹剑接力。
+新档从空盘开始。点器囊里的青竹剑，再点第一格。第二格留空，开阵后看第二息回气、第三息再出剑。第三格打开后，自己摆镜接竹哨。三种灵髓任选其一，护苗时清盘，再按扑咬时机摆蜂房与花鼓。点盘上的法器和另一格就能换位。
 
-初次预备时，尚未手动改盘的新档会收到相应推荐。旧档和手动布阵的玩家可以自行采纳。首次守苗失手的新引路档可当场重试一次。展开「换阵与敌情」可用原有阵型和器囊，在「存档与帮助」可收起引路。
+每段都可选「跳过本段，用推荐阵」，准备好后自己开阵。首页与「存档与帮助」可重练，也可[直达手把手布阵](https://ysich.github.io/ascend_the_dao_DEMO/?trial=formation)。独立练习用临时器囊，刷新从头练，退出回到原来的界面。
+
+开六格后，废窑试石傀，鹤妖第四息起风时留蜂到第五格再放。筑基再约可用蜂群、护身镜与青竹剑接力。初次预备时，尚未手动改盘的新档会收到相应推荐。旧档和手动布阵的玩家可以自行采纳。首次守苗失手的新引路档可当场重试一次。展开「换阵与敌情」可用原有阵型和器囊，在「存档与帮助」可收起引路。
 
 ## 结伴斗法 · 雁回舟契
 
@@ -205,6 +207,7 @@ npm run build:offline -- ./山中一甲子-本地版.html
 
 ```sh
 npm run test:offline -- 'dist/山中一甲子-Demo.html' ./test-screenshots
+node tools/play-guidance.mjs 'dist/山中一甲子-Demo.html' ./test-screenshots/guidance
 node tools/play-trials.mjs 'dist/山中一甲子-Demo.html' ./trial-screenshots
 node tools/play-journey.mjs 'dist/山中一甲子-Demo.html' ./test-screenshots/journey
 node tools/play-frontier.mjs 'dist/山中一甲子-Demo.html' ./test-screenshots/frontier full

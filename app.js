@@ -17,12 +17,12 @@ import {
   restoreBattleTreasure, restoreTreasure, trainPet, treasureAvailable, treasureCost, treasureSlots,
   POISON_ARENAS, SCHOOL_DUELS, SCHOOL_PRESETS, newSchoolTrial, claimPoisonKit, battleStatus,
   ELEMENT_DUELS, ELEMENT_PRESETS, ELEMENT_EVENTS, claimElementKit, grantPartyReward,
-} from './logic.js?v=guide-2';
-import { cacheArt, createScenery, encounterArt, treasureArt } from './art.js?v=guide-2';
+} from './logic.js?v=formation-1';
+import { cacheArt, createScenery, encounterArt, treasureArt } from './art.js?v=formation-1';
 import { createSound } from './audio.js';
 import { CONTACT, healthAt, scoreBeat } from './playback.js';
-import { partyAvailable, restoreParty } from './party.js?v=guide-2';
-import { createPartyUI } from './party-ui.js?v=guide-2';
+import { partyAvailable, restoreParty } from './party.js?v=formation-1';
+import { createPartyUI } from './party-ui.js?v=formation-1';
 
 const $ = selector => document.querySelector(selector);
 const root = $('#game');
@@ -51,6 +51,7 @@ const partyUI = createPartyUI({
 });
 const loadout = () => trial?.loadout ?? campaign;
 const openingTrial = () => trial?.kind === 'opening';
+const formationTrial = () => trial?.kind === 'formation';
 const earlyBattle = () => isOpening(encounter) && loadout().progression;
 const guidance = () => !trial && !growthWalk && campaign.progression && campaign.guidance !== false;
 const firstBattleGuide = () => guidance() && !practice && !localPlayback && firstFormation(campaign, encounter);
@@ -118,6 +119,123 @@ let retryFrom = null;
 let reviewSlot = null;
 let localPlayback = null;
 let relicFilter = '';
+
+const formationLessons = {
+  lesson: { title:'一剑一息', board:[null, null] },
+  guard: { title:'迎击举镜', board:['twig', null, null] },
+  toad: { title:'换阵护苗', board:['twig', null, 'mirror', null] },
+};
+
+function formationExercise(state = 'active') {
+  const current = loadout();
+  const lesson = formationLessons[encounter];
+  if (!practice && (formationTrial() || guidance()) && current.formationLessons?.[encounter] === state &&
+      lesson?.board.length === current.board.length) return lesson;
+  return null;
+}
+
+function formationStep() {
+  if (!formationExercise()) return null;
+  const board = loadout().board;
+  if (encounter === 'lesson' || encounter === 'guard') {
+    const sword = encounter === 'lesson';
+    const item = sword ? 'twig' : 'mirror';
+    const target = sword ? 0 : 2;
+    if (board[target] !== item) {
+      const lead = sword ? '一格走一息，走完再回第一格。' : '看盘上的「竹哨」：许照水第三息重击。';
+      return selected === item
+        ? { action:'slot', id:target, item, target, text:sword ? '点第一格，放入青竹剑。' : '点第三格，让镜与竹哨同息。' }
+        : { action:'relic', id:item, item, target, text:'点器囊里的' + ITEMS[item].name + '。', hint:lead };
+    }
+    return { action:'start', text:sword ? '青竹剑已入盘。开阵看它再出一剑。' : '护身镜已入第三格。开阵看镜挡竹哨。',
+      hint:sword ? '第二格留空，第二息就能回 1 气。' : '第二格回气，给下一周的举镜留气。' };
+  }
+  if (board.some(id => id && id !== 'hive' && id !== 'drum')) return {
+    action:'formation-clear', text:'点清盘，腾出旧阵的格子。', hint:'青竹剑和护身镜会留在器囊。石蟾第三、六息扑苗。',
+  };
+  const hive = board.indexOf('hive');
+  if (hive === -1 || selected === hive) return selected === 'hive' || selected === hive
+    ? { action:'slot', item:'hive', source:selected === hive ? hive : undefined, targets:[1,2].filter(slot => slot !== hive),
+      text:hive < 0 ? '把蜂房放第二或第三格，赶上扑咬。' : '把蜂房换到高亮格，再试另一种时机。',
+      hint:'第一格留空回气。第三息同格时，先放蜂再结算扑咬。' }
+    : { action:'relic', id:'hive', item:'hive', text:'点器囊里的蜂房。', hint:'石蟾第三、六息扑苗。有蜂在场，它就先扑蜂。' };
+  if (!board.includes('drum')) return selected === 'drum'
+    ? { action:'slot', item:'drum', targets:[3], text:'点第四格，让花鼓在蜂房之后催蜂。', hint:'其余空格留着回气，让下周也能出蜂。' }
+    : { action:'relic', id:'drum', item:'drum', text:'蜂房已换位。点器囊里的花鼓。', hint:'有活蜂在场，花鼓才能催它们再攻。' };
+  return { action:'start', text:'蜂鼓就位。开阵，看看谁替药苗挨扑。', hint:'也可点盘上的蜂房，再点空格换位。' };
+}
+
+function formationMarker(action, id) {
+  const step = formationStep();
+  if (step?.action === action && (step.id === id || step.targets?.includes(id))) return ' data-formation-target';
+  return '';
+}
+
+function focusFormationStep() {
+  const step = formationStep();
+  const target = step ? focusAction(step.action, step.id ?? step.targets?.[0]) :
+    formationExercise('recommended') ? focusAction('start') : null;
+  if (!target) return false;
+  const bounds = target.getBoundingClientRect();
+  if (bounds.top < 0 || bounds.bottom > (window.visualViewport?.height ?? innerHeight))
+    target.scrollIntoView({ block:'nearest', behavior:'instant' });
+  return true;
+}
+
+function formationWarning(message) {
+  const node = $('#formation-warning');
+  if (node) node.textContent = message;
+}
+
+function checkFormationMove(step, source, target, board) {
+  if (step.action === 'start') return '摆法已齐。可开阵实试，或跳过后自由换位。';
+  if (step.action === 'formation-clear') return '先点清盘，给蜂房和花鼓腾出空位。';
+  if (step.item === 'hive') {
+    if (source !== 'hive' && source !== step.source) return '先点蜂房，再点要放入的格。';
+    if (target === 0) return '第一格先留空回气，试把蜂房挪到第二或第三格。';
+    if (target !== 1 && target !== 2) return '第四格赶不上第三息，试第二或第三格。';
+    if (target === step.source) return '蜂房已在这一格。点另一格换位，或按 Esc 取消。';
+  } else if (source !== step.item) return '先从器囊选' + ITEMS[step.item].name + '。';
+  if (step.target !== undefined && target !== step.target) {
+    if (encounter === 'guard' && target === 1) return '提前一息也能挡。第二格留空回气，下一周还能举镜。试第三格。';
+    return encounter === 'lesson' ? '试第一格出剑，让第二格吐纳。' : '竹哨第三息落下，请点第三格。';
+  }
+  if (step.item === 'drum') {
+    if (target <= board.indexOf('hive')) return '花鼓要等活蜂出场。试蜂房后面的空格。';
+  }
+  const nextBoard = arrange(loadout(), source, target).board;
+  if (encounter === 'toad' && nextBoard?.includes('drum')) {
+    const { first, next } = predict({ ...loadout(), board:nextBoard }, encounter);
+    const turns = [...first, ...next];
+    const blocked = turns.findIndex(row => row.missing || row.type === 'empty');
+    if (blocked >= 0) {
+      const row = turns[blocked];
+      if (step.item === 'drum' && row.missing) return beatName(blocked + 1) + '花鼓差 ' + row.missing + ' 气。第三格留空，点第四格放鼓。';
+      return '这一格会使下周缺气或错过催蜂。换个位置，留下两处空格。';
+    }
+  }
+  return '';
+}
+
+function formationRecap() {
+  if (!battle.formationExercise || localPlayback) return '';
+  const events = battle.events;
+  if (encounter === 'lesson') {
+    const breath = events.find(event => event.type === 'qi' && event.side === 'you' && event.slot === 1);
+    const strike = events.find(event => event.type === 'cast' && event.side === 'you' && event.item === 'twig' && event.turn > 2);
+    if (breath && strike) return '第二息吐纳回了 ' + breath.amount + ' 气，第三息回到第一格，青竹剑再出手。';
+  }
+  if (encounter === 'guard') {
+    const block = events.find(event => event.type === 'block' && event.side === 'you' && event.item === 'reeds' && event.sourceSlot === 2);
+    if (block) return '第三息亮镜，挡下竹哨 ' + block.amount + ' 点伤害。第二格回的气，下一周还能用。';
+  }
+  if (encounter === 'toad' && battle.phase === 'win' && battle.crop === 2) {
+    const bites = events.filter(event => event.type === 'hit' && event.side === 'foe' && event.effect === 'gulp' && event.target !== 'body' &&
+      !events.some(row => row.type === 'intercept' && row.turn === event.turn && row.unit === event.target));
+    if (bites.length) return bites.map(event => beatName(event.turn)).join('、') + '，灵蜂替药苗接下扑咬。守住 ' + battle.crop + ' 株。';
+  }
+  return '';
+}
 
 const symbols = {
   bell:'M6 16h12l-2-2V9a4 4 0 0 0-8 0v5l-2 2Zm4 3a2 2 0 0 0 4 0M12 4V2',
@@ -264,7 +382,7 @@ function topbar() {
   $('#audio-label').textContent = sound.muted() ? '静音' : '声音';
   $('#menu-mark').innerHTML = icon('menu');
   $('#world-guide').hidden = view !== 'world' || earlyWorldGuide();
-  $('#world-trial').hidden = trial || !['world', 'prep', 'result'].includes(view);
+  $('#world-trial').hidden = trial || view === 'prep' && (formationExercise() || formationExercise('recommended')) || !['world', 'prep', 'result'].includes(view);
   const active = loadout();
   const rank = active.journey?.rank;
   const step = journeyStep(campaign);
@@ -287,7 +405,7 @@ function drawTitle() {
     '<p>十六岁，你从江里捞起一只蜂箱。<br>六十年后，等潮水送你去找师父。</p><div class="actions-row">' +
     (saved ? actionButton('continue', '继续修行', { kind: 'primary', arrow: true }) + actionButton('new-prompt', '重开一生') :
       actionButton('new', '入山修行', { kind: 'primary', arrow: true })) +
-    actionButton('party-learn', '结伴入门') + '</div><details class="opening-extras"><summary>更多试玩与入门</summary><div class="actions-row">' +
+    actionButton('formation-trial', '手把手布阵') + actionButton('party-learn', '结伴入门') + '</div><details class="opening-extras"><summary>更多试玩与入门</summary><div class="actions-row">' +
     actionButton('party-trial', '结伴自由试阵') +
     actionButton('frontier-trial', '快试后续篇') + actionButton('treasure-trial', '开箱试宠') + actionButton('school-trial', '流派试招') +
     actionButton('journey-trial', '快试金丹 / 元婴') + actionButton('opening-trial', '渡口试练') + actionButton('trial', '试剑台') +
@@ -1129,7 +1247,7 @@ function relicIcon(id) {
   return icon(id || 'empty', 'slot-icon kind-' + (id ? ITEMS[id].kind : 'empty'));
 }
 
-function wheel(formation, forecast) {
+function wheel(formation, forecast, exercise = false) {
   const cells = boardCells(formation.board);
   const arena = arenaNow();
   const full = cells.length === 8;
@@ -1167,12 +1285,15 @@ function wheel(formation, forecast) {
         (echo || bond || magicHere ? 'realm-slot ' : '') +
         (reviewed ? 'review-slot ' : '') +
         '" aria-pressed="' + active + '"' + (full ? ' style="grid-area:' + slots[index].join('/') + '"' : '') +
-        ' data-action="slot" data-id="' + index + '" aria-label="第' + chars[index] + '格，' + name + '，' + detail + (spirit ? '，有聚灵印' : '') +
+        ' data-action="slot" data-id="' + index + '"' + (exercise ? formationMarker('slot', index) : '') +
+        ' aria-label="第' + chars[index] + '格，' + name + '，' + detail + (spirit ? '，有聚灵印' : '') +
         (reviewed ? '，上局转折格' : '') + (extra ? '，' + extra : '') +
+        (exercise && index === 2 ? encounter === 'guard' ? '，第三息竹哨' : encounter === 'toad' ? '，第三息扑咬' : '' : '') +
         '" draggable="' + Boolean(id && !selectingSpirit) + '">' +
         '<span class="slot-n">' + chars[index] + '</span>' + relicIcon(id) + '<span><strong>' + name + '</strong>' +
         (gear?.rank ? qualityMark(gear.rank) : '') + '<small' +
-        (tx?.missing ? ' class="warning"' : '') + '>' + detail + '</small>' + secondary + '</span></button>';
+        (tx?.missing ? ' class="warning"' : '') + '>' + detail + '</small>' + secondary +
+        (exercise && index === 2 ? '<small class="formation-threat">' + (encounter === 'guard' ? '竹哨重击' : '石蟾扑咬') + '</small>' : '') + '</span></button>';
     }).join('') + '</div>';
 }
 
@@ -1267,8 +1388,50 @@ function tacticForecast(forecast) {
     '</summary>' + (rows.length ? feed(rows) : '<p>这一阵没有额外结算。</p>') + '</details>';
 }
 
+function relicButton(formation, id, exercise = false) {
+  const item = ITEMS[id];
+  return '<button type="button" class="relic' + (formation.board.includes(id) ? ' is-equipped' : '') +
+    '" data-action="relic" data-id="' + id + '"' + (exercise ? formationMarker('relic', id) : '') +
+    ' draggable="true" aria-pressed="' + (selected === id) + '">' +
+    relicIcon(id) + '<span>' + item.name + ' <small>' + item.cost + '气' + (item.span ? ' · 两格' :
+      item.single ? ' · ' + Number(formation.inventory[id]) + '张' : '') + '</small>' +
+    (!item.single && formation.growth?.ready ? qualityMark(relicGrowth(formation, id).rank) : '') + '</span></button>';
+}
+
+function drawFormationExercise(formation, forecast, lesson, recommended) {
+  const step = recommended
+    ? { action:'start', text:'推荐阵已摆好。准备好就开阵。', hint:'此局仍可看每一格如何出手。' } : formationStep();
+  const arena = arenaNow();
+  const bag = encounter === 'lesson' ? ['twig'] : encounter === 'guard' ? ['twig','mirror'] : ['hive','drum'];
+  drawStage(arena.place, arena.name, arena.foe, encounter === 'toad' ? '第三、六息扑苗' : '一格一息');
+  side.innerHTML = '<div class="formation-coach"><div class="section-type">' + (formationTrial() ? '独立练习 · 不写年谱' : '手把手布阵') +
+    '　' + ({ lesson:'1', guard:'2', toad:'3' })[encounter] + ' / 3</div><h2>' + lesson.title + '</h2>' +
+    '<div aria-live="polite" aria-atomic="true"><p class="formation-instruction">' + step.text + '</p>' +
+    (step.hint ? '<p class="formation-hint">' + step.hint + '</p>' : '') + '</div></div>' +
+    '<div class="formation-board-heading"><h3 class="formation-label">周天盘' + (step.action === 'slot' && step.id == null ? ' <span aria-hidden="true">↓</span>' : '') + '</h3>' +
+    (step.action === 'formation-clear' ? actionButton('formation-clear', '清盘', { kind:'tag-button formation-ready' }) : '') + '</div>' +
+    wheel(formation, forecast, true) +
+    '<h3 class="formation-label">' + (formationTrial() ? '试用器囊' : '随身器囊') +
+    (encounter === 'toad' ? ' <small>本课只用蜂房、花鼓</small>' : '') + '</h3><div class="relic-row formation-bag">' +
+    bag.filter(id => formation.inventory[id]).map(id => relicButton(formation, id, true)).join('') +
+    '</div><p id="formation-warning" class="formation-warning" role="status"></p>' +
+    '<div class="formation-actions">' +
+    actionButton('start', '开阵', { kind:step.action === 'start' ? 'primary formation-ready' : 'secondary' }) +
+    (recommended ? actionButton('formation-free', '自己换阵', { kind:'quiet' }) :
+      actionButton('formation-skip', '跳过本段，用推荐阵', { kind:'quiet' })) +
+    actionButton('return', formationTrial() ? '退出练习' : '返回行程', { kind:'quiet' }) + '</div>';
+  dock.replaceChildren();
+}
+
 function drawPrep() {
   const formation = loadout();
+  const recommended = formationExercise('recommended');
+  const exercise = recommended || formationExercise();
+  root.toggleAttribute('data-formation-exercise', Boolean(exercise));
+  if (exercise) {
+    drawFormationExercise(formation, predict(formation, encounter), exercise, recommended);
+    return;
+  }
   const help = firstBattleGuide();
   const suggested = help && sameBoard(formation.board, help.board);
   const detailsOpen = side.querySelector('.formation-details')?.open;
@@ -1354,14 +1517,8 @@ function drawPrep() {
     (count < 4 ? '' : '<small>常驻 ' + formation.board.filter(id => id && !ITEMS[id].single).length + ' / ' +
       (formation.formationSlots ?? (formation.foundation ? 4 : 3)) + ' · 一张符箓</small>') + '</div>' +
     (owned.length > 6 ? '<div class="site-notice">' + relicFilterField(owned) + '</div>' : '') +
-    '<div class="relic-row">' + filtered.map(id => {
-      const item = ITEMS[id];
-      return '<button type="button" class="relic' + (formation.board.includes(id) ? ' is-equipped' : '') +
-        '" data-action="relic" data-id="' + id + '" draggable="true" aria-pressed="' + (selected === id) + '">' +
-        relicIcon(id) + '<span>' + item.name + ' <small>' + item.cost + '气' + (item.span ? ' · 两格' :
-          item.single ? ' · ' + Number(formation.inventory[id]) + '张' : '') + '</small>' +
-        (!item.single && formation.growth?.ready ? qualityMark(relicGrowth(formation, id).rank) : '') + '</span></button>';
-    }).join('') + (filtered.length ? '' : '<p>此筛选下没有法器。</p>') + '</div>' + (detail || count > 2 ? '<p class="relic-information">' +
+    '<div class="relic-row">' + filtered.map(id => relicButton(formation, id)).join('') +
+    (filtered.length ? '' : '<p>此筛选下没有法器。</p>') + '</div>' + (detail || count > 2 ? '<p class="relic-information">' +
       (detail ? '<b class="accent">' + detail.name + '</b>　' + detail.text : '盘上标注首周余气，次周缺气会预警。') + '</p>' : '') +
     (gear?.affixes.length ? '<ul class="trait-list">' + gear.affixes.map(trait => traitInfo(trait, gear.source[trait])).join('') + '</ul>' : '') +
     (count < 4 ? '' : '<div class="site-notice">' + actionButton('preset', '清盘', { id: 'clear', kind: 'tag-button' }) +
@@ -1557,6 +1714,7 @@ function drawBattle() {
   const rows = recentReport();
   const ended = view === 'result';
   const help = firstBattleGuide();
+  const exercise = !localPlayback && battle.formationExercise;
   const mirrored = battle.events.some(event => event.type === 'block' && event.side === 'you' && event.turn === 3 && event.full);
   const current = !ended && battle.turn ? battleSlot(battle) : -1;
   const outcomes = ended ? [] : playerTurnOutcomes(battle);
@@ -1569,7 +1727,7 @@ function drawBattle() {
   const promotion = !battle.practice && battle.phase === 'win' && promotionNames[encounter];
   const learned = encounter === 'lesson' ? '学会一剑一息' : encounter === 'guard' && mirrored ? '镜光挡下竹哨' :
     encounter === 'toad' ? '守住' + battle.crop + '株药苗' : '';
-  const resultTitle = promotion || (battle.phase === 'win' ? help && (learned || (encounter === 'guard' ? '试手已毕' : '得胜')) || '得胜' :
+  const resultTitle = promotion || (battle.phase === 'win' ? (help || exercise) && (learned || (encounter === 'guard' ? '试手已毕' : '得胜')) || '得胜' :
     battle.phase === 'draw' ? help ? '且再试一招' : '两败而止' : help && encounter === 'toad' ? '药苗被石蟾吃了' : '惜败');
   const alert = ended ? '' : upcomingThreat();
   const omen = currentEvents.find(event => event.type === 'omen');
@@ -1637,35 +1795,46 @@ function drawBattle() {
       option('replay-moment', event.turn, beatName(event.turn), escapeText(tacticActor(event) + event.text))).join('') + '</div></details>' : '';
     const recap = battleReview(battle, trial?.kind === 'replay' || localPlayback ? null : loadout());
     const canAdvance = !localPlayback && earlyBattle() && !battle.practice && !loadout().done[encounter];
-    const openingReturn = encounter === 'lesson' ? '开第三格，试护身镜' : '开第四格，继续修行';
+    const openingReturn = encounter === 'lesson' ? '开第三格，试护身镜' : formationTrial() ? '开第四格，练护苗' : '开第四格，继续修行';
     const nextOpening = kind => actionButton('opening-next', openingTrial() && encounter === 'guard' ? '完成渡口试练' : openingReturn,
       { kind, arrow:kind === 'primary' });
     const tryHelp = help && (battle.phase !== 'win' || encounter === 'guard' && !mirrored);
-    const primary = help ? '<div class="actions-row lesson-advance">' + (tryHelp ?
-      actionButton('guided-formation', help.label + '再试', { kind:'primary', arrow:true }) + (canAdvance ? nextOpening('quiet') : '') :
-      canAdvance ? nextOpening('primary') : actionButton('return', '继续行程', { kind:'primary', arrow:true })) + '</div>' : '';
+    const tryExercise = formationTrial() && !localPlayback && (battle.phase !== 'win' ||
+      encounter === 'guard' && !mirrored || encounter === 'toad' && battle.crop < 2);
+    let primary = '';
+    if (tryExercise) {
+      primary = actionButton('formation-restart', '重新练这一段', { id:encounter, kind:'primary', arrow:true }) +
+        (canAdvance ? nextOpening('quiet') : '') + actionButton('return', '退出练习', { kind:'quiet' });
+    } else if (tryHelp) {
+      primary = actionButton('guided-formation', help.label + '再试', { kind:'primary', arrow:true }) + (canAdvance ? nextOpening('quiet') : '');
+    } else if (help || exercise) {
+      primary = canAdvance ? nextOpening('primary') :
+        actionButton('return', formationTrial() ? '练习完成，返回' : '继续行程', { kind:'primary', arrow:true });
+    }
+    if (primary) primary = '<div class="actions-row lesson-advance">' + primary + '</div>';
     const completedSky = !battle.practice && battle.phase === 'win' && skyBattle();
-    const canRetry = trial?.kind !== 'replay' && !localPlayback && !completedSky;
+    const canRetry = trial?.kind !== 'replay' && !formationTrial() && !localPlayback && !completedSky;
     const slot = recap.slot;
     const riftFailed = frontierBattle() && !battle.practice && battle.phase !== 'win';
     const retryText = riftFailed ? '无耗复盘。返回秘境可重开一条新路线。' : battle.phase === 'loss' && slot >= 0 ? '定位上局第' + chars[slot] + '格。' : '保留当前摆法。';
     const extras = compareAttempts() + elementLog + growthLog + treasureLog + powerLog;
     side.innerHTML = '<div class="section-type">战后复盘 · ' + arena.name + '</div><h2>' + resultTitle + '</h2><p class="verse">' +
-      escapeText(recap.text) + '</p>' + (recap.advice ? '<p class="recap-advice">' + escapeText(recap.advice) + '</p>' : '') +
+      escapeText(formationRecap() || recap.text) + '</p>' + (!exercise && recap.advice ? '<p class="recap-advice">' + escapeText(recap.advice) + '</p>' : '') +
       primary + (help ? '' : extras) +
       (canAdvance ? help ? '' : '<div class="result-notice">此处可立即换位重试，或继续开脉。</div>' :
         '<div class="result-notice">' + (frontierTrial() && resultReward ? escapeText(resultReward) : trial ? '此局独立结算' : battle.practice ? '推演记录 · 无资源消耗' : escapeText(resultReward)) + '</div>') +
       (help ? '<details class="formation-details"><summary>换阵与回放</summary>' + extras : '') + '<div class="action-list">' +
       (completedSky && ascentRoad() ? option('sky-ending', ascentRoad(), '观看飞升结局', '回望渡口与所携传承。') : '') +
       (canRetry ? option('retry', 'same', riftFailed ? '换阵推演' : '换阵再试', retryText) : '') +
+      (formationTrial() && !localPlayback && !tryExercise ? option('formation-restart', encounter, '重新练这一段', '回到本段开头，重摆周天盘。') : '') +
       (!localPlayback && recap.turn > 0 ? option('replay-moment', recap.turn, '重看' + beatName(recap.turn), '回看本局转折。') : '') +
       (!localPlayback ? option('replay', 'same', '回放这一局', '用开场的阵型重演。') : '') +
       '</div>' + (help ? '</details>' : '') + (schoolTrial() && !localPlayback ? schoolOpponents() : trial?.kind === 'journey' ? journeyTrials() : trial?.kind === 'advanced' ? trialOpponents() : '') +
-      (help && !tryHelp && !canAdvance ? '' : '<div class="side-footer">' +
+      ((help && !tryHelp && !canAdvance || exercise) ? '' : '<div class="side-footer">' +
       (canAdvance && !help ? nextOpening('primary') : '') +
       actionButton(treasureTrial() && !localPlayback ? 'treasure-back' : frontierTrial() && !localPlayback ? 'frontier-back' : 'return',
         treasureTrial() && !localPlayback ? '返回宝舍' : completedSky ? skyNextLabel() : frontierTrial() && !localPlayback ? '返回后续试玩' : localPlayback ? '返回原局复盘' : trial?.kind === 'journey' ? '退出境界试玩' :
-        schoolTrial() ? '退出流派试招' : trial ? '离开试剑台' : frontierBattle() ? '返回秘境' : battle.practice ? '回洞府' : canAdvance ? '返回渡口' : '收阵返回',
+        schoolTrial() ? '退出流派试招' : formationTrial() ? '退出练习' : trial ? '离开试剑台' : frontierBattle() ? '返回秘境' : battle.practice ? '回洞府' : canAdvance ? '返回渡口' : '收阵返回',
         { kind: canAdvance || help ? 'quiet' : 'primary', arrow: !canAdvance && !help }) + '</div>');
   } else {
     const label = localPlayback?.turn ? '关键一息' : localPlayback || trial?.kind === 'replay' ? '原局回放' :
@@ -1691,6 +1860,8 @@ function drawBattle() {
 
 function draw() {
   root.dataset.view = view;
+  root.removeAttribute('data-formation-exercise');
+  root.toggleAttribute('data-formation-battle', ['battle','result'].includes(view) && Boolean(battle?.formationExercise) && !localPlayback);
   root.toggleAttribute('data-guided', Boolean(view === 'world' ? earlyWorldGuide() : ['prep', 'battle', 'result'].includes(view) && firstBattleGuide()));
   root.toggleAttribute('data-frontier', view === 'world' && (tab === 'rift' || tab === 'sect' || frontierTrial()));
   root.toggleAttribute('data-late', Boolean((view === 'prep' || view === 'battle' || view === 'result') && (LATE_ARENAS[encounter] || frontierBattle())));
@@ -1822,9 +1993,10 @@ function menuDialog() {
   }
   if (trial || growthWalk) {
     const journey = trial?.kind === 'journey';
-    openDialog(frontierTrial() ? '后续试玩' : journey ? '境界试玩' : growthWalk && !trial ? '雁回游历' : trial.kind === 'replay' ? '回放' : '试剑台',
-      '<p>开阵后自动斗法。可暂停、加速，或退出回到原处。</p>',
-      (trial ? actionButton('return', frontierTrial() ? '退出后续试玩' : journey ? '退出境界试玩' : '离开试剑台') : '') + actionButton('close', '收起', { kind: 'primary' }));
+    openDialog(formationTrial() ? '手把手布阵' : frontierTrial() ? '后续试玩' : journey ? '境界试玩' : growthWalk && !trial ? '雁回游历' : trial.kind === 'replay' ? '回放' : '试剑台',
+      formationTrial() ? '<p>这趟练习使用临时器囊，退出即可回到原处。</p>' : '<p>开阵后自动斗法。可暂停、加速，或退出回到原处。</p>',
+      (trial ? actionButton('return', formationTrial() ? '退出练习' : frontierTrial() ? '退出后续试玩' : journey ? '退出境界试玩' : '离开试剑台') : '') +
+      actionButton('close', '收起', { kind: 'primary' }));
     return;
   }
   openDialog('存档与帮助',
@@ -1832,7 +2004,7 @@ function menuDialog() {
     '<p>斗法全自动。用空格暂停或继续，或点 1×、2×、4× 改变速度。</p>' +
     '<p>' + (canStore ? '进度会保存在当前浏览器。换设备可以导出和载入年谱。' : '浏览器限制本机存储，建议导出年谱留存。') + '</p>' +
     '<input id="save-import" type="file" accept=".json,application/json" hidden>',
-    (view === 'battle' ? '' : actionButton('guide', icon('book') + '斗法入门')) +
+    (view === 'battle' ? '' : actionButton('formation-trial', '手把手布阵') + actionButton('guide', icon('book') + '斗法入门')) +
     (['world','prep','result'].includes(view) && campaign.progression ?
       actionButton('toggle-guidance', guidance() ? '收起引路，沿用自由布阵' : '开启渡口引路') : '') +
     actionButton('export-save', '导出年谱', { disabled: !saved }) + actionButton('import-save', '载入年谱') +
@@ -1850,6 +2022,7 @@ function beginNew() {
   campaign = newCampaign(lifeSeed());
   campaign.guidance = true;
   campaign.guideAuto = true;
+  campaign.formationLessons = {};
   sectPreview = null;
   battle = null;
   encounter = 'lesson';
@@ -1898,6 +2071,7 @@ function resumeGame(data = saved) {
     battle ? (battle.phase === 'playing' ? 'battle' : 'result') : 'world';
   show(next, worldTabs.includes(data.tab) ? data.tab : 'story');
   scrollTop();
+  if (next === 'prep') focusFormationStep();
 }
 
 function partyEntry() {
@@ -1950,7 +2124,22 @@ function scrollTop() {
 }
 
 function focusAction(action, id) {
-  root.querySelector('[data-action="' + action + '"]' + (id == null ? '' : '[data-id="' + id + '"]'))?.focus({ preventScroll: true });
+  const target = root.querySelector('[data-action="' + action + '"]' + (id == null ? '' : '[data-id="' + id + '"]'));
+  target?.focus({ preventScroll: true });
+  return target;
+}
+
+function enterFormationTrial() {
+  if (view === 'battle' || view === 'party' || trial || growthWalk) return;
+  if (modal.open) modal.close();
+  if (localPlayback) restorePlayback();
+  trial = { kind:'formation', loadout:newOpening(),
+    returnTo:{ view, tab, encounter, battle, practice, resultReward, speed, paused, selected, itemDetail, intelOpen, logOpen,
+      growthFrom, retryFrom, reviewSlot, relicFilter, selectingSky, selectingSpirit, warning } };
+  trial.loadout.formationLessons = {};
+  speed = 1;
+  paused = false;
+  openPrep('lesson', false);
 }
 
 function enterTrial(kind, id) {
@@ -2009,7 +2198,7 @@ function enterSchoolTrial(id = 'schoolMoss') {
 
 function openPrep(id, usePractice, comparison = null, slot = null) {
   const access = schoolTrial() ? Object.hasOwn(SCHOOL_DUELS, id) || Object.hasOwn(ELEMENT_DUELS, id) : treasureTrial() ? id === 'treasureDuel' : frontierTrial() ? ['tideGate', 'lastFerry'].includes(id) || canBattle(loadout(), id, usePractice) :
-    trial?.kind === 'opening' ? isOpening(id) : trial?.kind === 'journey' ? ['pass', 'lantern'].includes(id) :
+    formationTrial() ? canBattle(loadout(), id, usePractice) : openingTrial() ? isOpening(id) : trial?.kind === 'journey' ? ['pass', 'lantern'].includes(id) :
     trial ? Object.hasOwn(TRIALS, id) : canBattle(campaign, id, usePractice);
   if (!access) return;
   battle = null;
@@ -2018,8 +2207,16 @@ function openPrep(id, usePractice, comparison = null, slot = null) {
   encounter = id;
   practice = usePractice;
   warning = '';
+  const current = loadout();
+  const lesson = formationLessons[id];
+  if (!usePractice && lesson?.board.length === current.board.length && (formationTrial() || guidance()) &&
+      current.formationLessons && !current.formationLessons[id] && !current.done[id]) {
+    current.formationLessons[id] = 'active';
+    if (id !== 'toad') current.board = lesson.board.slice();
+  }
   const help = firstBattleGuide();
-  if (help && campaign.guideAuto && ['toad','kiln','crane','rival'].includes(id) && !campaign.done[id] && !campaign.battleCount[id]) {
+  if (!formationExercise() && !formationExercise('recommended') && help && campaign.guideAuto &&
+      ['toad','kiln','crane','rival'].includes(id) && !campaign.done[id] && !campaign.battleCount[id]) {
     campaign.board = help.board;
   }
   selected = null;
@@ -2032,18 +2229,22 @@ function openPrep(id, usePractice, comparison = null, slot = null) {
     ((Object.hasOwn(LATE_ARENAS, id) || Object.hasOwn(RIFT_ARENAS, id)) && matchMedia('(min-width: 761px)').matches);
   show('prep');
   scrollTop();
-  if (slot !== null) {
+  if (formationExercise()) focusFormationStep();
+  else if (slot !== null) {
     focusAction('slot', slot);
     document.activeElement?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   }
 }
 
 function launchBattle() {
-  if (!trial && !canBattle(campaign,encounter,practice)) return;
+  if (view !== 'prep' || !trial && !canBattle(campaign,encounter,practice)) return;
+  const exercise = formationStep();
+  if (exercise && exercise.action !== 'start') { formationWarning(exercise.text); return; }
   const formation = loadout();
   const error = boardError(formation.board,formation);
   if (error) { announce(error); return; }
   battle = startBattle(encounter,formation,practice);
+  if (exercise || formationExercise('recommended') || formationTrial()) battle.formationExercise = true;
   if (retryFrom?.id === encounter) battle.comparison = retryFrom;
   retryFrom = null;
   reviewSlot = null;
@@ -2068,6 +2269,7 @@ function beginPlayback(fromCurrent = false) {
 function finishBattle() {
   const before = campaign.board.length;
   resultReward = localPlayback || trial && !frontierTrial() ? '' : settleBattle(loadout(),battle);
+  if (!localPlayback && battle.formationExercise && encounter === 'toad' && battle.phase === 'win') loadout().formationLessons.toad = 'done';
   if (campaign.board.length !== before) growthFrom = before;
   sound.note(battle.phase === 'win' ? 660 : 124);
   resultAt = performance.now();
@@ -2241,27 +2443,48 @@ document.addEventListener('visibilitychange', () => {
 });
 
 function moveRelic(source, target) {
+  if (view !== 'prep') return;
+  if (formationExercise('recommended')) { formationWarning('点「自己换阵」即可自由摆放。'); return; }
   reviewSlot = null;
   const formation = loadout();
+  const exercise = formationStep();
+  if (exercise) {
+    const error = checkFormationMove(exercise, source, target, formation.board);
+    if (error) { formationWarning(error); return; }
+  }
   const result = arrange(formation,source,target);
   if (result.error) {
+    if (exercise) { formationWarning(result.error); return; }
     warning = result.error;
     drawPrep();
     announce(result.error);
     return;
   }
-  if (!sameBoard(formation.board, result.board)) formation.guideAuto = false;
+  if (!exercise && !sameBoard(formation.board, result.board)) formation.guideAuto = false;
   formation.board = result.board;
   selected = null;
   warning = '';
   sound.note(414);
   drawPrep();
   store();
+  if (exercise) focusFormationStep();
 }
 
 function selectRelic(id) {
+  if (view !== 'prep') return;
+  if (formationExercise('recommended')) { formationWarning('点「自己换阵」即可自由摆放。'); return; }
   reviewSlot = null;
   if (!loadout().inventory[id]) return;
+  const exercise = formationStep();
+  if (exercise) {
+    if (exercise.action === 'start' || id !== exercise.item) { formationWarning(exercise.text); return; }
+    if (selected !== id) {
+      selected = id;
+      drawPrep();
+      focusFormationStep();
+    }
+    return;
+  }
   const wasSelected = selected === id;
   selected = wasSelected ? null : id;
   itemDetail = id;
@@ -2273,6 +2496,19 @@ function selectRelic(id) {
 }
 
 function selectSlot(index) {
+  if (view !== 'prep') return;
+  if (formationExercise('recommended')) { formationWarning('点「自己换阵」即可自由摆放。'); return; }
+  const exercise = formationStep();
+  if (exercise) {
+    const id = loadout().board[index];
+    if (encounter === 'toad' && id === 'hive' && exercise.action !== 'formation-clear' && selected !== 'drum') {
+      selected = selected === index ? null : index;
+      drawPrep();
+      focusFormationStep();
+    } else if (selected !== null) moveRelic(selected, index);
+    else formationWarning(exercise.text);
+    return;
+  }
   if (selectingSky) {
     const current = loadout();
     tuneJourney(current, selectingSky, { ...current.journey[selectingSky], slot:index });
@@ -2435,6 +2671,7 @@ function finishFoundation() {
 function retry() {
   const repeatPractice = practice || (!earlyBattle() && battle.phase === 'win') || Boolean(frontierBattle() && !canBattle(loadout(), encounter));
   const slot = battle.phase !== 'win' ? battleReview(battle, loadout()).slot : null;
+  if (battle.formationExercise && formationExercise()) loadout().formationLessons[encounter] = 'skipped';
   openPrep(encounter, repeatPractice, battleSummary(battle), slot >= 0 ? slot : null);
 }
 
@@ -2472,15 +2709,20 @@ function goBack() {
       skyDraft = trial.returnTo.skyDraft;
       skyRoutesOpen = trial.returnTo.skyRoutesOpen;
     }
-    const entryAction = schoolTrial() ? 'school-trial' : treasureTrial() ? 'treasure-trial' : frontierTrial() ? 'frontier-trial' : trial.kind === 'journey' ? 'journey-trial' : 'trial';
+    const wasFormation = formationTrial();
+    const entryAction = wasFormation ? 'formation-trial' : schoolTrial() ? 'school-trial' : treasureTrial() ? 'treasure-trial' : frontierTrial() ? 'frontier-trial' : trial.kind === 'journey' ? 'journey-trial' : 'trial';
     ({ view, encounter, battle, practice, resultReward, speed, paused, selected, itemDetail, intelOpen, logOpen, growthFrom, retryFrom, reviewSlot, relicFilter } = trial.returnTo);
     tab = trial.returnTo.tab ?? tab;
+    if (wasFormation) ({ selectingSky, selectingSpirit, warning } = trial.returnTo);
+    else warning = '';
     trial = null;
     sound.setPaused(paused);
-    warning = '';
+    sound.silence();
     draw();
     scrollTop();
-    const entry = root.querySelector('[data-action="' + entryAction + '"]') ?? $('#world-trial');
+    if (wasFormation && view === 'prep' && focusFormationStep()) return;
+    const entry = root.querySelector('[data-action="' + entryAction + '"]') ??
+      (wasFormation ? $('.header-actions [data-action="menu"]') : $('#world-trial'));
     entry?.focus({ preventScroll: true });
     return;
   }
@@ -2844,25 +3086,64 @@ const commands = {
   },
   'journey-demo': enterJourneyTrial,
   trial() { enterTrial('advanced'); },
+  'formation-trial': enterFormationTrial,
+  'formation-clear'() {
+    if (view !== 'prep' || formationStep()?.action !== 'formation-clear') return;
+    loadout().board = loadout().board.map(() => null);
+    selected = null;
+    drawPrep();
+    store();
+    focusFormationStep();
+  },
+  'formation-skip'() {
+    if (view !== 'prep' || !formationExercise()) return;
+    const current = loadout();
+    current.board = firstFormation(current, encounter).board;
+    current.formationLessons[encounter] = 'recommended';
+    selected = null;
+    draw();
+    store();
+    focusFormationStep();
+  },
+  'formation-free'() {
+    if (view !== 'prep' || !formationExercise('recommended')) return;
+    loadout().formationLessons[encounter] = 'skipped';
+    draw();
+    store();
+    focusAction('slot', 0);
+  },
+  'formation-restart'() {
+    if (!formationTrial() || view !== 'result' || localPlayback) return;
+    const current = loadout();
+    current.board = formationLessons[encounter].board.slice();
+    current.formationLessons[encounter] = 'active';
+    openPrep(encounter, false);
+  },
   'opening-trial'() { enterTrial('opening'); },
   'trial-foe'(id) { enterTrial('advanced', id); },
   'opening-next'() {
-    if (!earlyBattle() || battle.practice || battle.phase === 'playing') return;
+    if (view !== 'result' || !earlyBattle() || battle.practice || battle.phase === 'playing') return;
     if (openingTrial() && encounter === 'guard') { goBack(); announce('渡口试练完成。'); return; }
     const formation = loadout();
     const before = formation.board.length;
     const news = advanceOpening(formation, encounter);
     if (!news) return;
+    if (formation.formationLessons) formation.formationLessons[encounter] = 'done';
     growthFrom = before;
-    if (!guidance()) announce(news);
+    if (!guidance() && !formationTrial()) announce(news);
     sound.note(735);
     if (encounter === 'lesson') {
-      if (!guidance()) formation.board = presetsFor(formation).guard.board;
+      if (!guidance() && !formationTrial()) formation.board = presetsFor(formation).guard.board;
       battle = null;
       openPrep('guard', false);
+    } else if (formationTrial()) {
+      makeChoice(formation, 'essence', 'drink');
+      openPrep('toad', false);
     } else goBack();
   },
   'toggle-guidance'() {
+    if (view === 'prep' && formationExercise()) commands['formation-skip']();
+    if (guidance()) delete campaign.formationLessons;
     campaign.guidance = !guidance();
     campaign.guideAuto = false;
     modal.close();
@@ -2958,6 +3239,10 @@ document.addEventListener('toggle',event => {
 },true);
 
 document.addEventListener('keydown',event => {
+  if (event.repeat && view === 'prep' && formationExercise() && ['Enter','Space'].includes(event.code)) {
+    event.preventDefault();
+    return;
+  }
   if (event.code === 'Space' && view === 'party' && !modal.open && !event.target.closest('button,select,summary')) {
     event.preventDefault();
     partyUI.command('pause');
@@ -2971,6 +3256,7 @@ document.addEventListener('keydown',event => {
     selectingSpirit = false;
     selectingSky = null;
     drawPrep();
+    focusFormationStep();
   }
 });
 
@@ -3040,7 +3326,8 @@ const art = createScenery($('#landscape'),now => {
 
 try { saved = readSave(localStorage.getItem(saveKey)); } catch { canStore = false; }
 const directTrial = new URL(location.href).searchParams.get('trial');
-if (directTrial === 'learn') enterParty(true,null,true);
+if (directTrial === 'formation') enterFormationTrial();
+else if (directTrial === 'learn') enterParty(true,null,true);
 else if (directTrial === 'party') enterParty(true,new URL(location.href).searchParams);
 else if (directTrial === 'ember' || directTrial === 'frost') {
   enterSchoolTrial(directTrial === 'ember' ? 'schoolEmber' : 'schoolFrost');
