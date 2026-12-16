@@ -181,6 +181,12 @@
 - **八格**：筑基后开放最后两格。在潮前再约里应对前排芦卫和两段重槌。旧年谱保留原有的八格与剧情。
 
 
+## 山中奇缘
+
+**入渡先看水往哪边走。** 守住药苗后继续闭关、采药或正式斗法，留意行程里的「山中奇缘」。金丹、元婴和飞升旧年谱也可接着走上一程。遇事可稍后再来，若当前想先走别处，可留记号让别的事先出现。旧约仍在原处。
+
+[快试奇缘](https://ysich.github.io/ascend_the_dao_DEMO/?trial=secret) 借出一套四格周天。先循线索回访，偶得奇珍时可佩带或先收好，再去白芦试阵。布阵页可查看同一周天有无这件奇珍的战果。试玩结束可回到开场，正式年谱仍在原处。
+
 ## 雁回奇遇与养成
 
 开第四格、选过灵髓后，行程会出现「渡头磨剑石」。花两石可把青藤剑升为良品并铭上「听空」，或为蜂房铭上「厚翅」。选养蜂还会在三十六岁后收到阿芦的回信。遇事可稍后再看，或谢过离开。后续的奇遇随采药、下山和出关出现，取舍会记入年谱。同一份进度重载时，眼前的奇遇和器纹保持一致。
@@ -227,6 +233,7 @@ node tools/play-frontier.mjs 'dist/山中一甲子-Demo.html' ./test-screenshots
 node tools/play-skyward.mjs 'dist/山中一甲子-Demo.html' ./test-screenshots/skyward full
 node tools/play-treasure.mjs 'dist/山中一甲子-Demo.html' ./test-screenshots/treasure desktop
 node tools/play-elements.mjs http://127.0.0.1:8000/ ./test-screenshots/elements
+node tools/play-secrets.mjs http://127.0.0.1:8000/ ./test-screenshots/secrets
 node tools/probe-skyward.mjs
 ```
 

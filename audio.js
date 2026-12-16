@@ -250,6 +250,11 @@ export function createSound() {
     },
     setMuted(value) { muted = Boolean(value); if (muted) { silence(); context?.suspend().catch(() => {}); } else play(); },
     hostEnabled(value) { hostMuted = !value; if (!value) silence(); if (music) music.gain.value = value ? .68 : 0; if (effects) effects.gain.value = value && !effectsPaused ? 1 : 0; },
+    keepsake() {
+      tone(523,.32,.045,'triangle',.99);
+      tone(659,.45,.024,'sine',.995);
+      tone(784,.63,.018,'sine');
+    },
     note(frequency) { tone(frequency, .16, .045, 'triangle', .79); },
   };
 }

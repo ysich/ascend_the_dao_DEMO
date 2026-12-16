@@ -526,6 +526,7 @@ export function settleTide(campaign, ledger, battle) {
   if (!run || run.shelved || battle.practice || battle.settled || battle.phase === 'playing' ||
       !['cross','second'].includes(run.step) || battle.id !== tideArena(run) || battle.tideAlly !== run.ally) return '';
   battle.settled = true;
+  if (campaign) considerSecret(campaign,'battle');
   if (battle.phase !== 'win') return '渡灯还在。换一格再来，或先回原行程。';
   const linked = battle.events.some(event => event.power === 'tide');
   if (run.step === 'cross') {
@@ -1447,12 +1448,16 @@ function elementalContact(battle, hit, target) {
     const layers = target.poison.layers - 2;
     if (layers) target.poison = { ...target.poison, layers, due: null };
     else delete target.poison;
-    target.burn = { slot, ends: turn + 3 };
+    const ember = target.burn?.ember || (side === 'you' && battle.treasure?.keepsake === 'snailLamp' && !battle.you.keptEmber);
+    if (ember) battle.you.keptEmber = true;
+    target.burn = { slot, ends: turn + 3, ...(ember ? {ember} : {}) };
     log(battle, 'burnMark', side, '取两层毒点成火毒，撤去倒数。第' + (turn + 1) + '至' + (turn + 3) +
       '息末各伤 9，洗露无法熄火。', { ...detail, layers, status: battleStatus(target, turn) });
   } else if (effect === 'frost') {
     if (target.burn) {
+      const ember = target.burn.ember;
       delete target.burn;
+      if (ember) rekindlePoison(battle,slot);
       log(battle, 'burnGone', side, '寒针先熄火毒，这一针未封招。', { ...detail, status: battleStatus(target, turn) });
       return;
     }
@@ -1478,6 +1483,9 @@ function breakFrost(battle, hit, target) {
   target.frost.shell = 0;
   const detail = { item, slot, target: 'body', status: battleStatus(target, battle.turn) };
   if (sword) {
+    if (side === 'you' && battle.treasure?.keepsake === 'iceLedger' && !battle.you.iceRecorded) {
+      battle.you.iceRecorded = battle.turn;
+    }
     log(battle, 'frostBreak', side, '剑刃劈开霜壳，剑伤 +12，可被护体挡下。', { ...detail, kind: 'sword', amount: 12 });
     return 12;
   }
@@ -1490,6 +1498,7 @@ function breakFrost(battle, hit, target) {
 
 function settlePoison(battle) {
   const hits = [];
+  let cooledSlot;
   for (const side of ['you', 'foe']) {
     const target = battle[other(side)];
     const poison = target.poison;
@@ -1508,7 +1517,10 @@ function settlePoison(battle) {
     const target = battle[other(side)];
     const burn = target.burn;
     if (!burn || !target.hp || battle.turn <= burn.ends - 3) continue;
-    if (burn.ends <= battle.turn) delete target.burn;
+    if (burn.ends <= battle.turn) {
+      delete target.burn;
+      if (burn.ember) cooledSlot = burn.slot;
+    }
     const amount = poisonLimit(battle, side, 9);
     log(battle, 'burnTick', side, '火毒灼身，气血 −' + amount + '。' + (target.burn ? '' : '余火熄灭。'), {
       item: 'ember', slot: burn.slot, amount, status: battleStatus(target, battle.turn),
@@ -1516,6 +1528,7 @@ function settlePoison(battle) {
     hits.push({ side, amount, effect: 'burnTick', item: 'ember', slot: burn.slot, target: 'body', internal: true });
   }
   applyHits(battle, hits);
+  if (cooledSlot != null && battle.you.hp > 0) rekindlePoison(battle,cooledSlot);
 }
 
 const recoilThreat = hit => ['hammer', 'lightning'].includes(hit.effect) && hit.amount >= 34;
@@ -1692,7 +1705,18 @@ function resolveBeat(battle) {
     applyLineage(battle, slots.you);
     applyField(battle, slots.you);
   }
-  if (battle.treasure) treasureOpening(battle, slots.you);
+  if (battle.treasure) {
+    if (battle.you.iceRecorded === battle.turn - 1 && battle.foe.hp > 0) {
+      const amount = Math.min(1,battle.foe.qi);
+      battle.foe.qi -= amount;
+      keepsakeEffect(battle,slots.you,'drain',amount,amount ? '冰痕翻起，散去对手一气。' : '冰痕翻起，对手此时已无气可散。');
+    }
+    if (battle.you.bridgeHeld === battle.turn - 1) {
+      pulseWard(battle.you,24,slots.you);
+      keepsakeEffect(battle,slots.you,'ward',24,'螯扣裂处，本息护体 +24。');
+    }
+    treasureOpening(battle, slots.you);
+  }
   const bellSlot = battle.you.board.indexOf('bell');
   if (battle.response === 'recall' && ['gale', 'gust'].includes(actions.foe) && bellSlot !== -1 && battle.you.skip.bell !== round && actions.you !== 'bell') {
     if (active(battle.you, 'bee', battle.turn).length && battle.you.qi >= castCost(battle.you, bellSlot, 'bell', battle.rules ?? 0) && battle.you.sealUntil < battle.turn) {
@@ -1737,6 +1761,9 @@ function resolveBeat(battle) {
     const rebounds = battle.rebounds.filter(hit => battle[hit.side].hp > 0 && battle[other(hit.side)].hp > 0);
     delete battle.rebounds;
     for (const hit of rebounds) log(battle, 'recoil', hit.side, '回澜借重击反震 ' + hit.amount + '。', { item: hit.item, slot: hit.slot, amount: hit.amount });
+    if (battle.treasure?.keepsake === 'bridgeCrab' && !battle.you.bridgeHeld && rebounds.some(hit => hit.side === 'you')) {
+      battle.you.bridgeHeld = battle.turn;
+    }
     applyHits(battle, rebounds);
   }
   tideIntervention(battle,slots.you);
@@ -2228,6 +2255,279 @@ export const STUDIES = {
   },
 };
 
+// The secret trails advance on completed in-game actions.
+export const KEEPSAKES = {
+  snailLamp: { name:'归涂螺灯', path:'poison', tier:'rare',
+    text:'本局第一次点成火毒时，螺灯藏下这缕火。其后三息，若活着的对手被寒针熄火，或残火自然烧尽，添一层新毒。',
+    plan:'先用青瘴叠毒，再点卷焰灯。寒针可以提前交棒给新毒。', gear:['venom','ember'] },
+  iceLedger: { name:'照冤冰牒', path:'sword', tier:'rare',
+    text:'本局第一次用剑碎霜时，记下裂纹。下一息若对手仍活着，冰牒震碎余霜，散对手一气。',
+    plan:'让凝霜针打中本体，接一柄剑。散气能截断下一件高耗法器。', gear:['frost'] },
+  bridgeCrab: { name:'负桥螯', path:'stone', tier:'rare',
+    text:'每局一次。你用回澜盾实挡雷锤重击并返震时，石蟹扣住裂口，为下一息添 24 护体。',
+    plan:'可在「潮前再约」接第六息重槌，或在「归港再问·潮」接第三息涌浪。把回澜盾放到那一息。', gear:['brace'] },
+};
+
+const secretTrailEntry = (id, title, art, routes, text, choices, hint, extra = {}) =>
+  ({ id, title, art, routes, text, choices, hint, ...extra });
+
+const secretChoice = (id, name, detail, note, effects = {}) => ({ id, name, detail, note, ...effects });
+
+const secretRoad = ['river','convoy'];
+const secretMountain = ['hills','retreat'];
+const secretCombat = ['battle','hills'];
+
+const secretStories = [
+  [
+    secretTrailEntry('snail', '壳里一豆灯', 'snailLamp', secretRoad,
+      ({months}) => '渡船底的苇绳绞住一只黑螺。每逢漏水，壳里便亮一下。' +
+        (months < 360 ? '阿芦蹲在船边看了很久。' : '掌舵人提灯照向水面。') +
+        '岸上药客认得这类螺，说若连壳入药，灯能亮一冬。',
+      [
+        secretChoice('free','拆绳，放它回水','赔给船家一枚灵石。','你拆苇绳放螺。它用触角碰了碰你的手，拖一星火游往背流处。',{stones:1}),
+        secretChoice('keep','用湿瓦搭一间小屋','在渡口留一处浅水窝，等它自己离开。','螺在瓦底自行钻走，给你剩下一圈烫手的泥纹。'),
+      ], '留意背水岸上的螺纹。过几年再寻，或从山里带回些见闻。'),
+    secretTrailEntry('snailShoal', '退水后两道光', 'snailLamp', secretMountain,
+      ({months, records}) => (months - records.snail.month >= 132 ? '十余年后' : '再访旧渡时') +
+        '，一群黑螺围住冷灶。浅滩漂着上游药窑的青沫；背流的螺壳亮，顺流的壳一碰就冷。一只大的用触角碰你的手。',
+      [
+        secretChoice('backflow','顺着亮壳逆水查','踮过冷灶旁三块没入水的青砖。','活螺引你摸到旧窑的暗孔。青沫入水便冷，暗孔里却有尚活的火。'),
+        secretChoice('downstream','循青沫往下游','先查那一道最显眼的水痕。','下游只见死火。撑船人从你鞋底剥下一只活螺，放回了背水的砖孔。'),
+      ], '螺往背流去，窑火却顺流走。回旧渡时看哪一处还暖。', {gap:96}),
+    secretTrailEntry('snailKiln', '窑心留余火', 'snailLamp', secretRoad,
+      '落潮露出一寸窑心。黑螺浮成一盏灯，热只在背流的那半边。火已够一屋人煮粥，也够给一位行人带一盏灯。',
+      [
+        secretChoice('public','留下整炉火，给渡口煮粥','后来的旅人可以在这里吃顿热饭。','渡口开出小粥棚。后人添柴前总把第一勺水泼向背流处。',{favorGain:3}),
+        secretChoice('channel','开背流小槽，借一缕余火','灵石压槽，水一直能过。','撑船人用船桨量了水槽。螺灯在你掌中转了一圈，仍朝着回渡的方向。',{
+          stones:2, reward:'snailLamp', needs:['snailShoal','backflow']}),
+        secretChoice('recheck','等退水，再探背流','得辨清活火，才敢在暗孔开槽。','你在冷灶旁刻下记号，下次从这里找亮壳。',{
+          missing:['snailShoal','backflow'], revisit:'snailShoal'}),
+      ], '熬下一锅粥时，船家会把第一勺水倒向背流。', {gap:12}),
+    secretTrailEntry('snailGift','粥棚借灯','snailLamp', secretRoad,
+      '粥棚的人用旧壳烧出新灯。潮过七回，窑火一直未冷。他们把头一盏装进湿苇篓，请你亲手提走。',
+      [
+        secretChoice('gift','提灯回洞','每季把灯在活水里洗一回。','粥棚里有灯，你也带了一盏。此后头一锅水总为借宿的人留着。',{reward:'snailLamp'}),
+        secretChoice('lampstand','挂在夜渡的桩上','连夜行船的人能看见背流口。','归涂灯有了新的去处。夜渡从此认那一星暖色。'),
+      ], '', {gap:24, after:['snailKiln','public']}),
+  ],
+  [
+    secretTrailEntry('salt', '雪封盐账', 'iceLedger', secretRoad,
+      '霜夜，有人把药盐短少栽给十九岁的抄账学徒宋未晞。盐票盖着红印，船账却记载那一班渡船被冻在北汊。',
+      [
+        secretChoice('mirror','拓一份底印','买纸留下原票的纹理。','你把印拓在纸背。未晞指出，旧印缺一角，票上的印却四角齐全。',{stones:2}),
+        secretChoice('testify','担保未晞，暂缓处分','用自己在渡口的一份信誉作保。','未晞没被逐出柜房。她把最后一张船牌缝进旧衣，约你待化雪再看。',{favor:1}),
+        secretChoice('believe','照红印作证','依现有凭证作答。','未晞离开药柜。临去时她在台阶上放了只旧印匣，没有讨回清白。'),
+      ], '一枚印能翻面，两份账却未必相认。去北汊找船牌。', {minAge:25, experience:8}),
+    secretTrailEntry('saltWake', '冰上倒印', 'iceLedger', secretMountain,
+      ({records}) => records.salt.choice === 'believe'
+        ? '你在北汊找到未晞委托渔家晾出的旧船牌。角落有一道新刻的印痕，四角俱全；船板上老刻痕则缺一角。'
+        : '雪水从盐仓后渗进冻汊。旧船牌浮出冰面，四角齐全的木戳压在私仓麻袋上；船牌上的官印偏缺一角。',
+      [
+        secretChoice('trace','找压痕的原主','从北汊到盐仓，反着对一遍印。','双印并排，私仓戳终于认得出。未晞请你带她一同回柜，亲手翻页。'),
+        secretChoice('hurry','先送药盐过江','付路钱搭渡，为等药的人争一程。','盐渡过去了，旧账仍封存。你将双印留在未晞能找到的窗台。',{stones:2}),
+      ], '盐已经过江，谁能亲手翻这本账，还未写定。', {gap:36}),
+    secretTrailEntry('saltVerdict', '借霜还名', 'iceLedger', secretRoad,
+      '柜房的霜映出一正一倒两枚印。短盐一事可当众复核。未晞把苦练的字留在最后一页，说请你决定，谁去读第一行。',
+      [
+        secretChoice('open','请未晞翻页，当众对印','留半日听她作证。','药盐退还，旧过销去。未晞截下不会融开的页角，托你以后遇见假印时照一照。',{
+          reward:'iceLedger', needs:['saltWake','trace']}),
+        secretChoice('verify','去北汊补查印主','有账有票，还缺私仓用印的凭据。','未晞把未签的纸交给你，下次找到印主再开账。',{
+          missing:['saltWake','trace'], revisit:'saltWake'}),
+        secretChoice('quiet','只把原账送回她手里','账房自此由她接管，她可以自行决定如何追究。','未晞焚去了那张伪票。后来的盐账每册都有两名验印人。',{sand:3}),
+      ], '', {gap:12}),
+  ],
+  [
+    secretTrailEntry('bridgePeg', '桥底空榫', 'bridgeCrab', secretCombat,
+      '山洪后，桥上压着石灰记号，底下却响着空木声。二十四岁的石匠晏桥想过完这一趟货再修，石缝里伸出半只硬螯。',
+      [
+        secretChoice('brace','垫自己的硬木撑桥','两枚灵石买木，让人先下桥。','石螯扣住硬木，好像替晏桥按住另一只手。你画下它扣紧的位置。',{stones:2}),
+        secretChoice('rope','封住桥，拉一道岸绳','货在岸上过夜，明早从浅滩绕道。','桥上没人。水来时，你听见石螯自桥心扣住两岸。'),
+      ], '记住空榫的两声响。下一次进山或斗法后，听第二声从哪来。', {minAge:44, experience:18, sky:true}),
+    secretTrailEntry('bridgeStep', '旧桥认足音', 'bridgeCrab', secretCombat,
+      ({months,records}) => (months - records.bridgePeg.month >= 96 ? '多年过去，换了石墩，桥还认得你的脚步。' : '你再踏上木桥，第二声叩在对岸。') +
+        '桥心的旧榫随雷声退了一寸，石蟹只在雷落后的那一息才扣紧。',
+      [
+        secretChoice('second','记雷后第二响','在石蟹松钳前把旧榫塞回去。','你听懂了石蟹的守法：挡过头击，还须留手给追来的那一下。'),
+        secretChoice('first','在第一声时抽榫','先把桥面的断木换下。','第一阵雷荡开新榫，石蟹却把真正的断处扣住。你欠它一根能吃力的榫。'),
+      ], '桥还留着一处空榫。雷过之后再去看。', {gap:96}),
+    secretTrailEntry('bridgeRest', '一桥两岸', 'bridgeCrab', secretMountain,
+      ({months,records}) => (months - records.bridgePeg.month >= 360 ? '晏家的后人' : '晏桥') +
+        '在桥墩补刻了一道水线。石蟹从老榫里褪出一只壳螯。' + (records.bridgeStep.choice === 'first' ? '断榫仍压着桥脚，得先换一根。' : '你按第二声的节拍推榫，桥脚让出了一线。'),
+      [
+        secretChoice('stay','把空螯嵌在断榫外','石蟹的旧壳留作下一代的护桥记号。','过桥人从此先叩两声才牵马。晏家在榫口给你留了题名的位置。',{sand:3}),
+        secretChoice('replace','补榫，收下空螯','待桥安稳，再从水线上取下它。','晏家把这一次修桥记在水线上。空螯带着桥石的温度，替你记住雷后的那一息。',{
+          cost: records => records.bridgeStep.choice === 'first' ? 3 : 0, reward:'bridgeCrab'}),
+        secretChoice('relisten','再听一次桥声','去掉枯木，等两岸各回一声。','你把空螯按回旧榫，回头从对岸再听一遍。',{
+          missing:['bridgeStep','second'], revisit:'bridgeStep'}),
+      ], '', {gap:12}),
+  ],
+];
+
+const secretVignettes = [
+  secretTrailEntry('bellFog','雾里数铃','iceLedger', ['retreat','hills','battle'],
+    '雾深得看不见渡灯。船上每三声铃后便有两声回铃，今夜却在第二声就有回应。',
+    [
+      secretChoice('answer','等第三声再答','先数清船铃，免得把人引进暗汊。','船离开暗汊后，众人才发现早响的铃是崖上的回声。',{favorGain:1}),
+      secretChoice('lamp','提灯照浅滩','把一盏灯挂在能看见礁石的地方。','雾散后有人送来磨去锋口的灯钩，你将它熔作铭砂。',{sand:1}),
+    ], ''),
+  secretTrailEntry('richMud','药畦泥哨','bridgeCrab', secretRoad,
+    '两株新苗在涨水前低低作响。孩子们把根下的泥孔当哨孔，陆蒲留下两截苇管，问要给谁留。',
+    [
+      secretChoice('drain','通苇管给药畦泄水','白忙一季也得先护苗。','下次大水前，陆蒲带药童照你的法子多开了两道孔。',{favorGain:1}),
+      secretChoice('whistle','烧成泥哨交给巡田人','哨响两声便唤人来搬药苗。','此后药谷只在水上第一股浑色时吹哨。',{sand:1}),
+    ], ''),
+  secretTrailEntry('paperRain','雨中倒笔','iceLedger', secretMountain,
+    '倒在山亭的碑，干的一面空空，雨面反倒有字。一张纸只能拓一面。',
+    [
+      secretChoice('wet','拓湿面','在亭里等雨停，晾干这一页。','雨痕写的是避山洪的退路，猎人后来照此换了路。',{sand:2}),
+      secretChoice('dry','垫纸抬碑','借两枚灵石给路人买杠木。','碑底写着旧亭守夜人名。新亭沿用这份名字。',{stones:2,favorGain:2}),
+    ], '', {minAge:24}),
+  secretTrailEntry('sparringTea','半盏冷茶','snailLamp', secretCombat,
+    '战后收阵，茶摊只剩半盏冷茶。小掌柜说，上一位受伤的修士一文也没欠，只托人记下那记伤他的招。',
+    [
+      secretChoice('share','给茶添热水，帮他画破绽','用阵脚说明重击来自哪一息。','摊上多了一张画着周天格的茶单。后人学会在重击前留气。',{sand:2}),
+      secretChoice('cup','洗净茶盏还回去','把那位客人的茶钱留给下一位。','茶摊留出一张空椅，给每位收阵后腿脚发软的人。',{favorGain:2}),
+    ], '', {minAge:38}),
+  secretTrailEntry('skyFerry','天门的旧船钉','bridgeCrab', ['battle','retreat','river'],
+    '上清苇洲的泊船处，高悬着一枚下界船钉。持灯童子说，抬眼只见星，低头却能看见当年的渡口。',
+    [
+      secretChoice('yuan','把船钉钉回渡桩','请童子记下下界渡船的名字。','引路簿自此在雁回渡下留一页空白，给后来飞上来的人写。',{favorGain:3}),
+      secretChoice('ring','留钉作钟舌','每逢人间涨水，愿这一钟能响。','钟声沿松根落下，惊起下界旧汀一群青雀。',{sand:4}),
+    ], '', {ascended:true}),
+];
+
+const secretGroups = [...secretStories, ...secretVignettes.map(event => [event])];
+const secretEntries = new Map(secretGroups.flat().map(event => [event.id,event]));
+const matchesSecretChoice = (records, condition) => !condition || records[condition[0]]?.choice === condition[1];
+const secretChoicesFor = (event, records) => event.choices.filter(choice => !choice.needs || matchesSecretChoice(records,choice.needs))
+  .filter(choice => !choice.missing || !matchesSecretChoice(records,choice.missing));
+const freshSecrets = () => ({ steps:0, pending:null, records:{}, holds:{}, equipped:null });
+const secretsAvailable = campaign => campaign.board.length >= 4 &&
+  Boolean(campaign.done.toad || campaign.foundation || campaign.journey || (campaign.done.guard && campaign.months >= 120));
+
+function secretEligible(campaign, event) {
+  if (event.ascended) return Object.keys(campaign.sky?.lineages ?? {}).length > 0;
+  return campaign.months >= ((event.minAge ?? 16) - 16) * 12 ||
+    (campaign.secrets?.steps ?? 0) >= (event.experience ?? Infinity) || Boolean(event.sky && campaign.journey?.skyward);
+}
+
+export function keepsakeIds(campaign) {
+  return Object.values(campaign.secrets?.records ?? {}).flatMap(record => record.reward ? [record.reward] : []);
+}
+
+export function restoreSecrets(campaign) {
+  const old = campaign.secrets;
+  const state = freshSecrets();
+  const count = (value, limit) => Number.isInteger(value) && value >= 0 && value <= limit ? value : 0;
+  state.steps = count(old?.steps, 1_000_000);
+  for (const group of secretGroups) for (const event of group) {
+    if (!matchesSecretChoice(state.records,event.after)) break;
+    const record = old?.records?.[event.id];
+    const choice = secretChoicesFor(event,state.records).find(option => option.id === record?.choice && !option.revisit);
+    const hold = count(old?.holds?.[event.id], state.steps + 3);
+    if (hold) state.holds[event.id] = hold;
+    if (!choice) {
+      if (event.id === old?.pending) state.pending = event.id;
+      break;
+    }
+    state.records[event.id] = {
+      choice:choice.id, month:count(record.month, campaign.months), step:count(record.step, state.steps),
+      ...(choice.reward ? {reward:choice.reward} : {}),
+    };
+  }
+  campaign.secrets = state;
+  if (keepsakeIds(campaign).includes(old?.equipped)) state.equipped = old.equipped;
+}
+
+export function secretEvent(campaign) {
+  const state = campaign.secrets;
+  const event = secretEntries.get(state?.pending);
+  if (!event || !secretsAvailable(campaign)) return null;
+  const context = {months:campaign.months, records:state.records};
+  return {
+    ...event, text:typeof event.text === 'function' ? event.text(context) : event.text,
+    choices:secretChoicesFor(event,state.records).map(choice => {
+      const stones = choice.cost?.(state.records) ?? choice.stones ?? 0;
+      return {...choice, stones, affordable:campaign.stones >= stones && campaign.favor >= (choice.favor ?? 0)};
+    }),
+  };
+}
+
+export function secretHint(campaign) {
+  const state = campaign.secrets;
+  if (!secretsAvailable(campaign) || !state) return '';
+  const held = Object.keys(state.holds).find(id => !state.records[id]);
+  if (held) return '暂别的缘分仍在。再走几程，也会遇见。';
+  return secretStories.map(group => group.filter(event => state.records[event.id]).at(-1))
+    .filter(event => event?.hint && (!state.records.snailKiln || event.id !== 'snailKiln' || state.records.snailKiln.choice === 'public')).sort((a,b) => state.records[b.id].step - state.records[a.id].step)[0]?.hint ?? '';
+}
+
+function encounterStep(campaign, route, hash) {
+  if (!secretsAvailable(campaign)) return null;
+  const state = campaign.secrets ??= freshSecrets();
+  state.steps = Math.min(1_000_000, state.steps + 1);
+  if (state.pending) return null;
+  const seed = campaign.growth?.seed ?? 'old-ferry';
+  const cycle = hash(seed + '/encounter-month') % 2 + 2;
+  const pool = [];
+  for (const group of secretGroups) {
+    const next = group.findIndex(event => !state.records[event.id]);
+    if (next < 0) continue;
+    const event = group[next];
+    if (!matchesSecretChoice(state.records,event.after) || !secretEligible(campaign,event) || (state.holds[event.id] ?? 0) > state.steps) continue;
+    const previous = next ? state.records[group[next - 1].id] : null;
+    const travelled = previous ? state.steps - previous.step : state.steps;
+    const due = campaign.months - (previous?.month ?? 0) >= (event.gap ?? 0);
+    const matching = event.routes.includes(route);
+    if (previous) {
+      if (travelled < 1 || (!due && travelled < cycle + 2) || (!matching && travelled < 2)) continue;
+    } else if (!event.ascended && !(campaign.journey && state.steps === 1) &&
+        (state.steps < cycle || !matching && state.steps < cycle + 1)) continue;
+    const recent = Object.values(state.records).some(record => record.step === state.steps - 1);
+    if (!previous && !event.ascended && recent) continue;
+    const weight = hash(seed + '/' + state.steps + '/' + event.id) % 100;
+    const overdue = previous && travelled >= cycle + 3;
+    pool.push({event, priority:weight + (overdue ? 100 : previous ? 27 : 0) +
+      (matching ? 23 : 0) + (event.ascended ? 50 : 0)});
+  }
+  pool.sort((a,b) => b.priority - a.priority);
+  const event = pool[0]?.event;
+  if (event) state.pending = event.id;
+  return event;
+}
+
+function takeSecret(campaign, id, option) {
+  const event = secretEvent(campaign);
+  if (event?.id !== id) return null;
+  const state = campaign.secrets;
+  if (option === 'defer') {
+    state.holds[id] = state.steps + 3;
+    state.pending = null;
+    return { note:'你在路口留了个记号，隔几程再来。' };
+  }
+  const choice = event.choices.find(entry => entry.id === option && entry.affordable);
+  if (!choice) return null;
+  state.pending = null;
+  delete state.holds[id];
+  if (choice.revisit) {
+    delete state.records[choice.revisit];
+    state.holds[choice.revisit] = state.steps + 2;
+    return choice;
+  }
+  state.records[id] = {
+    choice:option, month:campaign.months, step:state.steps, ...(choice.reward ? {reward:choice.reward} : {}),
+  };
+  campaign.stones -= choice.stones;
+  campaign.favor += (choice.favorGain ?? 0) - (choice.favor ?? 0);
+  return choice;
+}
+
+export function equipKeepsake(campaign, id) {
+  if (!campaign.secrets || id !== null && !keepsakeIds(campaign).includes(id)) return false;
+  campaign.secrets.equipped = id;
+  return true;
+}
+
 const TRAILS = [
   { id: 'first', title: '渡头磨剑石', text: '阿芦翻出师父寄存的一方砺石，又找来一束能让幼蜂壮翅的苇丝。她想用你的心意补一盏河灯。',
     choices: [
@@ -2274,7 +2574,7 @@ const TRAILS = [
       { id: 'flag', name: '以三份贡献换旗布', favor: 3, gear: ['flag'], study: ['stone', 1] },
       { id: 'listen', name: '留下听桥，抄图回洞', study: ['stone', 2], sand: 2 },
     ] },
-  { id: 'echo', title: '一束苇丝的回信', text: '阿芦取出你十六岁给蜂箱织过的苇丝。当年河灯旁那群野蜂已经换了几代，后人把蜂纹铸在铃舌上。',
+  { id: 'echo', title: '一束苇丝的回信', text: '渡口留存着你为蜂箱织的苇丝。河灯旁那群野蜂已换了几代，照管蜂箱的人把蜂纹铸在铃舌上。',
     choices: [
       { id: 'bell', name: '收下祖传蜂纹铃', gear: ['bell', 'return'], study: ['swarm', 2] },
       { id: 'share', name: '把铃留给渡口药童', study: ['swarm', 3], sand: 3 },
@@ -2473,6 +2773,23 @@ function considerEncounter(campaign, route, from) {
   }
 }
 
+function considerSecret(campaign, route) {
+  const event = encounterStep(campaign, route, seedHash);
+  if (event) chronicle(campaign, '路过「' + event.title + '」，可改日拜访。');
+}
+
+export function resolveSecret(campaign, id, choice) {
+  const selected = takeSecret(campaign,id,choice);
+  if (!selected) return null;
+  if (selected.sand) sand(campaign,selected.sand);
+  if (selected.reward) {
+    const item = KEEPSAKES[selected.reward];
+    for (const gear of item.gear) if (!campaign.inventory[gear]) addRelic(campaign,gear);
+    chronicle(campaign, selected.note + '结得奇珍「' + item.name + '」。');
+  } else chronicle(campaign,selected.note);
+  return selected;
+}
+
 export function resolveEncounter(campaign, id, choice) {
   const event = encounterNow(campaign);
   const option = event?.id === id && event.choices.find(entry => entry.id === choice);
@@ -2604,6 +2921,7 @@ export function advanceTime(campaign, months, training = true) {
     if (study) news.unshift(study + '。');
     considerEncounter(campaign, 'retreat', from);
   }
+  if (training && (months || campaign.journey)) considerSecret(campaign,'retreat');
   return news;
 }
 
@@ -2703,7 +3021,11 @@ export function settleBattle(campaign, battle) {
       (campaign.progression && isOpening(battle.id))) return '';
   if (battle.settled) return '';
   const id = battle.id;
-  if (SKY_ARENAS[id]) return settleSkyBattle(campaign, battle);
+  if (SKY_ARENAS[id]) {
+    const reward = settleSkyBattle(campaign,battle);
+    if (battle.settled) considerSecret(campaign,'battle');
+    return reward;
+  }
   if (LATE_ARENAS[id] && !canBattle(campaign, id)) return '';
   if (RIFT_ARENAS[id] && (!battle.riftTicket || battle.riftTicket !== riftTicket(campaign, id))) return '';
   battle.settled = true;
@@ -2713,7 +3035,12 @@ export function settleBattle(campaign, battle) {
     campaign.inventory[item] = Math.max(0, (campaign.inventory[item] || 0) - 1);
     if (!campaign.inventory[item]) campaign.board = campaign.board.map(id => id === item ? null : id);
   }
-  if (RIFT_ARENAS[id]) return settleRift(campaign, battle);
+  if (RIFT_ARENAS[id]) {
+    const message = settleRift(campaign,battle);
+    considerSecret(campaign,'battle');
+    return message;
+  }
+  if (id !== 'toad' || campaign.done.toad) considerSecret(campaign,'battle');
   if (id === 'lesson') {
     campaign.done.lesson = true;
     campaign.stones += 3;
@@ -2757,6 +3084,7 @@ export function settleBattle(campaign, battle) {
   }
   if (!campaign.done[id]) {
     campaign.done[id] = true;
+    if (id === 'toad') considerSecret(campaign,'battle');
     const box = grantCache(campaign, LATE_ARENAS[id]?.style === 'spirit' || LATE_ARENAS[id]?.style === 'void' ? 'sky' : 'reed');
     if (Object.hasOwn(POISON_ARENAS, id)) {
       campaign.stones += 5;
@@ -2797,6 +3125,7 @@ export function travel(campaign, route) {
     addRelic(campaign, 'tide');
     chronicle(campaign, '用灵髓省下的时间赶上护送小会，得归潮剑。');
     considerEncounter(campaign, route, from);
+    considerSecret(campaign,route);
     return '赶上护送小会，得五石与归潮剑。';
   }
   const river = route === 'river';
@@ -2806,6 +3135,7 @@ export function travel(campaign, route) {
   campaign.favor += river ? 1 : 2;
   chronicle(campaign, river ? (extra ? '阿芦载你走旧水路，带回额外两石。' : '沿芦岸采药，稳稳回到渡口。') : '入山循废窑旧路，替陆蒲找齐材料。');
   considerEncounter(campaign, route, from);
+  considerSecret(campaign,route);
   return river ? '得' + (2 + extra) + '石与一份贡献。' : '得四石与两份贡献。';
 }
 
@@ -3738,17 +4068,45 @@ export function newTreasureTrial() {
   return campaign;
 }
 
+export function newSecretTrial() {
+  const campaign = newTreasureTrial();
+  campaign.growth.seed = 'quiet-shoal';
+  campaign.months = 24;
+  campaign.done.toad = true;
+  campaign.inventory = { ...campaign.inventory, venom:1, ember:1, frost:1, brace:1 };
+  campaign.board = [null, null, 'venom', 'ember'];
+  for (let trip = 0; trip < 3; trip++) travel(campaign,'river');
+  return campaign;
+}
+
 export function restoreBattleTreasure(snapshot) {
   if (!snapshot) return null;
   const relics = Array.isArray(snapshot.relics) ? [...new Set(snapshot.relics.filter(id => Object.hasOwn(TREASURES,id)))].slice(0,2) : [];
   const pet = Object.hasOwn(PETS,snapshot.pet) ? snapshot.pet : null;
-  return relics.length || pet ? { relics, pet, rank:pet ? bounded(snapshot.rank, 2) : 0 } : null;
+  const keepsake = Object.hasOwn(KEEPSAKES,snapshot.keepsake) ? snapshot.keepsake : null;
+  return relics.length || pet || keepsake ? { relics, pet, rank:pet ? bounded(snapshot.rank, 2) : 0,
+    ...(keepsake ? {keepsake} : {}) } : null;
 }
 
 function treasureSnapshot(campaign) {
   const state = campaign.treasure;
-  return state ? restoreBattleTreasure({ relics:state.equipped.slice(0, treasureSlots(campaign)).filter(id => state.owned[id]),
-    pet:Object.hasOwn(state.pets,state.active) ? state.active : null, rank:state.pets[state.active] }) : null;
+  const equipped = campaign.secrets?.equipped;
+  return restoreBattleTreasure({
+    relics:state?.equipped.slice(0, treasureSlots(campaign)).filter(id => state.owned[id]),
+    pet:state?.active, rank:state?.pets[state?.active], keepsake:keepsakeIds(campaign).includes(equipped) ? equipped : null,
+  });
+}
+
+function keepsakeEffect(battle, slot, timing, amount, text) {
+  const treasureId = battle.treasure.keepsake;
+  log(battle,'realm','you',KEEPSAKES[treasureId].name + ' · ' + text,
+    { power:'trinket', treasureId, slot, timing, amount });
+}
+
+function rekindlePoison(battle, slot) {
+  if (battle.you.hp <= 0 || battle.foe.hp <= 0) return;
+  poisonTarget(battle,'you',slot,'venom',1);
+  keepsakeEffect(battle,slot,'poison',1,'余烬回落，补一层毒。');
 }
 
 function trinket(battle, id) {
@@ -4231,6 +4589,8 @@ export function validateAction(state, playerId, action) {
     case 'battle': return canBattle(campaign, action.id, action.practice);
     case 'choice': return Object.hasOwn(CHOICES, action.event) && pendingChoice(campaign) === action.event;
     case 'encounter': return encounterNow(campaign)?.id === action.id;
+    case 'secret': return secretEvent(campaign)?.id === action.id;
+    case 'keepsake': return action.id === null || keepsakeIds(campaign).includes(action.id);
     case 'refine': return Boolean(previewRefine(campaign, action.id, action.replace)?.affordable);
     case 'study': return growthAvailable(campaign) && Object.hasOwn(STUDIES, action.path);
     case 'advance': return Boolean(campaign.choice.essence) && Number.isInteger(action.months) && action.months > 0 && action.months <= 120;
@@ -4284,6 +4644,8 @@ export function applyAction(state, playerId, action) {
       break;
     case 'choice': makeChoice(campaign, action.event, action.option); break;
     case 'encounter': resolveEncounter(campaign, action.id, action.option); break;
+    case 'secret': resolveSecret(campaign, action.id, action.option); break;
+    case 'keepsake': equipKeepsake(campaign, action.id); break;
     case 'refine': refineRelic(campaign, action.id, action.replace); break;
     case 'study': selectStudy(campaign, action.path, action.branch); break;
     case 'advance': advanceTime(campaign, action.months); break;
@@ -4343,6 +4705,7 @@ export function viewFor(state) {
     phase: state.campaign.conclusion && !state.campaign.journey ? 'ending' : state.battle?.phase || 'ready',
     realm: state.campaign.journey?.rank ?? null,
     ...(state.campaign.sky ? { ordeal: state.campaign.sky.leg, ascended: Object.keys(state.campaign.sky.lineages) } : {}),
+    ...(secretEvent(state.campaign) ? { encounter:secretEvent(state.campaign).id } : {}),
     age: age(state.campaign), cultivation: Math.floor(state.campaign.cultivation), foundation: state.campaign.foundation,
     medicine: state.campaign.medicine, choice: state.campaign.choice, victories: state.campaign.done,
     battle: state.battle && { id: state.battle.id, turn: state.battle.turn, result: state.battle.phase, enemyHp: state.battle.foe.hp },
