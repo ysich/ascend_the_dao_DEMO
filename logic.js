@@ -349,7 +349,7 @@ export function restoreTide(campaign) {
     memory:Object.hasOwn(TIDE_COMPANIONS, prior.memory) ? prior.memory : null,
     run:run && Object.hasOwn(rounds, run.id) && ['pick','cross','rest','second','done'].includes(run.step) &&
       (run.step === 'pick' || Object.hasOwn(TIDE_COMPANIONS,run.ally)) ?
-      {id:run.id, step:run.step, ally:run.ally ?? null, linked:run.linked === true, shelved:run.shelved === true, board:Array.isArray(run.board) ? run.board : null, reward:run.reward === true} : null,
+      {id:run.id, step:run.step, ally:run.ally ?? null, linked:run.linked === true, shelved:run.shelved === true && ['cross','rest','second'].includes(run.step), board:Array.isArray(run.board) ? run.board : null, reward:run.reward === true} : null,
   };
   queueTide(campaign);
   return campaign.tide;
@@ -384,12 +384,16 @@ function candidates(campaign) {
   const seasonal = repeat.slice().sort((a,b) => tide.offered.indexOf(a) - tide.offered.indexOf(b));
   const next = isUpper(campaign) ? ['return',...natural] : campaign.journey && !tide.completed ? ['switch',...natural] : natural;
   return [...new Set([...next.filter(id => !tide.offered.includes(id)), ...seasonal])]
-    .filter(id => available(campaign,id));
+    .filter(id => eligibleTideOffer(campaign,id));
+}
+
+function eligibleTideOffer(campaign, id) {
+  return Object.hasOwn(named,id) && id !== campaign.tide.run?.id && available(campaign,id);
 }
 
 function queueTide(campaign) {
   const tide = campaign.tide;
-  if (tide.run || tide.beats < tide.after) return;
+  if ((tide.run && !tide.run.shelved) || tide.beats < tide.after) return;
   const recent = tide.recent;
   const last = recent.at(-1);
   const pair = recent.slice(-2);
@@ -406,10 +410,10 @@ function queueTide(campaign) {
     pair.length === 2 && pair.every(row => row.result !== 'win') ? 'shelter' :
     three.length === 3 && three.every(row => row.board === last.board || row.id === last.id) ? 'switch' :
     three.length === 3 && three.every(row => row.easy) && available(campaign,'surge') ? 'surge' : '';
-  const interrupt = signal && (signal !== tide.lastSignal || signal === 'shelter' && tide.beats - tide.signalAt >= 4) &&
+  const interrupt = signal && eligibleTideOffer(campaign,signal) && (signal !== tide.lastSignal || signal === 'shelter' && tide.beats - tide.signalAt >= 4) &&
     tide.auto?.id !== signal;
   if (!signal) tide.lastSignal = '';
-  if (!interrupt && tide.auto && tide.auto.until > tide.beats && available(campaign,tide.auto.id)) return;
+  if (!interrupt && tide.auto && tide.auto.until > tide.beats && eligibleTideOffer(campaign,tide.auto.id)) return;
   const pool = candidates(campaign);
   const id = interrupt ? signal : pool.find(entry => !tide.shifted.includes(entry) && entry !== tide.auto?.id) ?? pool[0];
   if (!id) return;
@@ -426,38 +430,51 @@ export function tideOffer(campaign, manual = false) {
   const tide = campaign.tide ?? restoreTide(campaign);
   const context = id => id === 'first' && tide.seedlings === 1 ?
     {line:'幸存的药苗旁漂来一枚湿灯芯。许照水、陆蒲都在汀上，先去接谁？'} : {};
-  if (tide.run) return manual || !tide.run.shelved ?
-    {id:tide.run.id, ...rounds[tide.run.id], ...context(tide.run.id), active:true} : null;
-  const next = [...new Set([...candidates(campaign), ...natural.filter(id => available(campaign,id))])];
+  if (tide.run && !tide.run.shelved) {
+    return {id:tide.run.id, ...rounds[tide.run.id], ...context(tide.run.id), active:true};
+  }
+  const auto = eligibleTideOffer(campaign,tide.auto?.id) ? tide.auto.id : null;
+  const next = [...new Set([...candidates(campaign), ...natural.filter(id => eligibleTideOffer(campaign,id))])];
   const last = next.indexOf(tide.shifted.at(-1));
-  const id = manual ? (tide.auto && !tide.shifted.includes(tide.auto.id) && tide.auto.id ||
+  const id = manual ? (auto && !tide.shifted.includes(auto) && auto ||
     next.find(entry => !tide.shifted.includes(entry)) || next[(last + 1) % next.length]) :
-    tide.beats >= tide.after && tide.auto && available(campaign,tide.auto.id) ? tide.auto.id : null;
+    tide.beats >= tide.after ? auto : null;
   return id ? {id, ...named[id], ...context(id), discovery:Object.hasOwn(introductions,id)} : null;
+}
+
+function quietTide(tide) {
+  tide.after = tide.beats + 2;
+  tide.auto = null;
+}
+
+export function shelveTide(campaign) {
+  const tide = campaign.tide;
+  if (!tide?.run || tide.run.shelved) return;
+  tide.run.shelved = true;
+  quietTide(tide);
 }
 
 export function postponeTide(campaign, id, swap = false) {
   const tide = campaign.tide;
-  if (!tide || tide.run || !Object.hasOwn(named,id)) return;
+  if (!tide || (tide.run && !tide.run.shelved) || !Object.hasOwn(named,id)) return;
   tide.shifted = tide.shifted.filter(entry => entry !== id);
   tide.shifted.push(id);
-  if (!swap) {
-    tide.after = tide.beats + 2;
-    tide.auto = null;
-  }
+  if (!swap) quietTide(tide);
 }
 
-export function visitTide(campaign, id) {
+export function visitTide(campaign, id, replace = false) {
   const tide = campaign.tide ?? restoreTide(campaign);
-  if (!tide || !Object.hasOwn(named,id) || tide.run) return;
+  if (!tide || !eligibleTideOffer(campaign,id)) return false;
+  const outing = Object.hasOwn(rounds,id);
+  if (tide.run && (!tide.run.shelved || outing && !replace)) return false;
   if (!tide.seen.includes(id)) tide.seen.push(id);
   tide.offered = tide.offered.filter(entry => entry !== id).concat(id);
   tide.recent = [];
-  tide.auto = null;
   tide.lastSignal = '';
   tide.shifted = [];
-  tide.after = tide.beats + 2;
-  if (Object.hasOwn(rounds,id)) tide.run = {id, step:'pick', ally:null, board:null, reward:false};
+  quietTide(tide);
+  if (outing) tide.run = {id, step:'pick', ally:null, linked:false, shelved:false, board:null, reward:false};
+  return true;
 }
 
 export function tideArena(run) {
@@ -506,7 +523,7 @@ export function tideFormation(run, ageMonths = 0, id = tideArena(run)) {
 
 export function settleTide(campaign, ledger, battle) {
   const run = ledger?.run;
-  if (!run || battle.practice || battle.settled || battle.phase === 'playing' ||
+  if (!run || run.shelved || battle.practice || battle.settled || battle.phase === 'playing' ||
       !['cross','second'].includes(run.step) || battle.id !== tideArena(run) || battle.tideAlly !== run.ally) return '';
   battle.settled = true;
   if (battle.phase !== 'win') return '渡灯还在。换一格再来，或先回原行程。';

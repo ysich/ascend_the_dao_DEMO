@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newCampaign, replayBattle, runBattle, startBattle, settleBattle, settleTide, stepBattle, tideFormation,
-  postponeTide, restoreTide, tideArena, tideBattle, tideMemory, tideMilestone, tideOffer, visitTide } from '../logic.js';
+  postponeTide, restoreTide, shelveTide, tideArena, tideBattle, tideMemory, tideMilestone, tideOffer, visitTide } from '../logic.js';
 
 function sixSlots() {
   const campaign = newCampaign();
@@ -157,4 +157,60 @@ test('after discovery, repeatedly deferred late outings still rotate all four of
     tideMilestone(campaign,'rotation-second-' + i);
   }
   assert.equal(seen.size,4);
+});
+
+
+test('a paused outing leaves room for new offers and loses progress only on an explicit replacement', () => {
+  const campaign = sixSlots();
+  visitTide(campaign,'first');
+  Object.assign(campaign.tide.run,{step:'second', ally:'frost', linked:true, board:['twig',null,'brace','mirror','frost',null]});
+  record(campaign,'kiln','win');
+  shelveTide(campaign);
+  const old = structuredClone(campaign.tide.run);
+  const pauseUntil = campaign.tide.after;
+  assert.equal(pauseUntil,campaign.tide.beats + 2);
+  shelveTide(campaign);
+  assert.equal(campaign.tide.after,pauseUntil);
+  assert.equal(tideOffer(campaign),null);
+  assert.equal(tideOffer(campaign,true).id,'treasure');
+  record(campaign,'crane','loss');
+  assert.equal(tideOffer(campaign),null);
+  record(campaign,'crane','loss');
+  assert.equal(tideOffer(campaign).id,'shelter');
+  assert.equal(visitTide(campaign,'shelter'),false);
+  assert.deepEqual(campaign.tide.run,old);
+  postponeTide(campaign,'shelter');
+  assert.equal(tideOffer(campaign),null);
+  record(campaign,'rival','win');
+  assert.equal(tideOffer(campaign),null);
+  record(campaign,'rival','win');
+  assert.equal(tideOffer(campaign).id,'treasure');
+  assert.equal(visitTide(campaign,'treasure'),true);
+  assert.deepEqual(campaign.tide.run,old);
+  assert.equal(visitTide(campaign,'surge',true),true);
+  assert.equal(campaign.tide.run.id,'surge');
+  assert.equal(campaign.tide.run.step,'pick');
+});
+
+test('a stalled 7/5 ascended chronicle restores the invitation and the suspended loan independently', () => {
+  const campaign = sixSlots();
+  campaign.foundation = true;
+  campaign.sky = {lineages:{lamp:{}}};
+  campaign.tide = {beats:7, after:5, auto:null, completed:1, offered:['return','switch'],
+    recent:Array.from({length:4},() => ({id:'immortalLamp',board:'hive/drum',result:'win',easy:true})),
+    run:{id:'switch',step:'cross',ally:'frost',shelved:true,board:[null,'frost','twig',null,'vine','mirror']}};
+  const old = structuredClone(campaign.tide.run);
+  const restored = restoreTide(campaign);
+  assert.equal(restored.beats,7);
+  assert.equal(restored.after,5);
+  assert.ok(tideOffer(campaign));
+  assert.notEqual(tideOffer(campaign).id,'switch');
+  assert.deepEqual(restored.run,{...old,linked:false,reward:false});
+  const before = JSON.stringify(restored);
+  tideBattle(campaign,{id:'immortalLamp',practice:true,settled:true,phase:'win'});
+  assert.equal(JSON.stringify(restoreTide(campaign)),before);
+  const stale = startBattle(tideArena(old),tideFormation(old));
+  while (stale.phase === 'playing') stepBattle(stale);
+  assert.equal(stale.phase,'win');
+  assert.equal(settleTide(campaign,restored,stale),'');
 });

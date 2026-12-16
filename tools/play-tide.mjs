@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { newCampaign } from '../logic.js';
 import { createBrowserJourney } from './browser-journey.mjs';
 
 const [target, evidence, oldSave] = process.argv.slice(2);
@@ -80,11 +79,19 @@ async function mainJourney() {
   const game = await env.open(target,true);
   try {
     await mobile(game,320);
-    const campaign = newCampaign('test-save-e11854e');
-    Object.assign(campaign,{months:120,board:[null,'hive',null,'drum',null,null],done:{lesson:true,guard:true,toad:true},
-      choice:{essence:'feed',market:'pass'},inventory:{twig:1,hive:1,drum:1,vine:1,mirror:1,stone:1}});
-    await bindSave(game,{campaign,view:'world',tab:'story',encounter:'toad'});
-    await reload(game);
+    await game.click('new');
+    await game.click('prep','lesson');
+    await game.click('formation-skip');
+    await game.fight('win');
+    await game.click('opening-next');
+    await game.click('formation-skip');
+    await game.fight('win');
+    await game.click('opening-next');
+    await game.click('choice','essence.feed');
+    await game.click('prep','toad');
+    await game.click('formation-skip');
+    await game.fight('win');
+    await game.click('return',null,'#side ');
     await top(game,'retreat','next');
     assert.equal(await cue(game),'first');
     await top(game,'tide-visit','first');
@@ -119,7 +126,16 @@ async function mainJourney() {
     await game.click('return',null,'#side ');
     assert.equal((await saved(game)).campaign.tide.run.board,null);
     await game.click('tide-rest');
+    const linked = (await saved(game)).campaign.tide.run;
+    assert.equal(linked.linked,true);
+    await game.click('tide-exit');
     await reload(game);
+    await top(game,'retreat','next');
+    await top(game,'tide-resume');
+    assert.equal(await game.page.$(action('tide-visit')),null);
+    assert.deepEqual((await saved(game)).campaign.tide.run,{...linked,shelved:true});
+    await game.shot('主线-02-中途回行程');
+    await game.click('tide-resume');
     await game.click('tide-next');
     assert.equal((await game.state()).board[2],'brace');
     assert.equal((await game.state()).board[3],'mirror');
@@ -154,7 +170,7 @@ async function mainJourney() {
     assert.equal((await saved(game)).campaign.stones,successful.stones);
     await game.click('return',null,'#side ');
     await game.fit();
-    await game.shot('主线-02-归还原阵和器物');
+    await game.shot('主线-03-归还原阵和器物');
   } finally { await game.close(); }
 }
 
@@ -170,38 +186,113 @@ async function late() {
     await game.shot('飞升旧档-01-天水重逢');
     assert.equal(await cue(game),'return');
     await game.click('tide-visit','return');
-    await game.click('tide-exit');
-    assert.equal((await game.state()).tide.run,null);
-    await game.click('tide-find');
-    for (let attempt = 0; attempt < 10 && await cue(game) !== 'return'; attempt++) await game.click('tide-swap',await cue(game));
-    await game.click('tide-visit','return');
     await game.click('tide-ally','ember');
-    assert.equal((await game.state()).encounter,'tideBeacon');
     assert.match(await game.text('#resources'),/飞升/);
-    await game.click('tide-exit');
-    assert.equal((await game.state()).tide.run.shelved,true);
-    await game.click('tide-find');
-    await game.click('tide-visit','return');
     await game.fight('win');
     await game.click('tide-rest');
     await game.click('tide-next');
     assert.equal((await game.state()).encounter,'tideMirror');
     await game.fight('win');
-    await game.shot('飞升旧档-02-照破双浪');
     await game.click('tide-exit');
-    await game.click('tide-find');
-    assert.notEqual(await cue(game),'return');
-    for (let attempt = 0; attempt < 10 && await cue(game) !== 'surge'; attempt++) await game.click('tide-swap',await cue(game));
-    await game.click('tide-visit','surge');
+
+    async function lamp(win = true) {
+      await game.click('sky-prep','immortalLamp');
+      await game.click(win ? 'sky-recommend' : 'preset',win ? undefined : 'clear');
+      const post = await game.fight(win ? 'win' : undefined);
+      if (!win) assert.notEqual(post.phase,'win');
+      if (win) await top(game,'return');
+      await game.click('return',null,'#side ');
+    }
+
+    for (let i = 0; i < 3; i++) await lamp();
+    assert.equal(await cue(game),'switch');
+    await game.click('tide-visit','switch');
     await game.click('tide-ally','frost');
+    await game.click('slot',3);
+    await game.click('slot',5);
+    const board = (await game.state()).board;
+    await game.click('tide-exit');
+    const suspended = (await saved(game)).campaign.tide.run;
+    assert.deepEqual(suspended.board,board);
+    const pause = (await game.state()).tide;
+    assert.equal(pause.after,pause.beats + 2);
+    await lamp();
+    assert.equal(await game.page.$(action('tide-visit')),null);
+    await lamp();
+    const next = await cue(game);
+    assert.notEqual(next,'switch');
+    await top(game,'sky-prep','immortalLamp');
+    assert.equal((await game.page.$$('.tide-peek h3')).length,1);
+    assert.equal((await game.page.$$(action('tide-resume'))).length,1);
+    await game.shot('飞升旧档-02-两局后新信与续旧约',true);
+    await lamp();
+    await lamp();
+    const stalled = await saved(game);
+    const stalledTide = stalled.campaign.tide;
+    assert.equal(stalledTide.beats,7);
+    assert.equal(stalledTide.after,5);
+    assert.deepEqual(stalledTide.run,suspended);
+    assert.notEqual(await cue(game),'switch');
+    stalledTide.auto = null;
+    await bindSave(game,stalled);
+    await reload(game);
+    assert.notEqual(await cue(game),'switch');
+    assert.deepEqual((await saved(game)).campaign.tide.run,suspended);
+    await game.shot('飞升旧档-03-停转旧档恢复',true);
+    const deferred = await cue(game);
+    await game.click('tide-later',deferred);
+    await lamp();
+    assert.equal(await game.page.$(action('tide-visit')),null);
+    await lamp();
+    assert.notEqual(await cue(game),deferred);
+    assert.deepEqual((await saved(game)).campaign.tide.run,suspended);
+
+    for (let attempt = 0; attempt < 10 && await cue(game) !== 'treasure'; attempt++) {
+      await game.click('tide-swap',await cue(game));
+    }
+    await game.click('tide-visit','treasure');
+    await game.click('cache-open','welcome');
+    const skip = await game.page.$('#modal ' + action('cache-skip'));
+    if (skip) await game.click('cache-skip',null,'#modal ');
+    await game.page.waitForSelector('#modal ' + action('cache-claim'),{visible:true});
+    const gift = await game.page.$eval('#modal ' + action('cache-claim'),node => node.dataset.id);
+    await game.click('cache-claim',gift,'#modal ');
+    await game.click('close',null,'#modal ');
+    await game.click('tab','story');
+    assert.deepEqual((await saved(game)).campaign.tide.run,suspended);
+
+    await lamp(false);
+    assert.equal(await game.page.$(action('tide-visit')),null);
+    await lamp(false);
+    assert.equal(await cue(game),'shelter');
+    const beforeConfirm = await game.save();
+    await game.click('tide-visit','shelter');
+    assert.match(await game.text('#modal'),/许照水.*阵位和进度会清除/);
+    await game.fit();
+    await game.shot('飞升旧档-04-更换新约须确认');
+    await game.click('close',null,'#modal ');
+    assert.equal(await game.save(),beforeConfirm);
+
+    await game.click('tide-resume');
+    assert.deepEqual((await game.state()).board,board);
+    await game.fight('win');
+    await game.click('tide-rest');
+    await game.click('tide-next');
     assert.equal((await game.state()).encounter,'tideWeir');
     await game.fight('win');
-    await game.shot('飞升旧档-03-轮到逆流开堰');
+    const complete = (await saved(game)).campaign;
+    assert.equal(complete.tide.completed,2);
+    await reload(game);
+    assert.equal((await saved(game)).campaign.stones,complete.stones);
     await game.click('tide-exit');
-    await game.click('tide-find');
-    await game.click('tide-drop');
-    assert.notEqual(await cue(game),'surge');
-    assert.equal((await game.state()).tide.run,null);
+
+    await bindSave(game,JSON.parse(beforeConfirm));
+    await reload(game);
+    await game.click('tide-visit','shelter');
+    await game.click('tide-replace','shelter','#modal ');
+    assert.equal((await game.state()).tide.run.id,'shelter');
+    assert.equal((await game.state()).tide.run.step,'pick');
+    assert.equal((await game.state()).tide.completed,1);
     await game.fit();
   } finally { await game.close(); }
 }

@@ -17,9 +17,9 @@ import {
   restoreBattleTreasure, restoreTreasure, trainPet, treasureAvailable, treasureCost, treasureSlots,
   POISON_ARENAS, SCHOOL_DUELS, SCHOOL_PRESETS, newSchoolTrial, claimPoisonKit, battleStatus,
   ELEMENT_DUELS, ELEMENT_PRESETS, ELEMENT_EVENTS, claimElementKit, grantPartyReward, settleTide, tideFormation,
-  TIDE_ARENAS, TIDE_COMPANIONS, postponeTide, restoreTide, tideArena, tideBattle, tideBrief,
+  TIDE_ARENAS, TIDE_COMPANIONS, postponeTide, restoreTide, shelveTide, tideArena, tideBattle, tideBrief,
   tideEligible, tideMemory, tideMilestone, tideOffer, tideRecommended, visitTide,
-} from './logic.js?v=tide-1';
+} from './logic.js?v=tide-2';
 import { cacheArt, createScenery, encounterArt, treasureArt } from './art.js?v=tide-1';
 import { createSound } from './audio.js?v=tide-1';
 import { CONTACT, healthAt, scoreBeat } from './playback.js';
@@ -1206,25 +1206,56 @@ function highControls(formation, choices) {
       (imprint && !canMark ? '<p class="warning">把回响排到源器发动之后，或换一件已上阵的源器。</p>' : '') + '</fieldset>');
 }
 
-function tideNotice(atResult = false) {
-  if (trial || growthWalk || !tideEligible(campaign) || pendingChoice(campaign) || (atResult && encounter === 'toad')) return '';
-  const offer = tideOffer(campaign,tideManual);
-  if (!offer) return atResult ? '' : '<div class="tide-peek">' + actionButton('tide-find','去渡头找潮信',{kind:'quiet'}) + '</div>';
-  const copy = offer.active ? '舟还系着，随时接着走。' : offer.line;
-  return '<section class="tide-peek" aria-label="潮信"><div class="section-type">雁回渡 · 潮信</div><h3>' +
-    offer.name + '</h3><p>' + copy + '</p><div class="actions-row">' +
-    actionButton('tide-visit',offer.active ? '接着走' : offer.discovery ? '过去看看' : '赴潮',{id:offer.id,kind:'tag-button',arrow:true}) +
-    (offer.active ? actionButton('tide-shelve','稍后',{kind:'quiet'}) +
-      actionButton('tide-drop','放下此约，换一件',{kind:'quiet'}) : actionButton('tide-later','稍后',{id:offer.id,kind:'quiet'}) +
-      actionButton('tide-swap','换一件',{id:offer.id,kind:'quiet'})) + '</div></section>';
+function tideResumeLink() {
+  const run = tideRun();
+  const companion = TIDE_COMPANIONS[run?.ally];
+  return run?.shelved && companion ? actionButton('tide-resume','续旧约 · ' + companion.name,{kind:'quiet'}) : '';
 }
 
-function enterTide(id) {
-  if (trial || growthWalk || !['world','result'].includes(view)) return;
+function tideNotice(atResult = false) {
+  if (trial || growthWalk || !tideEligible(campaign)) return '';
+  const resume = tideResumeLink();
+  const pending = pendingChoice(campaign);
+  const offer = pending || atResult && encounter === 'toad' ? null : tideOffer(campaign,tideManual);
+  if (!offer || offer.active) {
+    if ((atResult || pending) && !resume) return '';
+    return '<div class="tide-peek">' + (atResult || pending ? '' :
+      actionButton('tide-find','去渡头找潮信',{kind:'quiet'})) + resume + '</div>';
+  }
+  return '<section class="tide-peek" aria-label="潮信"><div class="section-type">雁回渡 · 潮信</div><h3>' +
+    offer.name + '</h3><p>' + offer.line + '</p><div class="actions-row">' +
+    actionButton('tide-visit',offer.discovery ? '过去看看' : '赴潮',{id:offer.id,kind:'tag-button',arrow:true}) +
+    actionButton('tide-later','稍后',{id:offer.id,kind:'quiet'}) +
+    actionButton('tide-swap','换一件',{id:offer.id,kind:'quiet'}) + '</div>' +
+    (resume ? '<div class="actions-row">' + resume + '</div>' : '') + '</section>';
+}
+
+function canVisitTide() {
+  return !trial && !growthWalk && !localPlayback && ['world','result'].includes(view);
+}
+
+function resumeTide() {
+  const run = tideRun();
+  if (!canVisitTide() || !run?.shelved) return;
+  run.shelved = false;
+  if (run.step === 'rest') { show('tide','story'); scrollTop(); }
+  else prepareTide();
+}
+
+function enterTide(id, replace = false) {
+  if (!canVisitTide()) return;
   const offer = tideOffer(campaign,tideManual);
-  if (!offer || id !== offer.id) return;
-  if (!offer.active) visitTide(campaign,id);
-  else tideRun().shelved = false;
+  if (!offer || offer.active || id !== offer.id) return;
+  const old = tideRun();
+  if (old && !offer.discovery && !replace) {
+    openDialog('换赴「' + offer.name + '」？',
+      '<p>渡口一次只能保留一趟借阵。赴新约会放下与' + TIDE_COMPANIONS[old.ally].name + '的旧约，旧约的阵位和进度会清除。</p>',
+      actionButton('close','保留旧约',{kind:'primary'}) +
+      actionButton('tide-replace','放下旧约，赴新约',{id,kind:'quiet'}));
+    return;
+  }
+  if (!visitTide(campaign,id,replace)) return;
+  if (modal.open) modal.close();
   tideManual = false;
   if (offer.discovery) {
     if (id === 'party') {
@@ -1284,7 +1315,7 @@ function leaveTide() {
   if (run?.step === 'done' || run?.step === 'pick') {
     tideLedger().run = null;
     postponeTide(campaign,run.id);
-  } else if (run) run.shelved = true;
+  } else if (run) shelveTide(campaign);
   battle = null;
   encounter = 'lesson';
   practice = false;
@@ -1386,6 +1417,7 @@ function drawWorld() {
         actionButton('growth-walk', '雁回游历')) +
       actionButton('tab', '翻阅年谱', { id: 'journal', kind: 'quiet' }) + '</div>';
   } else side.innerHTML = worldSide();
+  if (tab === 'story') side.insertAdjacentHTML('beforeend',tideNotice());
   if (!pendingChoice(campaign)) {
     const activities = partyEntry() + encounterNotice() +
       (growthAvailable(campaign) && !campaign.growth.gift && (!ending || step) ?
@@ -1396,7 +1428,6 @@ function drawWorld() {
       (campaign.treasure?.boxes.welcome && !growthWalk && !campaign.treasure.pets.fox ?
         '<div class="treasure-entry"><div><strong>阿芦的渡口赠匣</strong><small>择一件宝具，白狐也愿同行。</small></div>' +
         actionButton('tab','去开箱',{id:'treasure',kind:'tag-button'}) + '</div>' : '');
-    if (tab === 'story') side.insertAdjacentHTML('beforeend',tideNotice());
     if (activities) side.insertAdjacentHTML('beforeend','<details class="world-side-activities"><summary>渡口旧事与试器</summary>' + activities + '</details>');
   }
   worldDock();
@@ -2007,8 +2038,8 @@ function drawBattle() {
     side.innerHTML = '<div class="section-type">战后复盘 · ' + arena.name + '</div><h2>' + resultTitle + '</h2><p class="verse">' +
       escapeText(formationRecap() || recap.text) + '</p>' + (!exercise && recap.advice ? '<p class="recap-advice">' + escapeText(recap.advice) + '</p>' : '') +
       primary + (help && !localPlayback && !trial && battle.settled && battle.phase !== 'win' &&
-        tideOffer(campaign)?.id === 'shelter' && !tideRun() ?
-        actionButton('tide-visit','去苇汀歇一息',{id:'shelter',kind:'tag-button'}) : '') +
+        tideOffer(campaign)?.id === 'shelter' ?
+        actionButton('tide-visit','去苇汀歇一息',{id:'shelter',kind:'tag-button'}) + tideResumeLink() : '') +
       (help || nextFirst ? '' : extras) +
       (canAdvance ? help ? '' : '<div class="result-notice">此处可立即换位重试，或继续开脉。</div>' :
         '<div class="result-notice">' + (frontierTrial() && resultReward ? escapeText(resultReward) : trial ? '此局独立结算' : battle.practice ? '推演记录 · 无资源消耗' : escapeText(resultReward)) + '</div>') +
@@ -3004,26 +3035,11 @@ function showSkyCeremony(id) {
 const commands = {
   'tide-trial': enterTideTrial,
   'tide-find'() { tideManual = true; draw(); focusAction('tide-visit'); },
-  'tide-later'(id) { postponeTide(campaign,id); tideManual = false; draw(); store(); focusAction('tide-find'); },
+  'tide-later'(id) { postponeTide(campaign,id); tideManual = false; draw(); store(); focusAction(view === 'result' ? 'tide-resume' : 'tide-find'); },
   'tide-swap'(id) { postponeTide(campaign,id,true); tideManual = true; draw(); store(); focusAction('tide-visit'); },
   'tide-visit': enterTide,
-  'tide-shelve'() {
-    if (tideRun()) tideRun().shelved = true;
-    tideManual = false;
-    draw();
-    store();
-    focusAction('tide-find');
-  },
-  'tide-drop'() {
-    const run = tideRun();
-    if (!run || !['world','result'].includes(view)) return;
-    tideLedger().run = null;
-    postponeTide(campaign,run.id,true);
-    tideManual = true;
-    draw();
-    store();
-    focusAction('tide-visit');
-  },
+  'tide-resume': resumeTide,
+  'tide-replace'(id) { if (modal.open) enterTide(id,true); },
   'tide-ally'(id) {
     const run = tideRun();
     if (view !== 'tide' || run?.step !== 'pick' || !Object.hasOwn(TIDE_COMPANIONS,id)) return;
