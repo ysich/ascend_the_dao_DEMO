@@ -33,7 +33,7 @@ export const PARTY_MODES = {
   still: { name:'常阵', text:'按各阵原有招式交手。' },
   dusk: { name:'暮潮', text:'第三息起，每三息潮水会卷走双方血最少的人 9 血，护体能挡。' },
   bells: { name:'双鸣', text:'敌方第一排每逢第四息抢先出手。' },
-  reserve: { name:'新客', text:'上一次赢得照影关的道友休席。换人再看同一阵。' },
+  reserve: { name:'新客', text:'初次赢得照影关的道友休席。换人再看同一阵。' },
 };
 export const PARTY_KITS = {
   sword: { name:'雷印接剑', board:['thunder','twig','mirror','vine'] },

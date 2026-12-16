@@ -135,6 +135,7 @@ try {
     await old.shot('00-上版主线',true);
   }
   const late = newSkyTrial('ascent');
+  late.conclusion = { title:'甲子潮旧约', text:'渡口有灯。', rival:'许照水来过。', foundation:true };
   late.sky.lineages.blade = { heritage:'seed', age:316 };
   late.done.openGate = true;
   late.months = 3600;
