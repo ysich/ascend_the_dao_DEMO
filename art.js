@@ -850,6 +850,8 @@ function person(ctx, x, y, scale, flip, variant, pose, time, recoil = 0, gesture
   if (gesture?.amount > .27) {
     if (gesture.kind === 'paper') {
       path(ctx, 'M3-16 23-17 25 12 6 12Z M8-9 18-10M10-5 16-7 13 8', '#e6c288', '#a54434', 2.1);
+    } else if (gesture.kind === 'frost') {
+      path(ctx, 'M1 2 32-8 41-6 35-1 4 6Z', '#dff4ee', '#234c68', 2.8);
     } else if (gesture.kind === 'venom') {
       path(ctx, 'M10-17H21L19-7Q33 9 19 15 3 14 8 3L14-7Z M10 5 22 6', '#44705b', '#243b34', 2.4);
     } else if (gesture.kind === 'thunder') {
@@ -1595,6 +1597,103 @@ function venomArt(ctx, origin, target, phase, effect, layers = 2) {
   ctx.restore();
 }
 
+function emberArt(ctx, origin, target, phase, kind) {
+  const travel = clamp(phase / CONTACT);
+  const after = clamp((phase - CONTACT) / (1 - CONTACT));
+  const impactOnly = kind === 'burnTick';
+  const burning = kind !== 'ember';
+  const direction = Math.sign(target.x - origin.x) || 1;
+  ctx.save();
+  ctx.translate(impactOnly ? target.x : mix(origin.x, target.x, travel ** 1.35),
+    (impactOnly ? target.y + 55 : mix(origin.y, target.y + 29, travel) - 47 * Math.sin(Math.PI * travel)) - after * 32);
+  ctx.scale(direction, 1);
+  ctx.globalAlpha = phase < CONTACT ? .55 + travel * .43 : 1 - after;
+  if (burning) {
+    ctx.rotate(after * 1.1);
+    path(ctx, 'M-69 23Q-87-14-38-52Q13-83 69-35Q49-55 21-38Q-30-19-15 15Q7 40 45 18Q20 63-32 53Z',
+      '#53294f', '#ca8099', 4);
+  }
+  for (let i = 0; i < 3; i++) {
+    ctx.save();
+    ctx.rotate((i - 1) * .38 + after * .16);
+    ctx.translate((i - 1) * 20 - 8, (i % 2) * 17);
+    path(ctx, 'M-68 17Q-32 25-18-23Q-5-52 38-31Q15-32 17-15Q39-38 63-13Q46-14 38 3Q8 41-68 17Z',
+      '#d45d35', '#693044', 5);
+    path(ctx, 'M-33 18Q-8 9-4-11Q2 4 31-13Q19 18-33 18Z', '#ffc879', '#fb9660', 2.5);
+    ctx.restore();
+  }
+  if (phase >= CONTACT) for (let i = 0; i < 11; i++) {
+    const angle = i * 2.4;
+    const spread = (40 + 116 * after) * (.64 + (i % 3) * .18);
+    oval(ctx, spread * Math.cos(angle), spread * Math.sin(angle) * .65, 9 - 4 * after, 3.5, i % 3 ? '#ed8d52' : '#ac6b94', angle);
+  }
+  ctx.restore();
+}
+
+function iceShard(ctx, x, y, scale, angle) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.scale(scale, scale);
+  path(ctx, 'M0-52 14-18 10 19-5 31-16 3Z', '#9bcad9', '#234c68', 4.5);
+  path(ctx, 'M0-44-5 11-5 26 6-14Z', '#ebf2df', null);
+  ctx.restore();
+}
+
+function frostShell(ctx, target, opening, alpha = 1) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  strokeArc(ctx, target.x, target.y + 87, 71 * opening, 14, .1, 6.1, '#4d7391', 4);
+  for (let i = 0; i < 7; i++) {
+    const lane = i - 3;
+    const x = lane * (16 + 5 * opening);
+    const height = (Math.abs(lane) > 1 ? 38 : 9) * opening;
+    iceShard(ctx, target.x + x, target.y + 79 - height, (.66 + i % 3 * .15) * opening, lane * .19);
+  }
+  ctx.restore();
+}
+
+function frostArt(ctx, origin, target, phase, kind) {
+  const travel = clamp(phase / CONTACT);
+  const after = clamp((phase - CONTACT) / (1 - CONTACT));
+  if (kind === 'frostBreak' || kind === 'burnGone') {
+    if (phase < CONTACT) return;
+    ctx.save();
+    ctx.globalAlpha = 1 - after;
+    for (let i = 0; i < 12; i++) {
+      const angle = i * 2.399;
+      const reach = (30 + after * 218) * (.64 + i % 4 * .12);
+      iceShard(ctx, target.x + Math.cos(angle) * reach, target.y + 31 + Math.sin(angle) * reach + after ** 2 * 32,
+        .46 + i % 3 * .18, angle + after * 4);
+    }
+    ctx.restore();
+  } else if (kind === 'frostStop') {
+    frostShell(ctx, { x:target.x, y:target.y - 12 }, .6 + .4 * travel, 1 - .72 * after);
+  } else if (phase < CONTACT) {
+    const x = mix(origin.x, target.x, travel);
+    const y = mix(origin.y, target.y + 15, travel);
+    const ribbon = 'M' + origin.x + ' ' + origin.y + ' Q' + mix(origin.x, x, .6) + ' ' + (y - 112 * travel) +
+      ' ' + x + ' ' + (y - 66 * Math.sin(Math.PI * travel));
+    ctx.save();
+    ctx.globalAlpha = .8;
+    path(ctx, ribbon, null, '#294d69', 12 * travel);
+    path(ctx, ribbon, null, '#d1f0ec', 5.5 * travel);
+    ctx.restore();
+    for (let i = 0; i < 4; i++) {
+      const t = clamp(travel - i * .09);
+      iceShard(ctx, mix(origin.x, target.x, t), mix(origin.y, target.y + 15, t) - 66 * Math.sin(Math.PI * t),
+        .43 + .30 * t - i * .065, Math.sign(target.x - origin.x) * 1.22);
+    }
+  } else if (kind === 'frostMark') {
+    frostShell(ctx, target, .45 + .55 * clamp(after * 4), 1 - after);
+  } else {
+    ctx.save();
+    ctx.globalAlpha = 1 - after;
+    iceShard(ctx, target.x, target.y, .8 - after * .5, 1.2);
+    ctx.restore();
+  }
+}
+
 function recoilArt(ctx, origin, target, phase) {
   if (phase <= 0 || phase >= 1) return;
   const t = clamp(phase / CONTACT);
@@ -1761,17 +1860,20 @@ export function createScenery(canvas, getFrame) {
     const weapon = {};
     const gestures = {};
     if (!reducedMotion.matches) for (const side of ['you','foe']) {
-      const strike = nextStrike(side, ['sigil', 'lightning', 'thorn', 'poisonBurst', 'recoil']);
+      const strike = nextStrike(side, ['sigil', 'lightning', 'thorn', 'poisonBurst', 'recoil', 'ember', 'frost']);
       const support = events.find(event => event.side === side && ['summon', 'recall', 'return', 'volts', 'sigil', 'poisonMark', 'cleanse', 'recoilReady'].includes(event.type));
       const active = strike?.hits[0]?.effect ?? support?.type;
       const kind = ({ sigil:'paper', lightning:'thunder', volts:'thunder', thorn:'venom', poisonMark:'venom', poisonBurst:'venom',
-        cleanse:'venom', summon:'summon', recall:'summon', return:'summon', recoil:'guard', recoilReady:'guard' })[active];
+        cleanse:'venom', ember:'venom', frost:'frost', summon:'summon', recall:'summon', return:'summon', recoil:'guard', recoilReady:'guard' })[active];
       const amount = strike ? actionArc(strike.phase) : actionArc(supportProgress);
       if (kind && amount > .1) {
         const effectPhase = strike?.phase ?? supportProgress;
-        const angle = ({ paper:-1.24, thunder:-1.81, venom:-.37, summon:-.79, guard:.05 })[kind] +
+        const angle = ({ paper:-1.24, thunder:-1.81, venom:-.37, frost:-.15, summon:-.79, guard:.05 })[kind] +
           (effectPhase >= CONTACT ? .27 : -.19);
         gestures[side] = { kind, angle, amount };
+      }
+      if (strikes.some(strike => strike.event?.type === 'frostStop' && strike.side === side)) {
+        gestures[side] = { kind:'locked', angle:-.98, amount:1 };
       }
     }
     const body = {
@@ -1837,6 +1939,24 @@ export function createScenery(canvas, getFrame) {
     if (battle) {
       if (battle.objective?.lamp != null) skyLantern(ctx, 569, front + 7, 1.25, battle.objective.lamp > 0);
       for (const side of ['you','foe']) {
+        if (battle.rules >= 11) {
+          const snapshot = battle.history?.at(-1)?.before?.[side];
+          const landed = strikes.filter(strike => strike.hits[0]?.side !== side && progress >= strike.at);
+          const mark = landed.find(strike => strike.elements?.some(event => event.type === 'frostMark'));
+          const broke = landed.some(strike => strike.elements?.some(event => ['frostBreak', 'frostThaw'].includes(event.type)));
+          if (!broke && (snapshot?.frost?.shell >= battle.turn || mark || progress === 1 && battle[side].frost?.shell >= battle.turn)) {
+            frostShell(ctx, body[side], mark && !reducedMotion.matches ? .45 + .55 * clamp((progress - mark.at) * 6) : 1, .92);
+          }
+          const heat = landed.some(strike => strike.elements?.some(event => event.type === 'burnMark'));
+          const quenched = landed.some(strike => strike.elements?.some(event => event.type === 'burnGone') ||
+            strike.milestone?.type === 'burnTick' && !strike.milestone.status.burn);
+          if (!quenched && (snapshot?.burn || heat || progress === 1 && battle[side].burn)) {
+            for (let i = 0; i < 5; i++) {
+              const rise = reducedMotion.matches ? i * 9 : (time * 24 + i * 13) % 59;
+              oval(ctx, body[side].x + (i - 2) * 15, front + 20 - rise, 4.1, 2.5, i % 2 ? '#ed8d52' : '#9a5a7a', -.5);
+            }
+          }
+        }
         const toxin = battle[side].poison;
         if (toxin && (!strikes.some(strike => strike.event?.type === 'poisonMark' && strike.side !== side && progress < strike.at))) {
           ctx.save();
@@ -2016,6 +2136,10 @@ export function createScenery(canvas, getFrame) {
             talismanArt(ctx, body[side], touch, phase, true);
           } else if (effect === 'recoil') {
             recoilArt(ctx, body[side], touch, phase);
+          } else if (effect === 'ember' || effect === 'burnTick') {
+            emberArt(ctx, from, touch, phase, strike.elements?.some(event => event.type === 'burnMark') ? 'burnMark' : effect);
+          } else if (['frost', 'frostStop'].includes(effect)) {
+            frostArt(ctx, from, touch, phase, strike.elements?.some(event => event.type === 'frostMark') ? 'frostMark' : effect);
           } else if (['poisonMark', 'poisonTick', 'poisonBloom', 'poisonBurst', 'thorn', 'cleanse'].includes(effect)) {
             venomArt(ctx, body[side], touch, phase, effect, strike.milestone?.layers ?? strike.event?.layers ?? 2);
           } else if (['stone', 'quake', 'hammer'].includes(effect)) {
@@ -2057,6 +2181,8 @@ export function createScenery(canvas, getFrame) {
             castEffect(ctx, hit, phase, from.x, target.x, hit.target === 'body' ? target.y + 92 : front + 23, unitPositions);
           }
 
+          const fracture = strike.elements?.find(event => event.type === 'frostBreak' || event.type === 'burnGone');
+          if (fracture) frostArt(ctx, from, target, phase, fracture.type);
           if (strike.wards.length) {
             const braced = strike.wards.some(row => row.type === 'block' && row.text.startsWith('回澜盾'));
             if (braced) stoneArt(ctx, body[side], wall, front + 14, phase, false, true);

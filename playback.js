@@ -15,6 +15,7 @@ export function scoreBeat(events, separateSwarm = false) {
   const support = [];
   const assists = [];
   let wards = [];
+  let fracture = null;
   const milestones = [];
   const append = contact => contacts.push({ wards: [], hits: [], ...contact });
   for (const event of events) {
@@ -22,7 +23,12 @@ export function scoreBeat(events, separateSwarm = false) {
       assists.push(event);
     } else if (event.type === 'poisonMark' && event.item === 'thorn') {
       if (contacts.at(-1)?.hits[0]?.effect === 'thorn') contacts.at(-1).milestone = event;
-    } else if (['poisonBurst', 'poisonBloom', 'poisonTick', 'recoil'].includes(event.type)) {
+    } else if (['burnMark', 'burnGone', 'frostMark'].includes(event.type) || event.type === 'frostThaw' && event.item === 'ember') {
+      const last = contacts.at(-1);
+      if (last?.hits[0]) (last.elements ??= []).push(event);
+    } else if (event.type === 'frostBreak') {
+      fracture = event;
+    } else if (['poisonBurst', 'poisonBloom', 'poisonTick', 'recoil', 'burnTick'].includes(event.type)) {
       milestones.push(event);
     } else if (wardResult(event)) {
       wards.push(event);
@@ -34,15 +40,16 @@ export function scoreBeat(events, separateSwarm = false) {
       const assist = assistIndex < 0 ? undefined : assists.splice(assistIndex, 1)[0];
       const note = milestones.findIndex(row => row.type === event.effect && row.side === event.side);
       const milestone = note < 0 ? undefined : milestones.splice(note, 1)[0];
-      if (damage(event) <= 0 && !absorbed.length && !milestone) continue;
+      if (damage(event) <= 0 && !absorbed.length && !milestone && !fracture) continue;
       const previous = contacts.at(-1);
       if (!separateSwarm && swarm(event) && swarm(previous?.hits[0]) && !absorbed.length && !previous.wards.length &&
           previous.hits[0].side === event.side && previous.hits[0].target === event.target) {
         previous.hits.push(event);
       } else {
-        append({ hits: [event], wards: absorbed, assist, milestone });
+        append({ hits: [event], wards: absorbed, assist, milestone, ...(fracture ? { elements: [fracture] } : {}) });
       }
-    } else if (['crop', 'pressure', 'poisonMark', 'cleanse'].includes(event.type) || healing(event)) {
+      fracture = null;
+    } else if (['crop', 'pressure', 'poisonMark', 'cleanse', 'frostStop'].includes(event.type) || healing(event)) {
       append({ event });
     } else {
       if (event.type === 'phase' && wards.length) {
@@ -85,7 +92,8 @@ export function contactPhase(strike, progress, reduced = false) {
   if (reduced) return progress - strike.at < .2 ? .42 : 1;
   // Hold only this contact pose. The beat timer never waits for an individual strike.
   const effect = strike.hits[0]?.effect ?? strike.event?.type;
-  const lingering = ['lightning', 'stone', 'quake', 'sigil', 'poisonMark', 'poisonBurst', 'poisonBloom', 'recoil', 'cleanse'].includes(effect);
+  const lingering = ['lightning', 'stone', 'quake', 'sigil', 'poisonMark', 'poisonBurst', 'poisonBloom', 'recoil', 'cleanse',
+    'ember', 'burnTick', 'frost', 'frostStop'].includes(effect) || strike.elements?.some(event => event.type === 'frostBreak');
   const hold = lingering ? .07 : strike.heavy || effect === 'pet' ? .058 : 0;
   return Math.min(1, CONTACT + (1 - CONTACT) * Math.max(0, progress - strike.at - hold) / (lingering ? .47 : .24));
 }

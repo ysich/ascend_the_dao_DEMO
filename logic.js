@@ -1,6 +1,6 @@
 // The browser and OpenGame's deterministic runner share this rule module.
 export const meta = { minPlayers: 1, maxPlayers: 1, tickRate: 1 };
-export const CURRENT_BATTLE_RULES = 10;
+export const CURRENT_BATTLE_RULES = 11;
 export const MAX_MONTHS = 24000;
 export const ITEMS = {
   hive: { name: '蜂房', mark: '巢', kind: 'swarm', cost: 2, text: '唤出两只灵蜂。蜂后养满三十年则为三只，每只每息叮刺五点。' },
@@ -39,11 +39,17 @@ export const ITEMS = {
   fuse: { name: '绛雾引', kind: 'poison', cost: 2, text: '耗掉敌人全部毒层与倒数，每层立刻打 14 伤，可被护体挡下。' },
   cleanse: { name: '洗露盏', kind: 'guard', cost: 1, text: '先于攻击清掉己方毒层、余息与发作倒数，当息护体 8。之后仍可再中毒。' },
   brace: { name: '回澜盾', kind: 'guard', cost: 1, text: '本息护体 18。首个直接重击实挡至少 14，且双方都活着，回震实挡量的两倍，最多 32。' },
+  ember: { name: '卷焰灯', mark: '焰', kind: 'poison', cost: 2, text: '直击 17，受引路香标记时 +7。伤及本体便熔掉霜壳；至少两层毒时取两层，撤去满毒倒数，留下随后三息各 9 伤的火毒。洗露能洗毒，寒针能灭火毒。' },
+  frost: { name: '凝霜针', mark: '霜', kind: 'thunder', cost: 1, text: '直击 8，伤及本体便封住下一息能出手的攻招。随后两息剑可碎冰加 12 点普通伤，雷可破壳添一道雷纹。中霜后四息内免疫，火毒在身时先灭火。' },
   hollow: { name: '空蝉啸', cost: 2, text: '先蓄势，越过前排造成 34 点伤害。' },
 };
 export const POISON_RELICS = ['venom', 'thorn', 'fuse', 'cleanse', 'brace'];
+export const ELEMENT_RELICS = ['ember', 'frost'];
+export const ELEMENT_EVENTS = ['burnMark', 'burnTick', 'burnGone', 'frostMark', 'frostStop', 'frostThaw', 'frostResist', 'frostBreak'];
+const FREEZABLE = new Set(['twig', 'vine', 'tide', 'moon', 'thunder', 'pin', 'bolt', 'flag', 'thorn', 'fuse', 'ember', 'frost',
+  'reeds', 'gale', 'cut', 'gust', 'needle', 'surge', 'rift', 'seam', 'flood', 'hollow', 'drum']);
 export const NEW_RELICS = ['paper', 'ink', 'coil', 'bolt', 'cloak', 'pin', 'moon', 'jade'];
-export const RELICS = [...Object.keys(ITEMS).slice(0, 12), 'twig', ...NEW_RELICS, ...POISON_RELICS];
+export const RELICS = [...Object.keys(ITEMS).slice(0, 12), 'twig', ...NEW_RELICS, ...POISON_RELICS, ...ELEMENT_RELICS];
 export const PATHS = { sword: '听潮剑诀', swarm: '养蜂经', stone: '叠山阵法', talisman: '悬河符谱', thunder: '听雷篇', poison: '青瘴经' };
 export const LATE_ARENAS = {
   steles: { name: '松碑问丹', foe: '负碑水伯', place: '沉碑峡', hp: 124, max: 16, danger: [4, 7],
@@ -258,6 +264,15 @@ export const SCHOOL_DUELS = {
 };
 Object.assign(ARENAS, POISON_ARENAS, SCHOOL_DUELS);
 
+export const ELEMENT_DUELS = {
+  schoolEmber: schoolDuel('烟汀试火', '拭露客', 77, [null, null, 'cleanse', 'twig', 'flood', null], [3, 5],
+    ['第 3 格先洗毒并护体 8，第 4 格青竹剑直击 24，第 5 格重压 46。', '青瘴壶第 1 格，卷焰灯第 2 格，在洗露前点燃。把灯挪到第 3 格，可见洗露先清毒、护体再挡火。']),
+  schoolFrost: schoolDuel('霜峡截锋', '破峡客', 83, [null, null, 'seam', 'flood', null, 'hollow'], [3, 4],
+    ['第 3 格直击 38，第 4 格重压 46，第 6 格蝉啸。', '凝霜针第 2 格，封第 3 息直击，青竹剑第 4 格碎冰。霜针提前一格会冻在吐纳息。']),
+};
+for (const arena of Object.values(ELEMENT_DUELS)) arena.reward = '试招不写年谱';
+Object.assign(ARENAS, ELEMENT_DUELS);
+
 export const SCHOOL_PRESETS = {
   sword: { name: '剑修', board: ['twig', null, 'mirror', null, 'vine', null] },
   swarm: { name: '虫修', board: ['hive', null, 'bell', null, 'drum', null] },
@@ -270,6 +285,15 @@ export const SCHOOL_PRESETS = {
   holdLate: { name: '镜迟一格', board: ['venom', 'thorn', null, null, 'mirror', null], path: 'poison', branch: 'linger' },
   burstLate: { name: '引爆迟一格', board: ['venom', 'thorn', null, 'fuse', null, 'cleanse'], path: 'poison', branch: 'ignite' },
   recoilWash: { name: '洗露接反震', board: ['stone', null, 'cleanse', 'brace', null, 'twig'], path: 'stone' },
+};
+
+export const ELEMENT_PRESETS = {
+  ember: { name: '洗前点燃', board: ['venom', 'ember', null, 'vine', null, null], path: 'poison' },
+  emberLate: { name: '灯迟一格', board: ['venom', null, 'ember', 'vine', null, null], path: 'poison' },
+  frostToEmber: { name: '先霜后焰', board: [null, null, 'venom', 'frost', 'ember', null], path: 'poison' },
+  frost: { name: '寒针接剑', board: [null, 'frost', 'mirror', 'twig', null, 'vine'], path: 'sword' },
+  frostEarly: { name: '针早一格', board: ['frost', null, 'mirror', 'twig', null, 'vine'], path: 'sword' },
+  frostBolt: { name: '寒针接雷', board: [null, 'frost', 'pin', 'mirror', null, 'bolt'], path: 'thunder' },
 };
 
 export function newSchoolTrial() {
@@ -362,7 +386,7 @@ export function boardError(board, campaign) {
   return '';
 }
 
-export function presetsFor(campaign) {
+export function presetsFor(campaign, arena) {
   const length = campaign.board.length;
   const fill = (...cells) => cells.concat(Array(length - cells.length).fill(null));
   const poison = campaign.growth?.poisonKit ? {
@@ -371,7 +395,14 @@ export function presetsFor(campaign) {
     burst: { name: '蚀锋催瘴', board: fill('venom', 'thorn', 'fuse', null, ...(campaign.foundation ? ['mirror'] : [])) },
     recoil: { name: '回澜接重击', board: fill('twig', null, 'brace', 'mirror') },
   } : {};
-  if (!campaign.progression) return { ...PRESETS, ...poison };
+  const elements = campaign.growth?.elementKit ? {
+    ...(arena === 'moss' ? { icePoison: { name: '冰毒候发', board: fill('venom', 'thorn', 'frost', null) } } : {}),
+    ...(arena === 'reedWash' ? {
+      washEmber: { name: '火毒过洗露', board: fill('venom', 'ember', null, 'twig') },
+      washFrost: { name: '寒针接青藤', board: fill(null, 'frost', null, 'vine') },
+    } : {}),
+  } : {};
+  if (!campaign.progression) return { ...PRESETS, ...poison, ...elements };
   if (length === 2) return {
     trial: { name: '先出剑', board: fill('twig', null) },
     breathe: { name: '先吐纳', board: fill(null, 'twig') },
@@ -381,6 +412,11 @@ export function presetsFor(campaign) {
     early: { name: '第一息举镜', board: fill('mirror', null, 'twig') },
   };
   if (length === 4) return {
+    ...elements,
+    ...(arena === 'kiln' && campaign.growth?.elementKit ? {
+      kilnEmber: { name: '毒后吐纳 · 第四息点火', board: fill('venom', null, null, 'ember') },
+      kilnFrost: { name: '先破镜 · 第四息封招', board: fill(null, 'twig', 'frost', campaign.inventory.thunder ? 'thunder' : null) },
+    } : {}),
     ...poison,
     sword: { name: '青藤直取', board: fill(null, 'twig', null, 'vine') },
     swarm: { name: '蜂鼓守苗', board: fill('hive', null, 'drum', null) },
@@ -388,6 +424,7 @@ export function presetsFor(campaign) {
     thunder: { name: '雷修起手', board: fill('coil', null, 'bolt', 'twig') },
   };
   if (length === 6) return {
+    ...elements,
     ...poison,
     sword: { name: '轻重双剑', board: fill('vine', null, 'twig', null, campaign.inventory.thunder ? 'thunder' : null, null) },
     swarm: { name: '归巢追击', board: fill('hive', null, 'bell', null, 'drum', null) },
@@ -398,6 +435,7 @@ export function presetsFor(campaign) {
   return {
     counter: { name: '石傀接剑', board: [null, null, 'twig', null, 'mirror', 'stone', null, 'vine'] },
     ...PRESETS,
+    ...elements,
     ...poison,
     ...Object.fromEntries(Object.entries(JOURNEY_PRESETS).map(([id, preset]) => ['late-' + id, preset])),
   };
@@ -433,14 +471,14 @@ export function predict(campaign, id) {
     const event = playerTurnOutcomes(battle).find(row => row.slot === battleSlot(battle, 'you'));
     const row = { before, qi: battle.you.qi, type: event?.type, missing: event?.missing, amount: event?.amount,
       powers: battle.events.filter(entry => entry.turn === battle.turn && ['realm', 'sigil', 'volts', 'terrain', 'omen'].includes(entry.type)),
-      foe: battle.events.find(entry => entry.turn === battle.turn && entry.side === 'foe' && ['cast','dry','skip','sealed'].includes(entry.type)) };
+      foe: battle.events.find(entry => entry.turn === battle.turn && entry.side === 'foe' && ['cast','dry','skip','sealed','frostStop'].includes(entry.type)) };
     (i < battle.you.board.length ? first : next).push(row);
   }
-  if (arenaFor(id, campaign).ordinary) while (battle.phase === 'playing') stepBattle(battle);
+  if (arenaFor(id, campaign).ordinary || battle.rules >= 11) while (battle.phase === 'playing') stepBattle(battle);
   return { first, next, result: { phase: battle.phase, turn: battle.turn, hp: battle.you.hp, foe: battle.foe.hp },
     ...(battle.rules >= 10 ? { tactics: battle.events.filter(event =>
       ['poisonMark', 'poisonBurst', 'poisonEmpty', 'poisonBloom', 'poisonTick', 'cleanse', 'recoil', 'block'].includes(event.type) ||
-      event.type === 'dry' && POISON_RELICS.includes(event.item)) } : {}),
+      ELEMENT_EVENTS.includes(event.type) || event.type === 'dry' && [...POISON_RELICS, ...ELEMENT_RELICS].includes(event.item)) } : {}),
   };
 }
 
@@ -570,12 +608,13 @@ export function startBattle(id, campaign, practice = false) {
   const sky = SKY_ARENAS[id] ? skySnapshot(campaign, id) : null;
   const treasure = isOpening(id) ? null : treasureSnapshot(campaign);
   const poisonRules = arena.ordinary || [...campaign.board, ...board].some(item => POISON_RELICS.includes(item));
+  const elementalRules = [...campaign.board, ...board].some(item => ELEMENT_RELICS.includes(item));
   const currentRules = sky || hasRealm(realm, 'union');
   const newRules = lineage || terrain || realm?.field || realm?.imprint || ['spirit', 'void'].includes(arena.style);
   const playerStartQi = arena.ordinary || sky?.aid === 'breath' ? 4 : 2;
   const foeStartQi = arena.ordinary || sky || id === 'lantern' || ['spirit', 'void', 'marsh', 'stars'].includes(arena.style) ? 4 : 2;
   return {
-    id, rules: poisonRules ? CURRENT_BATTLE_RULES : treasure ? 9 : currentRules ? 8 : newRules ? 7 : realm || ARENAS[id]?.style || campaign.board.some(item => NEW_RELICS.includes(item))
+    id, rules: elementalRules ? CURRENT_BATTLE_RULES : poisonRules ? 10 : treasure ? 9 : currentRules ? 8 : newRules ? 7 : realm || ARENAS[id]?.style || campaign.board.some(item => NEW_RELICS.includes(item))
       ? 6 : growth ? 5 : campaign.progression ? 4 : 2,
     ...(lineage ? { lineage } : {}),
     ...(sky ? { sky, objective: skyObjective(sky.kind) } : {}),
@@ -584,7 +623,7 @@ export function startBattle(id, campaign, practice = false) {
     ...(realm ? { realm } : {}),
     ...(foeStartQi !== 2 ? { foeStartQi } : {}),
     ...(growth ? { growth, progression: Boolean(campaign.progression) } : {}), turn: 0, phase: 'playing', reason: '',
-    practice: practice || Object.hasOwn(TRIALS, id) || Object.hasOwn(SCHOOL_DUELS, id), events: [], history: [], ward,
+    practice: practice || Object.hasOwn(TRIALS, id) || Object.hasOwn(SCHOOL_DUELS, id) || Object.hasOwn(ELEMENT_DUELS, id), events: [], history: [], ward,
     limit: arena.max, guardHp: arena.guardHp, crop: id === 'toad' ? 2 : null, nextUnit: arena.guardHp ? 2 : 1,
     swarmSize: campaign.nurture.hive >= 30 ? 3 : 2,
     path: campaign.path, mastery: campaign.mastery[campaign.path] ?? 0, response: campaign.foundation && campaign.response,
@@ -621,6 +660,10 @@ function active(team, kind, turn) {
 
 function prepareBeat(battle, side, slot) {
   const team = battle[side];
+  if (battle.rules >= 11 && team.frost?.at === battle.turn - 1) {
+    log(battle, 'frostThaw', side, '霜封已解。' + (team.frost.shell ? '仍可碎冰，本息后霜壳消融。' : '') +
+      '抗冻至第' + team.frost.resist + '息末。', { item: 'frost', slot });
+  }
   if (team.shieldUntil < battle.turn) team.shield = 0;
   if (battle.rules >= 7) team.pulseWard = 0;
   if (team.recoil) delete team.recoil;
@@ -671,6 +714,10 @@ function pay(battle, side, id, slot) {
   if (item.sound && team.sealUntil >= battle.turn) {
     team.sealUntil = 0;
     log(battle, 'sealed', side, item.name + '被封铃符截住。', source);
+    return false;
+  }
+  if (battle.rules >= 11 && team.frost?.at === battle.turn && FREEZABLE.has(id)) {
+    log(battle, 'frostStop', side, '霜封截住' + item.name + '，此息未耗气。', source);
     return false;
   }
   team.qi -= cost;
@@ -727,7 +774,8 @@ function support(battle, side, id, slot) {
       const amount = 8;
       team.pulseWard += amount;
       team.pulseSlot = slot;
-      log(battle, 'cleanse', side, (removed ? '洗掉 ' + removed + ' 层毒，撤去倒数。' : '洗露在身，无毒可解。') + '本息护体 +' + amount + '。', { item: id, slot, removed, poison: null });
+      log(battle, 'cleanse', side, (removed ? '洗掉 ' + removed + ' 层毒，撤去倒数。' : '洗露在身，无毒可解。') + '本息护体 +' + amount + '。' +
+        (team.burn ? '火毒仍在。' : ''), { item: id, slot, removed, poison: null });
       break;
     }
     case 'brace': {
@@ -854,6 +902,12 @@ function magic(battle, hits, side, id, slot) {
   const enemy = battle[other(side)];
   const hit = (amount, effect, direct = true, target, traits) => strike(battle, hits, side, { amount, effect, direct, target, item: id, slot, ...traits });
   switch (id) {
+    case 'ember':
+      hit(17 + (enemy.markUntil >= battle.turn ? 7 : 0), 'ember');
+      break;
+    case 'frost':
+      hit(8, 'frost');
+      break;
     case 'venom':
       poisonTarget(battle, side, slot, id, 2 + studyEffect(battle, side, 'poison', null, '敌本体', 1, 'layers', slot));
       break;
@@ -1034,7 +1088,66 @@ export function battleStatus(team, turn) {
     shield: team.shield + (team.pulseWard ?? 0) + (team.recoil?.amount ?? 0),
     shieldUntil: Math.max(team.shield ? team.shieldUntil : 0, team.pulseWard || team.recoil?.amount ? turn : 0),
     poison: poison ? { layers: poison.layers, next: poison.layers * 3, ends: poison.until, due: poison.due } : null,
+    ...(team.burn ? { burn: { ends: team.burn.ends, next: 9 } } : {}),
+    ...(team.frost?.resist >= turn ? { frost: { at: team.frost.at, shell: team.frost.shell >= turn && team.frost.shell || null,
+      resist: team.frost.resist } } : {}),
   };
+}
+
+function elementalContact(battle, hit, target) {
+  if (!target.hp) return;
+  const { side, slot, item, effect } = hit;
+  const turn = battle.turn;
+  const detail = { item, slot, target: 'body' };
+  if (effect === 'ember') {
+    if (target.frost?.shell >= turn) {
+      target.frost.shell = 0;
+      target.frost.at = 0;
+      log(battle, 'frostThaw', other(side), '火焰熔掉霜壳，抗冻仍在。', { ...detail, status: battleStatus(target, turn) });
+    }
+    if (!(target.poison?.layers >= 2)) return;
+    const layers = target.poison.layers - 2;
+    if (layers) target.poison = { ...target.poison, layers, due: null };
+    else delete target.poison;
+    target.burn = { slot, ends: turn + 3 };
+    log(battle, 'burnMark', side, '取两层毒点成火毒，撤去倒数。第' + (turn + 1) + '至' + (turn + 3) +
+      '息末各伤 9，洗露无法熄火。', { ...detail, layers, status: battleStatus(target, turn) });
+  } else if (effect === 'frost') {
+    if (target.burn) {
+      delete target.burn;
+      log(battle, 'burnGone', side, '寒针先熄火毒，这一针未封招。', { ...detail, status: battleStatus(target, turn) });
+      return;
+    }
+    const protectedFoe = side === 'you' && (battle.sky || ARENAS[battle.id].objective ||
+      battle.crop !== null || battle.id === 'crane' || isOpening(battle.id));
+    if (protectedFoe || target.frost?.resist >= turn) {
+      log(battle, 'frostResist', side, protectedFoe ? '关隘护住出招，只受寒针伤害。' :
+        '对手抗冻至第' + target.frost.resist + '息末。', detail);
+      return;
+    }
+    target.frost = { at: turn + 1, shell: turn + 2, resist: turn + 4 };
+    log(battle, 'frostMark', side, '第' + (turn + 1) + '息封攻招；霜壳留到第' + (turn + 2) + '息末。', {
+      ...detail, status: battleStatus(target, turn),
+    });
+  }
+}
+
+function breakFrost(battle, hit, target) {
+  const { side, item, slot, sword } = hit;
+  const shell = target.frost?.shell;
+  if (!target.hp || !shell || shell < battle.turn || battle.turn < target.frost.at ||
+      (!sword && !['bolt', 'pin', 'thunder', 'flag'].includes(item))) return 0;
+  target.frost.shell = 0;
+  const detail = { item, slot, target: 'body', status: battleStatus(target, battle.turn) };
+  if (sword) {
+    log(battle, 'frostBreak', side, '剑刃劈开霜壳，剑伤 +12，可被护体挡下。', { ...detail, kind: 'sword', amount: 12 });
+    return 12;
+  }
+  const team = battle[side];
+  const amount = Math.min(1, 3 - (team.volts ?? 0));
+  log(battle, 'frostBreak', side, '雷击震碎霜壳，' + (amount ? '回收一道雷纹。' : '雷纹已满。'), { ...detail, kind: 'thunder', amount });
+  if (amount) addVolts(battle, side, amount, item, slot);
+  return 0;
 }
 
 function settlePoison(battle) {
@@ -1052,6 +1165,17 @@ function settlePoison(battle) {
       poison.layers + ' 层毒蚀' + (poison.until <= battle.turn ? '，毒迹消散。' : '。')) + '气血 −' + amount + '。',
     { item: 'venom', slot: poison.slot, layers: poison.layers, amount, poison: battleStatus(target, battle.turn).poison });
     hits.push({ side, amount, effect, item: 'venom', slot: poison.slot, target: 'body', internal: true });
+  }
+  if (battle.rules >= 11) for (const side of ['you', 'foe']) {
+    const target = battle[other(side)];
+    const burn = target.burn;
+    if (!burn || !target.hp || battle.turn <= burn.ends - 3) continue;
+    if (burn.ends <= battle.turn) delete target.burn;
+    const amount = poisonLimit(battle, side, 9);
+    log(battle, 'burnTick', side, '火毒灼身，气血 −' + amount + '。' + (target.burn ? '' : '余火熄灭。'), {
+      item: 'ember', slot: burn.slot, amount, status: battleStatus(target, battle.turn),
+    });
+    hits.push({ side, amount, effect: 'burnTick', item: 'ember', slot: burn.slot, target: 'body', internal: true });
   }
   applyHits(battle, hits);
 }
@@ -1071,6 +1195,8 @@ function applyHits(battle, hits) {
     let defeated;
     let reflect = 0;
     if (hit.target === 'body') {
+      if (battle.rules >= 11 && !hit.internal) amount += breakFrost(battle, hit, defending);
+      if (['ember', 'frost', 'burnTick'].includes(hit.effect)) amount = poisonLimit(battle, hit.side, amount);
       const focus = attacking.edge;
       if (battle.rules && hit.sword && focus?.turn < battle.turn && focus.turn >= battle.turn - 2 &&
         defending.hp > 0 && (defending.shield || defending.qi)) {
@@ -1139,6 +1265,7 @@ function applyHits(battle, hits) {
       if (battle.rules && hit.intercept && unit.kind === 'stone' && unit.hp > 0) unit.heldAt = battle.turn;
     }
     log(battle, 'hit', hit.side, (hit.target === 'body' ? '本体' : '随从') + '受伤' + (battle.rules >= 10 ? lost : amount) + '点。', { ...hit, amount, lost, defeated, ...(wardBefore ? { wardBefore, wardAfter: battleStatus(defending, battle.turn) } : {}) });
+    if (battle.rules >= 11 && hit.target === 'body' && lost) elementalContact(battle, hit, defending);
     if (hit.effect === 'thorn' && lost && defending.poison) poisonTarget(battle, hit.side, hit.slot, 'thorn', 2);
     if (reflect && defending.hp && attacking.hp) {
       (battle.rebounds ??= []).push({ side: targetSide, target: 'body', item: 'brace', effect: 'recoil', slot: defending.recoil.slot, amount: reflect });
@@ -1367,7 +1494,7 @@ export function stepBattle(battle) {
   return battle;
 }
 
-const SLOT_OUTCOMES = new Set(['qi', 'charge', 'empty', 'dry', 'sealed', 'cast', 'skip']);
+const SLOT_OUTCOMES = new Set(['qi', 'charge', 'empty', 'dry', 'sealed', 'cast', 'skip', 'frostStop']);
 
 export function playerTurnOutcomes(battle) {
   if (!battle.turn) return [];
@@ -1409,6 +1536,9 @@ export function battleMoment(battle, turn = battle.turn) {
     { text: '石傀截击 · 药苗保住', tone: 'good' } : { text: '石蟾扑蜂 · 药苗保住', tone: 'good' };
   if (battle.reason === 'guarded' && turn === battle.turn) return { text: '守苗成功 · 保住 ' + battle.crop + ' 株', tone: 'strong' };
   const tactics = rows.findLast(event => ['poisonBloom', 'poisonBurst', 'recoil', 'poisonMark', 'cleanse'].includes(event.type));
+  const element = rows.findLast(event => ['burnMark', 'burnGone', 'frostStop', 'frostBreak', 'frostMark', 'burnTick'].includes(event.type));
+  if (element) return { text: (element.side === 'you' ? '我方 · ' : '敌方 · ') + element.text,
+    tone: (element.type === 'frostStop' ? element.side === 'foe' : element.side === 'you') ? 'good' : 'danger' };
   if (tactics && !['guard', 'lesson'].includes(battle.id)) return { text: (tactics.type === 'cleanse' ? (tactics.side === 'you' ? '我方 · ' : '敌方 · ') :
     (tactics.side === 'you' ? '我方 → 敌方 · ' : '敌方 → 我方 · ')) + tactics.text, tone: tactics.side === 'you' ? 'good' : 'danger' };
   const block = rows.find(event => event.type === 'block' && event.side === 'you');
@@ -1471,11 +1601,33 @@ export function battleReview(battle, formation) {
       won ? '已完成本局目标，余 ' + battle.you.hp + ' 气血。' : '本体倒下，劫象尚未结束。';
     return report(pivotal?.turn ?? turn, text, (pivotal ? pivotal.text + ' ' : '') + arena.notes[1]);
   }
+  if (battle.rules >= 10 && battle.reason === 'double') return report(turn, beat(turn) + '双方同息倒下，判平。');
+  if (battle.rules >= 11 && (Object.hasOwn(ELEMENT_DUELS, battle.id) || battle.id === 'kiln')) {
+    const burn = you.find(event => event.type === 'burnMark');
+    const crystal = you.find(event => event.type === 'frostMark');
+    const fracture = you.find(event => event.type === 'frostBreak');
+    const stopped = battle.events.find(event => event.type === 'frostStop' && event.side === 'foe');
+    const wash = battle.events.find(event => event.type === 'cleanse' && event.side === 'foe' && event.removed);
+    const remaining = '你剩 ' + battle.you.hp + ' 气血，敌剩 ' + battle.foe.hp + '。';
+    const extinguished = battle.events.find(event => event.type === 'burnGone' && event.side === 'you' && event.turn > (burn?.turn ?? turn));
+    if (extinguished) return report(extinguished.turn, beat(extinguished.turn) + '寒针熄灭了你在' + beat(burn.turn) +
+      '点燃的火毒。' + remaining, '要连用冰火，先让霜封截住重击，再出卷焰灯。', extinguished.slot);
+    if (burn) return report(burn.turn, (stopped?.turn === burn.turn ? beat(stopped.turn) + stopped.text + ' 同息点燃。' :
+      beat(burn.turn) + '先点燃。') + '火毒共灼去 ' +
+      you.filter(event => event.type === 'hit' && event.effect === 'burnTick').reduce((sum, event) => sum + hitLoss(event), 0) +
+      ' 气血。' + remaining, '');
+    if (board.includes('ember') && wash) return report(wash.turn, beat(wash.turn) + '洗露先洗去 ' + wash.removed +
+      ' 层毒，卷焰灯来不及点燃。' + remaining, '把卷焰灯移到洗露前一格，并留足 2 气。', board.indexOf('ember'));
+    if (stopped) return report(stopped.turn, beat(stopped.turn) + stopped.text + (fracture ? beat(fracture.turn) + fracture.text : '') + remaining,
+      '霜封只管下一息的一次攻招。趁霜壳还在接剑或雷。', crystal?.slot);
+    if (crystal) return report(crystal.turn, beat(crystal.turn) + '结霜，下一息没有可截的攻招。' + remaining,
+      '把凝霜针摆在敌方重击前一格。', crystal.slot);
+  }
   if (battle.rules >= 10) {
-    const finalHit = battle.events.find(event => event.type === 'hit' && event.target === 'body' && event.defeated && event.turn === turn);
+    const finalHit = battle.events.find(event => event.type === 'hit' && event.target === 'body' && event.defeated &&
+      event.turn === turn && event.side === (won ? 'you' : 'foe'));
     const washed = battle.events.find(event => event.type === 'cleanse' && event.side === 'foe' && event.removed);
     const poisonFinish = finalHit?.effect.startsWith('poison');
-    if (poisonFinish && battle.reason === 'double') return report(turn, beat(turn) + '双方同息倒下，判平。');
     if (poisonFinish && won) {
       const dryWash = battle.events.find(event => event.side === 'foe' && event.type === 'dry' && event.item === 'cleanse');
       const detail = dryWash ? beat(dryWash.turn) + '敌方少 ' + dryWash.missing + ' 气，未能再次净化。' : '';
@@ -1490,7 +1642,8 @@ export function battleReview(battle, formation) {
     if (won && rebound) return report(rebound.turn, beat(rebound.turn) + '卡住重击。' + rebound.text, '', rebound.slot);
     if (!won && finalHit) {
       const shield = board.indexOf('mirror');
-      return report(turn, beat(turn) + ITEMS[finalHit.item]?.name + '击倒了你，敌余 ' + battle.foe.hp + ' 血。' +
+      const attacker = ITEMS[finalHit.item]?.name ?? ({ guard:'芦卫', bee:'灵蜂', split:'灵蜂', stone:'石傀', skyBolt:'天雷' })[finalHit.effect] ?? '对手';
+      return report(turn, beat(turn) + attacker + '击倒了你，敌余 ' + battle.foe.hp + ' 血。' +
         (battle.foe.poison?.due === turn ? '本息先倒下，敌毒来不及发作。' : ''),
         '查看敌情，让护身镜覆盖两次重击。回澜盾要压在直击当息。', shield >= 0 ? shield : (turn - 1) % board.length);
     }
@@ -1673,10 +1826,10 @@ export const AFFIXES = {
   clear: { name: '澄照', text: '每战首次架镜，护体 +5。', items: ['mirror'] },
   dew: { name: '存露', text: '聚灵盏首次以最后一气点亮，回气再 +1，仍受 4 气上限限制。', items: ['lamp'] },
   wick: { name: '青灯', text: '每战首次点亮聚灵盏，为自己加 3 护体，护到下一息。', items: ['lamp'] },
-  reserve: { name: '留息', text: '耗尽灵气发动此器时，回 1 气。每战一次。', items: ['twig', 'vine', 'tide', 'hive', 'bell', 'drum', 'incense', 'stone', 'flag', 'mirror', ...NEW_RELICS, ...POISON_RELICS] },
+  reserve: { name: '留息', text: '耗尽灵气发动此器时，回 1 气。每战一次。', items: ['twig', 'vine', 'tide', 'hive', 'bell', 'drum', 'incense', 'stone', 'flag', 'mirror', ...NEW_RELICS, ...POISON_RELICS, ...ELEMENT_RELICS] },
   rain: { name: '叠墨', text: '每战第一次悬河符落雨时，符伤 +6。', items: ['paper'] },
   spark: { name: '余电', text: '每战首次用鸣钧簪收雷或用劈云锥释出雷纹，雷伤 +6。', items: ['bolt', 'pin'] },
-  glaze: { name: '拂霜', text: '每战首次发动此器，获得 5 点护体，护到下一息。', items: ['ink', 'coil', 'cloak', 'jade', 'cleanse'] },
+  glaze: { name: '拂霜', text: '每战首次发动此器，获得 5 点护体，护到下一息。', items: ['ink', 'coil', 'cloak', 'jade', 'cleanse', 'frost'] },
   heal: { name: '回春', text: '气血过半损伤后首次发动此器，自己回 6 血。', items: RELICS.filter(id => !ITEMS[id].single) },
 };
 
@@ -1845,6 +1998,7 @@ export function restoreGrowth(campaign) {
   }
   for (const id of ['toad', 'kiln', 'crane', 'rival', ...Object.keys(LATE_ARENAS)]) if (old?.won?.[id] === true) growth.won[id] = true;
   if (old?.poisonKit === true) growth.poisonKit = true;
+  if (old?.elementKit === true) growth.elementKit = true;
   if (growth.poisonKit) for (const id of Object.keys(POISON_ARENAS)) if (old?.won?.[id] === true) growth.won[id] = true;
   if (['talisman', 'thunder'].includes(old?.gift)) growth.gift = old.gift;
   campaign.growth = growth;
@@ -2166,7 +2320,7 @@ export function makeChoice(campaign, event, option) {
 }
 
 export function canBattle(campaign, id, practice = false) {
-  if (Object.hasOwn(SCHOOL_DUELS, id)) return false;
+  if (Object.hasOwn(SCHOOL_DUELS, id) || Object.hasOwn(ELEMENT_DUELS, id)) return false;
   if (Object.hasOwn(POISON_ARENAS, id)) return Boolean(growthAvailable(campaign) && campaign.growth?.poisonKit);
   if ((!Object.hasOwn(ARENAS, id) && id !== 'guard') || Object.hasOwn(TRIALS, id) || (campaign.conclusion && !campaign.journey)) return false;
   if (id === 'treasureDuel') return practice && treasureAvailable(campaign);
@@ -2227,8 +2381,9 @@ export function settleBattle(campaign, battle) {
       stone: actions.some(event => event.type === 'intercept') ||
         actions.some(event => event.type === 'hit' && event.item === 'flag' && event.lost > 0),
       talisman: actions.some(event => event.type === 'hit' && event.item === 'paper' && event.lost > 0),
-      poison: actions.some(event => event.type === 'hit' && event.effect.startsWith('poison') && event.lost > 0),
-      thunder: actions.some(event => event.type === 'hit' && ['bolt', 'pin'].includes(event.item) && event.lost > 0),
+      poison: actions.some(event => event.type === 'hit' && (event.effect.startsWith('poison') || event.effect === 'burnTick') && event.lost > 0),
+      thunder: actions.some(event => event.type === 'hit' && ['bolt', 'pin'].includes(event.item) && event.lost > 0 ||
+        event.type === 'frostBreak' && event.kind === 'thunder' && event.amount > 0),
     };
     if (!poisonDuel || trained.poison) campaign.growth.won[id] = true;
     if (poisonDuel ? trained.poison : trained[battle.path]) {
@@ -2334,6 +2489,14 @@ export function claimPoisonKit(campaign) {
   for (const id of POISON_RELICS) addRelic(campaign, id);
   teach(campaign, 'poison', 2);
   chronicle(campaign, '陆蒲在洗药汀授你青瘴经，赠试器五件。');
+  return true;
+}
+
+export function claimElementKit(campaign) {
+  if (!growthAvailable(campaign) || campaign.growth.elementKit) return false;
+  campaign.growth.elementKit = true;
+  for (const id of ELEMENT_RELICS) if (!campaign.inventory[id]) addRelic(campaign, id);
+  chronicle(campaign, '陆蒲在洗药汀赠你卷焰灯、凝霜针。');
   return true;
 }
 

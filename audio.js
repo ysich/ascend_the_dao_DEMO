@@ -138,6 +138,13 @@ export function createSound() {
       if (effect === 'pet') rush(pet === 'hawk' ? 2140 : 1060, time(.14), .108);
       else if (thunder) tone(58, time(.17), .071, 'triangle', 2.2);
       else if (effect === 'poisonBurst') tone(141, time(.22), .11, 'sine', 2.02);
+      else if (effect === 'ember') {
+        rush(575, time(.21), .18, 'lowpass');
+        tone(174, time(.19), .078, 'triangle', 1.91);
+      } else if (effect === 'frost') {
+        rush(2480, time(.13), .105);
+        tone(1050, time(.16), .073, 'sine', 1.47);
+      }
       else if (effect === 'sigil') rush(1280, time(.19), .1);
       else if (effect === 'bee' || effect === 'split') tone(175, time(.12), .044, 'sawtooth', 2.5);
       else if (stone || strike.event?.type === 'crop') rush(460, time(.14), .12, 'lowpass');
@@ -171,9 +178,26 @@ export function createSound() {
     } else if (strike.event?.type === 'cleanse') {
       tone(607, time(.23), .097, 'sine', 1.37);
       tone(881, time(.16), .048, 'triangle', 1.09);
+    } else if (strike.event?.type === 'frostStop') {
+      tone(248, time(.2), .103, 'triangle', .57);
+      tone(1640, time(.17), .06, 'sine', .51);
+    }
+    const fracture = strike.elements?.find(event => event.type === 'frostBreak');
+    if (fracture) {
+      rush(4520, time(.23), .16);
+      tone(fracture.kind === 'sword' ? 1910 : 920, time(.19), .093, 'triangle', 1.72);
     }
     if (!strike.amount && !['poisonBurst','poisonBloom'].includes(effect)) return;
-    if (effect === 'poisonBurst' || effect === 'poisonBloom') {
+    if (effect === 'ember' || effect === 'burnTick') {
+      const ignited = strike.elements?.some(event => event.type === 'burnMark');
+      rush(ignited ? 1100 : 725, time(.27), .19, 'lowpass');
+      tone(ignited ? 108 : effect === 'burnTick' ? 155 : 235, time(.23), .115, 'triangle', ignited ? 2.13 : .56);
+      if (ignited) tone(512, time(.145), .061, 'sine', .48);
+    } else if (effect === 'frost') {
+      tone(1832, time(.17), .081, 'triangle', .62);
+      tone(1093, time(.25), .075, 'sine', 1.04);
+      rush(3190, time(.1), .08);
+    } else if (effect === 'poisonBurst' || effect === 'poisonBloom') {
       tone(119, time(.29), .125, 'sine', .36);
       tone(221, time(.16), .072, 'triangle', .59);
       rush(715, time(.24), .15, 'lowpass');

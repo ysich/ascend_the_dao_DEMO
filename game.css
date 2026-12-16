@@ -673,4 +673,9 @@ dialog.treasure-dialog { width: min(770px, calc(100vw - 28px)); max-width: calc(
   .combat-status { display: grid; gap: 1px; font-size: 10px; }
   .health:has(.combat-status) .health-name { flex-wrap: wrap; row-gap: 1px; }
   .health:has(.combat-status) .qi-dots > span:first-child { display: none; }
+  .health-row--elemental { align-items: start; }
+  .health-row--elemental .combat-status { display: flex; min-height: 0; gap: 1px 5px; }
+  .health-row--elemental .combat-status span { white-space: nowrap; }
+  .health-row--elemental .combat-status:empty { display: none; }
+  .battle-caption--elemental .cue { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 }

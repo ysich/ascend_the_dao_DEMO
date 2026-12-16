@@ -14,9 +14,194 @@ import {
   CACHES, PETS, TREASURES, befriendPet, claimCache, equipPet, equipTreasure, exchangeTreasure,
   newTreasureTrial, openCache, restoreBattleTreasure, restoreTreasure, trainPet, treasureSlots,
   claimPoisonKit, newSchoolTrial, SCHOOL_PRESETS, POISON_RELICS,
+  claimElementKit, ELEMENT_DUELS, ELEMENT_PRESETS, ELEMENT_EVENTS,
 } from '../logic.js';
 
 import { CONTACT, contactPhase, healthAt, scoreBeat } from '../playback.js';
+
+function elementTrial(preset) {
+  const campaign = newSchoolTrial();
+  const { board, path } = ELEMENT_PRESETS[preset];
+  campaign.board = board.slice();
+  campaign.path = path;
+  campaign.growth.study.poison.branch = null;
+  return campaign;
+}
+
+test('elemental presets and one-slot contrasts match preview, save continuation and replay', () => {
+  for (const [arena, preset, expected] of [
+    ['schoolEmber', 'ember', ['win', 5, 20, 0]], ['schoolEmber', 'emberLate', ['loss', 10, 0, 14]],
+    ['schoolFrost', 'frost', ['win', 8, 34, 0]], ['schoolFrost', 'frostEarly', ['loss', 12, 0, 10]],
+    ['schoolFrost', 'frostBolt', ['win', 6, 34, 0]],
+  ]) {
+    const campaign = elementTrial(preset);
+    const result = battle => [battle.phase, battle.turn, battle.you.hp, battle.foe.hp];
+    assert.equal(boardError(campaign.board, campaign), '');
+    const b = startBattle(arena, campaign);
+    stepBattle(b);
+    stepBattle(b);
+    const restored = finish(JSON.parse(JSON.stringify(b)));
+    assert.deepEqual(result(restored), expected);
+    assert.deepEqual(Object.values(predict(campaign, arena).result), expected);
+    assert.deepEqual(finish(replayBattle(restored)).events, restored.events);
+    assert.equal(canBattle(campaign, arena), false);
+    assert.equal(b.practice, true);
+  }
+});
+
+test('fire converts two layers, resets a pending bloom and burns after same-beat cleansing without piercing the first ward', () => {
+  const b = startBattle('schoolEmber', elementTrial('ember'));
+  b.foe.hp += 10;
+  b.foe.poison = { layers: 2, slot: 0, until: 6, marked: 0, due: null };
+  stepBattle(b);
+  assert.equal(b.foe.poison.due, 3);
+  stepBattle(b);
+  assert.equal(b.foe.poison.layers, 2);
+  assert.equal(b.foe.poison.due, null);
+  stepBattle(b);
+  assert.equal(b.foe.poison, undefined);
+  assert.equal(b.foe.burn.ends, 5);
+  assert.equal(b.events.find(event => event.turn === 3 && event.type === 'cleanse').removed, 2);
+  finish(b);
+  assert.deepEqual(b.events.filter(event => event.type === 'hit' && event.effect === 'burnTick').map(e => [e.turn, e.lost]),
+    [[3, 9], [4, 9], [5, 9]]);
+  assert.equal(b.foe.burn, undefined);
+  const washed = runBattle('schoolEmber', elementTrial('emberLate'));
+  assert.equal(washed.events.some(event => event.type === 'burnMark'), false);
+  assert.ok(washed.events.some(event => event.type === 'block' && event.item === 'ember' && event.amount === 8));
+});
+
+test('frost gates a funded attack, then a sword or thunder can spend the shell once', () => {
+  const sword = runBattle('schoolFrost', elementTrial('frost'));
+  assert.ok(sword.events.some(event => event.turn === 3 && event.type === 'frostStop' && event.item === 'seam'));
+  assert.equal(sword.events.some(event => event.turn === 3 && event.type === 'cast' && event.side === 'foe'), false);
+  assert.ok(sword.events.some(event => event.turn === 4 && event.type === 'frostThaw'));
+  assert.ok(sword.events.some(event => event.turn === 4 && event.type === 'frostBreak' && event.amount === 12));
+  const thunder = runBattle('schoolFrost', elementTrial('frostBolt'));
+  assert.ok(thunder.events.some(event => event.turn === 3 && event.type === 'frostBreak' && event.amount === 1));
+  assert.ok(thunder.events.some(event => event.turn === 6 && event.type === 'hit' && event.item === 'bolt' && event.amount === 55));
+  const soon = runBattle('schoolFrost', elementTrial('frostEarly'));
+  assert.ok(!soon.events.some(event => event.type === 'frostStop'));
+  assert.ok(soon.events.some(event => event.turn === 3 && event.type === 'hit' && event.item === 'seam'));
+  const score = scoreBeat(sword.events.filter(event => event.turn === 4));
+  assert.ok(score.strikes.find(strike => strike.hits[0]?.item === 'twig').elements.some(event => event.type === 'frostBreak'));
+});
+
+test('an unfunded or silenced strike and a pre-set sigil retain their own outcomes during frost', () => {
+  const campaign = elementTrial('frost');
+  const dry = startBattle('schoolFrost', campaign);
+  dry.foe.board = ['incense', 'venom', 'seam', null, null, null];
+  dry.foeStartQi = dry.foe.qi = 2;
+  for (let i = 0; i < 3; i++) stepBattle(dry);
+  assert.ok(dry.events.some(event => event.turn === 3 && event.type === 'dry' && event.item === 'seam'));
+  assert.ok(!dry.events.some(event => event.type === 'frostStop'));
+  const ongoing = startBattle('schoolFrost', campaign);
+  ongoing.foe.board = ['paper', 'hive', 'drum', null, null, null];
+  ongoing.foe.sealUntil = 3;
+  ongoing.foe.qi = 4;
+  for (let i = 0; i < 3; i++) stepBattle(ongoing);
+  assert.ok(ongoing.events.some(event => event.turn === 3 && event.type === 'sealed' && event.item === 'drum'));
+  assert.ok(ongoing.events.some(event => event.turn === 3 && event.type === 'hit' && event.effect === 'sigil'));
+  assert.ok(ongoing.events.some(event => event.turn === 3 && event.type === 'hit' && event.effect === 'bee'));
+});
+
+test('frost and fire need body damage and have opposing resistances', () => {
+  const b = startBattle('schoolFrost', elementTrial('frost'));
+  b.foe.frost = { at: 1, shell: 1, resist: 3 };
+  stepBattle(b);
+  stepBattle(b);
+  assert.ok(b.events.some(event => event.type === 'frostResist'));
+  const blocked = startBattle('schoolEmber', elementTrial('frost'));
+  blocked.foe.board[1] = 'mirror';
+  stepBattle(blocked);
+  stepBattle(blocked);
+  assert.ok(!blocked.events.some(event => event.type === 'frostMark'));
+  const cold = startBattle('schoolFrost', elementTrial('frost'));
+  cold.foe.burn = { ends: 4, slot: 0 };
+  stepBattle(cold);
+  stepBattle(cold);
+  assert.ok(cold.events.some(event => event.type === 'burnGone'));
+  assert.ok(!cold.events.some(event => event.type === 'frostMark' || event.type === 'burnTick'));
+});
+
+test('mixed elemental timing can stop then ignite, or waste the burn by cooling it too late', () => {
+  const campaign = elementTrial('frostToEmber');
+  const mixed = runBattle('schoolEmber', campaign);
+  assert.deepEqual([mixed.phase, mixed.turn, mixed.you.hp], ['win', 10, 42]);
+  const turn = mixed.events.filter(event => event.turn === 5 && ELEMENT_EVENTS.includes(event.type));
+  assert.deepEqual(turn.map(event => event.type), ['frostStop', 'frostThaw', 'burnMark']);
+  assert.ok(!mixed.events.some(event => event.turn === 6 && event.type === 'frostThaw'));
+  assert.match(battleReview(mixed).text, /霜封截住叠水印.*同息点燃/);
+  const shifted = arrange(campaign, 3, 5);
+  assert.equal(shifted.error, undefined);
+  campaign.board = shifted.board;
+  const cooled = runBattle('schoolEmber', campaign);
+  assert.deepEqual([cooled.phase, cooled.turn, cooled.foe.hp], ['loss', 10, 31]);
+  assert.ok(cooled.events.some(event => event.turn === 6 && event.type === 'burnGone'));
+  assert.match(battleReview(cooled).text, /寒针熄灭/);
+});
+
+test('elemental damage respects guardian phases, seedling objectives and preexisting battle rules', () => {
+  const normal = newSchoolTrial();
+  assert.equal(startBattle('moss', normal).rules, 10);
+  const campaign = elementTrial('frost');
+  campaign.board = ['frost', null, null, null, null, null];
+  const seedlings = runBattle('toad', campaign);
+  assert.equal(seedlings.reason, 'crop');
+  assert.ok(seedlings.events.some(event => event.type === 'frostResist'));
+  assert.equal(seedlings.events.filter(event => event.type === 'crop').length, 2);
+  const ordeal = runBattle('cloudBolt', campaign);
+  assert.ok(ordeal.events.some(event => event.type === 'frostResist'));
+  assert.ok(ordeal.events.some(event => event.effect === 'skyBolt'));
+  const furnace = startBattle('furnace', { ...campaign, board: ['ember', null, null, null, null, null] });
+  furnace.foe.hp = 73;
+  furnace.foe.board[0] = null;
+  stepBattle(furnace);
+  assert.equal(furnace.foe.hp, 68);
+  assert.ok(furnace.events.some(event => event.type === 'phase'));
+  assert.deepEqual(Object.keys(ELEMENT_DUELS), ['schoolEmber', 'schoolFrost']);
+});
+
+test('claimed elemental relics are separate, temperable and usable in a two-qi four-slot campaign', () => {
+  const campaign = newCampaign();
+  assert.equal(claimElementKit(campaign), false);
+  campaign.board = ['twig', null, null, null];
+  campaign.choice.essence = 'gift';
+  campaign.growth.ready = true;
+  assert.ok(claimPoisonKit(campaign));
+  const previous = campaign.inventory.venom;
+  assert.ok(claimElementKit(campaign));
+  restoreGrowth(campaign);
+  assert.equal(claimElementKit(campaign), false);
+  assert.equal(campaign.inventory.venom, previous);
+  assert.equal(campaign.inventory.ember, 1);
+  assert.ok(previewRefine(campaign, 'frost'));
+  for (const [preset, type] of [['kilnEmber','burnMark'], ['kilnFrost','frostStop']]) {
+    campaign.board = presetsFor(campaign, 'kiln')[preset].board;
+    assert.equal(boardError(campaign.board, campaign), '');
+    const battle = runBattle('kiln', campaign);
+    assert.equal(battle.playerStartQi ?? 2, 2);
+    assert.ok(battle.events.some(event => event.turn <= 4 && event.type === type));
+  }
+  for (const [arena, preset, type] of [['moss','icePoison','frostStop'], ['reedWash','washEmber','burnMark'], ['reedWash','washFrost','frostBreak']]) {
+    campaign.board = presetsFor(campaign, arena)[preset].board;
+    const battle = runBattle(arena, campaign);
+    assert.ok(battle.events.some(event => event.type === type && event.turn <= 4));
+    assert.ok(battle.events.some(event => ELEMENT_EVENTS.includes(event.type)));
+  }
+});
+
+test('reports name summoned finishers and handle double knockouts first', () => {
+  const b = startBattle('rival', elementTrial('ember'));
+  b.turn = 8;
+  b.phase = 'loss';
+  b.you.hp = 0;
+  b.events.push({ turn:8, side:'foe', type:'hit', effect:'guard', target:'body', lost:4, defeated:true });
+  assert.match(battleReview(b).text, /芦卫击倒/);
+  b.phase = 'draw';
+  b.reason = 'double';
+  assert.match(battleReview(b).text, /双方同息倒下/);
+});
 
 function firstEnding() {
   const state = setup(null, ['player-1']);

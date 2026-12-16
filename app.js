@@ -16,6 +16,7 @@ import {
   CACHES, PETS, TREASURES, befriendPet, claimCache, equipPet, equipTreasure, exchangeTreasure, newTreasureTrial, openCache,
   restoreBattleTreasure, restoreTreasure, trainPet, treasureAvailable, treasureCost, treasureSlots,
   POISON_ARENAS, SCHOOL_DUELS, SCHOOL_PRESETS, newSchoolTrial, claimPoisonKit, battleStatus,
+  ELEMENT_DUELS, ELEMENT_PRESETS, ELEMENT_EVENTS, claimElementKit,
 } from './logic.js';
 import { cacheArt, createScenery, encounterArt, treasureArt } from './art.js';
 import { createSound } from './audio.js';
@@ -45,7 +46,10 @@ const earlyBattle = () => isOpening(encounter) && loadout().progression;
 const arenaNow = () => arenaFor(encounter, loadout());
 const frontierTrial = () => trial?.kind === 'frontier';
 const schoolTrial = () => trial?.kind === 'schools';
-const tacticalArena = () => Object.hasOwn(POISON_ARENAS, encounter) || Object.hasOwn(SCHOOL_DUELS, encounter);
+const elementDuel = () => Object.hasOwn(ELEMENT_DUELS, encounter);
+const tacticalArena = () => Object.hasOwn(POISON_ARENAS, encounter) || Object.hasOwn(SCHOOL_DUELS, encounter) || elementDuel();
+const schoolPresets = () => elementDuel() ? ELEMENT_PRESETS : SCHOOL_PRESETS;
+const compactCombat = matchMedia('(max-width: 420px)');
 const treasureTrial = () => trial?.kind === 'treasure';
 const worldLoadout = () => frontierTrial() || treasureTrial() ? loadout() : campaign;
 let treasurePane = 'relics';
@@ -145,6 +149,8 @@ Object.assign(symbols, {
   treasure:'M3 8l4-4h10l4 4v12H3ZM3 11h18M10 10h4v5h-4Z',
   venom:'M9 3h6m-5 0v4L5 13v5l3 3h8l3-3v-5l-5-6V3M5 15c5-4 7 4 14 0',
   thorn:'M3 20 21 3l-4 2m4-2-2 5M8 12l4 4m-5 1 3 3',
+  ember:'M6 18h12l2 3H4Zm2-1C3 11 13 9 11 3c6 4 9 9 5 14m-6 0c-2-3 3-4 3-7 3 3 3 5 0 7',
+  frost:'M3 21 20 4m-9 10 1-7m0 7 7-1m-3-3 1-6m-1 6 6-1M3 21l5-2-3-3Z',
   fuse:'M12 3c0 5 6 6 6 10a6 6 0 1 1-12 0c0-3 4-6 6-10Zm-3 13 3 3 3-3',
   cleanse:'M12 3c2 5 7 8 7 12a7 7 0 0 1-14 0c0-4 5-7 7-12Zm-4 12 3 3 5-5',
   brace:'M4 6 12 3l8 3v8c0 4-4 7-8 8-4-1-8-4-8-8V6Zm4 2 8 4-8 4',
@@ -533,7 +539,13 @@ function poisonEntry(current) {
       Object.entries(POISON_ARENAS).map(([id, arena]) =>
         actionButton('prep', arena.name, { id, kind:'tag-button' })).join('') :
       actionButton('poison-kit', '向陆蒲领毒修试器', { kind:'tag-button' })) +
-    actionButton('school-trial', '流派试招', { kind:'tag-button' }) + '</div>';
+    actionButton('school-trial', '流派试招', { kind:'tag-button' }) +
+    (current.growth.elementKit ? '<details class="prep-intel"><summary>冰火试器 · 怎么搭配</summary>' +
+      '<p>火毒需先领毒修试器。苔关可用「冰毒候发」，洗药问脉可用「火毒过洗露」或「寒针接青藤」。</p>' +
+      '<p>二气起手的「寻访废窑」可用青瘴壶、空、空、卷焰灯，绕过第二、三息的镜光。' +
+      '冰控用空、青竹剑、凝霜针、空；先用剑破镜，再截第四息断水，第四格有引雷符还能碎冰。</p>' +
+      '<p>用护体挡住本体命中，火毒成形前先洗露。寒针会先熄灭目标身上的火毒，即使是你点的火。药苗和劫象依原时序。</p></details>' :
+      actionButton('element-kit', '领冰火试器', { kind:'tag-button' })) + '</div>';
 }
 
 function homeDock() {
@@ -1077,6 +1089,7 @@ const skyDanger = (arena, turn, size = 8) => arena.danger.includes(
 const omenName = arena => ({ lightning:'落雷', wind:'抽气', heart:'袭灯', lamp:'袭灯', gate:'天门开缝' })[arena.objective] ?? '重击';
 function dangerLabel(arena, size) {
   if (skyBattle()) return arena.danger.map(beatName).join('、') + ' · ' + omenName(arena);
+  if (elementDuel()) return encounter === 'schoolEmber' ? '第 3 息洗露 · 第 4、5 息重击' : '第 3、4 息重击';
   if (tacticalArena()) return arena.board.includes('cleanse') ? '第 4 格净化' : '第 1 格施毒 · 第 3、4 格重击';
   const [start, end] = arena.danger;
   if (arena.board.includes('gulp')) return '第三、六息扑咬';
@@ -1111,7 +1124,7 @@ function wheel(formation, forecast) {
       const cost = item ? castCost(formation, index, id) : 0;
       const recovery = tx?.type === 'qi' ? tx.amount : recoveryAt(formation, index, cell);
       const economy = cell?.charge ? '蓄势' : item ? '耗' + cost : recovery ? '回' + recovery : '气已满';
-      const blocked = tx?.missing ? '差' + tx.missing + '气' : tx?.type === 'sealed' ? '受封' :
+      const blocked = tx?.missing ? '差' + tx.missing + '气' : tx?.type === 'sealed' || tx?.type === 'frostStop' ? '受封' :
         tx?.type === 'empty' ? (cell?.follow ? '待蓄势' : '无响应') : '';
       const detail = economy + (blocked ? ' · ' + blocked : tx ? ' · 余' + tx.qi : '');
       const magicHere = triggers?.find(event => ['union','mandate'].includes(event.power)) ??
@@ -1211,8 +1224,10 @@ function spiritStatus(formation) {
 }
 
 function schoolOpponents() {
-  return '<div class="trial-opponents" role="group" aria-label="对手">' + Object.entries(SCHOOL_DUELS).map(([id, arena]) =>
-    actionButton('school-foe', arena.name, { id, kind:'tag-button', pressed: encounter === id })).join('') + '</div>';
+  const elements = elementDuel();
+  return '<div class="trial-opponents" role="group" aria-label="对手">' + Object.entries(elements ? ELEMENT_DUELS : SCHOOL_DUELS)
+    .map(([id, arena]) => actionButton('school-foe', arena.name, { id, kind:'tag-button', pressed: encounter === id })).join('') +
+    actionButton('school-foe', elements ? '回六派试招' : '冰火联动', { id: elements ? 'schoolMoss' : 'schoolEmber', kind:'quiet' }) + '</div>';
 }
 
 function tacticForecast(forecast) {
@@ -1221,7 +1236,7 @@ function tacticForecast(forecast) {
   const result = { win:'胜', loss:'败', draw:'平' }[forecast.result.phase];
   return '<details class="prep-intel" data-tactic-forecast><summary>预演 · ' + forecast.result.turn + ' 息' + (result ?? ' · 前两周') +
     ' · 余血 我 ' + forecast.result.hp + ' / 敌 ' + forecast.result.foe +
-    '</summary>' + (rows.length ? feed(rows) : '<p>这一阵未触发毒、解毒或反震。</p>') + '</details>';
+    '</summary>' + (rows.length ? feed(rows) : '<p>这一阵没有额外结算。</p>') + '</details>';
 }
 
 function drawPrep() {
@@ -1231,30 +1246,32 @@ function drawPrep() {
   const advanced = trial?.kind === 'advanced';
   const journeyDemo = trial?.kind === 'journey';
   const sandbox = frontierTrial();
-  const presets = Object.entries(journeyDemo || sandbox ? journeyPresets(formation) : advanced ? TRIAL_PRESETS : schoolTrial() ? SCHOOL_PRESETS : presetsFor(formation))
-    .filter(([, preset]) => !boardError(preset.board, formation));
+  const elementChoices = encounter === 'schoolEmber' ? ['ember', 'emberLate', 'frostToEmber'] : ['frost', 'frostEarly', 'frostBolt'];
+  const presets = Object.entries(journeyDemo || sandbox ? journeyPresets(formation) : advanced ? TRIAL_PRESETS : schoolTrial() ? schoolPresets() : presetsFor(formation, encounter))
+    .filter(([id, preset]) => (!elementDuel() || elementChoices.includes(id)) && !boardError(preset.board, formation));
   const arena = arenaNow();
   const ward = encounter === 'rival' && campaign.rivalSawBell;
   const spirit = canAttune(formation);
   const startQi = tacticalArena() || TRIBULATIONS[formation.sky?.leg] === encounter && formation.sky?.aid === 'breath' ? 4 : 2;
   const enemyForecast = (tacticalArena() || LATE_ARENAS[encounter] || frontierBattle() || skyBattle()) ? forecast.first.filter(row => row.foe).map(({foe}) =>
-    beatName(foe.turn) + ' ' + ITEMS[foe.item].name + (foe.type === 'cast' ? '' : '（落空）')).join(' · ') : '';
+    beatName(foe.turn) + ' ' + ITEMS[foe.item].name + (foe.type === 'cast' ? '' : foe.type === 'frostStop' ? '（被霜封）' : '（落空）')).join(' · ') : '';
   drawStage(arena.place, (trial ? arena.name : (practice ? '洞府推演 · ' : '临战 · ') + arena.name),
     '对手 · ' + arena.foe + '　' + arena.hp + ' 气血' + (arena.guardHp ? ' · 前卫 ' + arena.guardHp : ''),
     count > 2 ? dangerLabel(arena, count) : '两息一周');
-  const intro = tacticalArena() ? '毒满四层，两息后在息末发作。普通敌人绝脉，首领最多受 40 伤；渡劫与护送照常。' : arena.objective ? arena.notes[0] : count === 2 ? '剑耗一气，空格回一气。第三息是第2周第1格，许照水吹竹哨。' :
+  const intro = elementDuel() ? '每格一息，从第一格开始。选择阵型后，可点盘格换位。' :
+    tacticalArena() ? '毒满四层，两息后在息末发作。普通敌人绝脉，首领最多受 40 伤；渡劫与护送照常。' : arena.objective ? arena.notes[0] : count === 2 ? '剑耗一气，空格回一气。第三息是第2周第1格，许照水吹竹哨。' :
     encounter === 'guard' && count === 3 ? '第三息走到第三格。先亮镜，再结算竹哨。镜光护两息。' :
     encounter === 'toad' ? '击倒石蟾，或守到第八息末仍有药苗，即可得胜。两株耗尽时，石蟾还站着就算败。' :
     spirit && (encounter === 'crane' || encounter === 'kiln') ? '聚灵印可加回气或减耗。石傀先蓄势，下一格才耗气。' : '';
   const recommendation = skyBattle() ? '<div class="actions-row sky-presets">' +
     actionButton('sky-recommend', '推荐阵 · ' + (arena.objective ? '应劫布阵' : '试新境'), { kind:'tag-button' }) + '</div>' : '';
   const schoolsOpen = Boolean(side.querySelector('.sky-schools[open]'));
-  const comparisons = ['holdLate', 'burstLate', 'recoilWash'];
+  const comparisons = ['holdLate', 'burstLate', 'recoilWash', 'emberLate', 'frostEarly'];
   const presetControl = ([id, preset]) => actionButton('preset', preset.name, {
     id, kind: 'tag-button', pressed: formation.board.every((item, index) => item === preset.board[index]),
   });
   const controls = presets.filter(([id]) => !comparisons.includes(id)).map(presetControl).join('');
-  const counter = encounter === 'schoolMoss' ? ['holdLate', 'recoilWash'] : ['burstLate'];
+  const counter = elementDuel() ? ['emberLate', 'frostEarly'] : encounter === 'schoolMoss' ? ['holdLate', 'recoilWash'] : ['burstLate'];
   const contrast = schoolTrial() ? '<div class="trial-presets" role="group" aria-label="时机对照">' +
     presets.filter(([id]) => counter.includes(id)).map(presetControl).join('') + '</div>' : '';
   const presetList = controls ? '<div class="trial-presets" role="group" aria-label="推荐阵型">' + controls + '</div>' + contrast : '';
@@ -1314,13 +1331,24 @@ function drawPrep() {
 }
 
 function statusText(status, turn, ended = false) {
-  const { poison, shield, shieldUntil } = status;
+  const { poison, shield, shieldUntil, burn, frost } = status;
   const poisoned = poison && '毒 ' + poison.layers + '/4 · ' +
     (ended ? '斗法已止' : poison.due ? (poison.due <= turn ? '本息将发' : (poison.due - turn) + ' 息发作') :
       Math.max(0, poison.ends - turn) + ' 息余') +
     (ended ? '' : poison.due && poison.due <= turn + 1 ? ' · 下跳发作' : ' · 下跳 ' + poison.next);
   const ward = shield ? '护体 ' + shield + ' · 至' + shieldUntil + '息' : '无护体';
-  return (poisoned ? '<span>' + poisoned + '</span>' : '') + '<span>' + ward + '</span>';
+  const heated = burn && (ended ? '火毒未散' : '火毒 · 余 ' + Math.max(0, burn.ends - turn) + ' 息');
+  const ice = frost && !ended && (frost.at >= turn ? (frost.at === turn ? '本息霜封' : '下息霜封') :
+    frost.shell >= turn ? '已解冻 · 霜壳至' + frost.shell + '息' : '抗冻至' + frost.resist + '息');
+  if (battle.rules >= 11 && compactCombat.matches) {
+    const compactPoison = poison && ('毒' + poison.layers + '/4' + (ended ? '' : poison.due ?
+      '·' + (poison.due <= turn ? '本息发' : (poison.due - turn) + '息发') : '·每息' + poison.next));
+    const compactBurn = heated && (ended ? heated : '火毒余' + Math.max(0, burn.ends - turn) + '息');
+    const compactIce = ice && (frost.at >= turn ? ice : frost.shell >= turn ? '霜壳至' + frost.shell + '息' : ice);
+    return [compactPoison, compactBurn, compactIce, shield ? '护' + shield + '·至' + shieldUntil + '息' : '']
+      .filter(Boolean).map(label => '<span>' + label + '</span>').join('');
+  }
+  return [poisoned, heated, ice, ward].filter(Boolean).map(label => '<span>' + label + '</span>').join('');
 }
 
 function partyHealth(team, name, enemy = false) {
@@ -1352,6 +1380,7 @@ function recentReport() {
 
 function tacticActor(event) {
   const victim = ['poisonMark', 'poisonBurst', 'poisonBloom', 'poisonTick', 'recoil'].includes(event.type) ||
+    ELEMENT_EVENTS.includes(event.type) && !['frostStop', 'frostThaw'].includes(event.type) ||
     event.type === 'hit' && event.target === 'body';
   return event.side === 'you' ? (victim ? '我方 → 敌方 · ' : '我方 · ') :
     (victim ? '敌方 → 我方 · ' : '敌方 · ');
@@ -1363,8 +1392,8 @@ function feed(rows) {
       event.effect === 'gulp' ? '石蟾扑中随从，药苗保住了。' :
       event.type === 'gale' && !event.count ? battleMoment(battle, event.turn)?.text ?? '风掠过战场。' : event.text;
     const strike = view === 'battle' && event.turn === battle.turn && beatScore.strikes.find(row =>
-      row.assist === event || row.event === event || row.milestone === event || row.wards.includes(event));
-    const marked = ['poisonMark', 'poisonBurst', 'poisonEmpty', 'poisonBloom', 'poisonTick', 'cleanse', 'recoil', 'recoilReady', 'block', 'dry'].includes(event.type) ||
+      row.assist === event || row.event === event || row.milestone === event || row.wards.includes(event) || row.elements?.includes(event));
+    const marked = ELEMENT_EVENTS.includes(event.type) || ['poisonMark', 'poisonBurst', 'poisonEmpty', 'poisonBloom', 'poisonTick', 'cleanse', 'recoil', 'recoilReady', 'block', 'dry'].includes(event.type) ||
       event.type === 'hit' && event.target === 'body';
     const who = marked && (view === 'prep' || battle?.rules >= 10) ? tacticActor(event) : '';
     return '<li' + (strike ? ' data-reveal-at="' + strike.at + '" hidden' : '') + '><time>' +
@@ -1375,6 +1404,7 @@ function feed(rows) {
 
 const CAST_ACTIONS = {
   venom: '施下青瘴', thorn: '飞针补毒', fuse: '催发毒层', cleanse: '洗清体内毒', brace: '接重击借力',
+  ember: '卷火直击', frost: '飞针引霜',
   hive: '调动灵蜂', bell: '灵蜂回巢', drum: '击鼓催阵', twig: '轻剑直击', vine: '飞剑直击', tide: '飞剑直击',
   thunder: '雷击本体', incense: '标记敌方', stone: '石傀守前', lamp: '回聚灵气', mirror: '展开护体',
   flag: '雷击敌阵', seal: '布下封印',
@@ -1396,6 +1426,7 @@ function outcomeText(event, current, combo) {
     case 'charge': return '正在蓄势';
     case 'dry': return '缺气跳过' + (event.missing ? ' · 差' + event.missing + '气' : '');
     case 'sealed': return '被封铃符截住';
+    case 'frostStop': return '被霜封 · 未耗气';
     case 'empty': return event.reason === 'uncharged' ? '尚未蓄势' : '无活蜂可响应';
     case 'skip': return '已提前发动 · 此格静置';
   }
@@ -1501,7 +1532,15 @@ function drawBattle() {
   const assist = powers.find(event => event.power === 'pet') ?? powers.find(event => event.power === 'trinket');
   const moment = !ended && (omen ? { text:omen.text, tone:omen.missed ? 'danger' : 'good' } :
     assist ? { text:assist.text, tone:'good' } : battleMoment(battle));
-  const anticipating = moment && currentEvents.some(event => event.type === 'crop' || event.type === 'block' || event.type === 'hit');
+  const element = battle.rules >= 11;
+  const cutOff = currentEvents.find(event => event.type === 'frostStop');
+  const shortMoment = ({
+    frostMark:'凝霜 · 下息封招', frostBreak:'碎冰追击', burnMark:cutOff ? '霜封截招 · 火毒点燃' : '火毒点燃',
+    burnTick:'火毒灼伤', burnGone:'寒针熄火',
+  })[currentEvents.findLast(event => ['frostMark', 'frostBreak', 'burnMark', 'burnTick', 'burnGone'].includes(event.type))?.type] ??
+    (cutOff ? '霜封 · ' + ITEMS[cutOff.item].name : null);
+  const momentText = compactCombat.matches && element && !omen && !assist && shortMoment || moment?.text;
+  const anticipating = moment && currentEvents.some(event => event.type === 'crop' || event.type === 'block' || event.type === 'hit' || event.type === 'frostStop');
   const bamboo = battle.foe.board[battleSlot(battle, 'foe')] === 'reeds';
   const mirror = currentEvents.some(event => event.type === 'shield' && event.side === 'you');
   const lead = omen ? omenName(arena) : currentEvents.some(event => event.type === 'crop') ? '石蟾扑向药畦' :
@@ -1520,17 +1559,17 @@ function drawBattle() {
   const goalStatus = objective ? '<div class="crop-status">' + (objective.lamp !== undefined ?
     icon('lamp') + '<span>灯芯 <strong>' + objective.lamp + '/2</strong></span>' :
     icon('bolt') + '<span>稳雷 <strong>' + objective.protected + '/2</strong></span>') + '</div>' : '';
-  stage.innerHTML = '<div class="health-row">' + partyHealth(battle.you,'你') + '<div class="beat-count"><b>' +
+  stage.innerHTML = '<div class="health-row' + (element ? ' health-row--elemental' : '') + '">' + partyHealth(battle.you,'你') + '<div class="beat-count"><b>' +
     (battle.turn ? beatName(battle.turn) : '待出手') + '</b><small>' + beatPosition(Math.max(1,battle.turn), battle.you.board.length) +
     '</small>' + (battle.crop == null ? '' : '<div class="crop-status" data-crop="' + Number(battle.crop) + '">' + cropStatus(battle.crop) + '</div>') +
     goalStatus + daoStatus + '</div>' + partyHealth(battle.foe,arena.foe,true) + '</div>' +
     (ended ? '<div class="battle-end' + (promotion ? ' realm-promotion' : '') + '"><strong>' + resultTitle + '</strong></div>' : '') +
     (combos.length ? '<div class="battle-links" aria-label="本息连携">' + combos.map(event =>
       '<strong title="' + escapeText(event.text) + '">' + LINKS[event.link].name + '</strong>').join('') + '</div>' : '') +
-    '<div class="stage-caption battle-caption"><div class="battle-cue" aria-label="本息结算">' + (ended ? '' : battleCue(outcomes, current, combos)) +
+    '<div class="stage-caption battle-caption' + (element ? ' battle-caption--elemental' : '') + '"><div class="battle-cue" aria-label="本息结算">' + (ended ? '' : battleCue(outcomes, current, combos)) +
     '</div><span class="cue" data-cue-tone="' + (moment?.tone ?? '') + '"' +
-    (anticipating ? ' data-anticipation="' + escapeText(lead) + '" data-contact="' + escapeText(moment.text) + '"' : '') + '>' +
-    (ended ? arena.name : escapeText(moment?.text || powers.at(-1)?.text || (paused ? '斗法暂停' : intentCue || alert || arena.name))) + '</span></div>';
+    (anticipating ? ' data-anticipation="' + escapeText(lead) + '" data-contact="' + escapeText(momentText) + '"' : '') + '>' +
+    (ended ? arena.name : escapeText(momentText || powers.at(-1)?.text || (paused ? '斗法暂停' : intentCue || alert || arena.name))) + '</span></div>';
   if (ended) {
     const contributions = growthRecap(battle);
     const growthLog = contributions.length && !localPlayback ? '<details class="growth-recap" open><summary>铭文与流派 · ' +
@@ -1548,6 +1587,10 @@ function drawBattle() {
     const powerLog = powerHistory.length && !localPlayback ? '<details class="growth-recap"><summary>境界与器法' + (frontierBattle() ? ' / 地势' : '') + ' · ' +
       powerHistory.length + ' 次结算</summary><div class="choice-list">' + powerHistory.map(event =>
       option('replay-moment', event.turn, beatName(event.turn), escapeText(event.text))).join('') + '</div></details>' : '';
+    const elementHistory = battle.events.filter(event => ELEMENT_EVENTS.includes(event.type));
+    const elementLog = elementHistory.length && !localPlayback ? '<details class="growth-recap"><summary>冰火逐息 · ' +
+      elementHistory.length + ' 次结算</summary><div class="choice-list">' + elementHistory.map(event =>
+      option('replay-moment', event.turn, beatName(event.turn), escapeText(tacticActor(event) + event.text))).join('') + '</div></details>' : '';
     const recap = battleReview(battle, trial?.kind === 'replay' || localPlayback ? null : loadout());
     const canAdvance = !localPlayback && earlyBattle() && !battle.practice && !loadout().done[encounter];
     const openingReturn = encounter === 'lesson' ? '开第三格，试护身镜' : '开第四格，继续修行';
@@ -1558,7 +1601,7 @@ function drawBattle() {
     const retryText = riftFailed ? '无耗复盘。返回秘境可重开一条新路线。' : battle.phase === 'loss' && slot >= 0 ? '定位上局第' + chars[slot] + '格。' : '保留当前摆法。';
     side.innerHTML = '<div class="section-type">战后复盘 · ' + arena.name + '</div><h2>' + resultTitle + '</h2><p class="verse">' +
       escapeText(recap.text) + '</p>' + (recap.advice ? '<p class="recap-advice">' + escapeText(recap.advice) + '</p>' : '') +
-      compareAttempts() + growthLog + treasureLog + powerLog +
+      compareAttempts() + elementLog + growthLog + treasureLog + powerLog +
       (canAdvance ? '<div class="result-notice">此处可立即换位重试，或继续开脉。</div>' :
         '<div class="result-notice">' + (frontierTrial() && resultReward ? escapeText(resultReward) : trial ? '此局独立结算' : battle.practice ? '推演记录 · 无资源消耗' : escapeText(resultReward)) + '</div>') +
       '<div class="action-list">' +
@@ -1825,20 +1868,33 @@ function enterJourneyTrial(rank) {
 }
 
 function enterSchoolTrial(id = 'schoolMoss') {
-  if (view === 'battle' || !Object.hasOwn(SCHOOL_DUELS, id)) return;
+  const elements = Object.hasOwn(ELEMENT_DUELS, id);
+  if (view === 'battle' || !(elements || Object.hasOwn(SCHOOL_DUELS, id))) return;
   if (localPlayback) restorePlayback();
   if (!schoolTrial()) {
-    trial = { kind:'schools', loadout:newSchoolTrial(),
+    trial = { kind:'schools', formations: {},
       returnTo: { view, tab, encounter, battle, practice, resultReward, speed, paused, selected,
         itemDetail, intelOpen, logOpen, growthFrom, retryFrom, reviewSlot, relicFilter } };
     speed = 1;
   }
+  const key = elements ? id : 'original';
+  if (!trial.formations[key]) {
+    const formation = newSchoolTrial();
+    if (elements) {
+      const preset = ELEMENT_PRESETS[id === 'schoolEmber' ? 'ember' : 'frost'];
+      formation.board = preset.board.slice();
+      formation.path = preset.path;
+      formation.growth.study.poison.branch = null;
+    }
+    trial.formations[key] = formation;
+  }
+  trial.loadout = trial.formations[key];
   modal.close();
   openPrep(id, true);
 }
 
 function openPrep(id, usePractice, comparison = null, slot = null) {
-  const access = schoolTrial() ? Object.hasOwn(SCHOOL_DUELS, id) : treasureTrial() ? id === 'treasureDuel' : frontierTrial() ? ['tideGate', 'lastFerry'].includes(id) || canBattle(loadout(), id, usePractice) :
+  const access = schoolTrial() ? Object.hasOwn(SCHOOL_DUELS, id) || Object.hasOwn(ELEMENT_DUELS, id) : treasureTrial() ? id === 'treasureDuel' : frontierTrial() ? ['tideGate', 'lastFerry'].includes(id) || canBattle(loadout(), id, usePractice) :
     trial?.kind === 'opening' ? isOpening(id) : trial?.kind === 'journey' ? ['pass', 'lantern'].includes(id) :
     trial ? Object.hasOwn(TRIALS, id) : canBattle(campaign, id, usePractice);
   if (!access) return;
@@ -1938,6 +1994,8 @@ function drawGauges(now) {
       const after = snapshot.after[name];
       const before = snapshot.before[name];
       let poison = before.poison;
+      let burn = before.burn;
+      let frost = before.frost;
       const incoming = beatScore.strikes.filter(strike => strike.hits[0]?.side !== name && strike.hits[0]?.wardAfter);
       const latest = incoming.findLast(strike => progress >= strike.at);
       const ward = progress < .12 ? before : latest?.hits[0].wardAfter ?? incoming[0]?.hits[0].wardBefore ?? after;
@@ -1946,8 +2004,12 @@ function drawGauges(now) {
         const status = strike.milestone ?? strike.event;
         if (status && Object.hasOwn(status, 'poison') &&
             (status.type === 'cleanse' ? strike.side === name : strike.side !== name)) poison = status.poison;
+        for (const event of [status, ...(strike.elements ?? [])]) {
+          if (!event?.status || (event.type === 'frostThaw' ? event.side !== name : event.side === name)) continue;
+          ({ poison, burn, frost } = event.status);
+        }
       }
-      const label = statusText({ ...ward, poison }, battle.turn - Number(progress < .12));
+      const label = statusText({ ...ward, poison, burn, frost }, battle.turn - Number(progress < .12));
       if (element.innerHTML !== label) element.innerHTML = label;
     }
   }
@@ -2139,8 +2201,8 @@ function applyPreset(id) {
   }
   if (id !== 'clear' && (realmTrial || id.startsWith('late-')) &&
     !applyJourneyPreset(formation, id.replace(/^late-/, ''), realmTrial)) return;
-  const preset = (realmTrial ? journeyPresets(formation) : schoolTrial() ? SCHOOL_PRESETS :
-    trial?.kind === 'advanced' ? TRIAL_PRESETS : presetsFor(formation))[id];
+  const preset = (realmTrial ? journeyPresets(formation) : schoolTrial() ? schoolPresets() :
+    trial?.kind === 'advanced' ? TRIAL_PRESETS : presetsFor(formation, encounter))[id];
   const board = id === 'clear' ? Array(formation.board.length).fill(null) : preset?.board;
   if (!board || boardError(board,formation)) return;
   formation.board = board.slice();
@@ -2354,6 +2416,13 @@ function showSkyCeremony(id) {
 const commands = {
   'school-trial'() { enterSchoolTrial(); },
   'school-foe': enterSchoolTrial,
+  'element-kit'() {
+    if (!claimElementKit(campaign)) return;
+    draw();
+    store();
+    announce('卷焰灯、凝霜针已入器囊。可温养，两气起手的摆法见洗药汀。');
+    side.querySelector('.prep-intel summary')?.focus({ preventScroll: true });
+  },
   'poison-kit'() {
     if (!claimPoisonKit(campaign)) return;
     if (modal.open) modal.close();
@@ -2818,7 +2887,10 @@ const art = createScenery($('#landscape'),now => {
 });
 
 try { saved = readSave(localStorage.getItem(saveKey)); } catch { canStore = false; }
-draw();
+const directTrial = new URL(location.href).searchParams.get('trial');
+if (directTrial === 'ember' || directTrial === 'frost') {
+  enterSchoolTrial(directTrial === 'ember' ? 'schoolEmber' : 'schoolFrost');
+} else draw();
 requestAnimationFrame(tick);
 
 async function initSdk() {
@@ -2832,7 +2904,10 @@ async function initSdk() {
     bridge.platform?.onPauseChange?.(value => { if (value === true || value?.paused) setPaused(true); });
     if (!saved && bridge.storage?.getJson) {
       const remote = readSave(await bridge.storage.getJson(saveKey,null));
-      if (view === 'title' && remote && !saved) { saved = remote; drawTitle(); }
+      if (remote && !saved) {
+        saved = remote;
+        if (view === 'title') drawTitle();
+      }
     }
   } catch { /* Local play and storage remain available. */ }
 }
