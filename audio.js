@@ -5,6 +5,7 @@ export function createSound() {
   let timer;
   let note = 0;
   let effects;
+  let music;
   let noise;
   let effectsPaused = false;
   const transient = new Set();
@@ -18,7 +19,7 @@ export function createSound() {
     transient.clear();
   }
   function tone(frequency, duration, volume, shape = 'sine', slide = 1, bus = effects) {
-    if (muted || hostMuted || context?.state !== 'running' || (bus === effects && effectsPaused)) return;
+    if (muted || hostMuted || context?.state !== 'running' || document.hidden || (bus === effects && effectsPaused)) return;
     const oscillator = context.createOscillator();
     const gain = context.createGain();
     const now = context.currentTime;
@@ -29,7 +30,7 @@ export function createSound() {
     gain.gain.exponentialRampToValueAtTime(volume, now + Math.min(.06, duration * .25));
     gain.gain.exponentialRampToValueAtTime(.001, now + duration);
     oscillator.connect(gain).connect(bus);
-    if (bus === effects) track(oscillator);
+    track(oscillator);
     oscillator.start(now);
     oscillator.stop(now + duration + .01);
   }
@@ -40,7 +41,17 @@ export function createSound() {
         context = new Audio();
         effects = context.createGain();
         effects.gain.value = effectsPaused ? 0 : 1;
-        effects.connect(context.destination);
+        music = context.createGain();
+        music.gain.value = .68;
+        const limiter = context.createDynamicsCompressor();
+        limiter.threshold.value = -17;
+        limiter.knee.value = 10;
+        limiter.ratio.value = 5;
+        limiter.attack.value = .004;
+        limiter.release.value = .16;
+        effects.connect(limiter);
+        music.connect(limiter);
+        limiter.connect(context.destination);
         noise = context.createBuffer(1, context.sampleRate / 2, context.sampleRate);
         const samples = noise.getChannelData(0);
         for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
@@ -48,14 +59,14 @@ export function createSound() {
       if (context?.state === 'suspended') context.resume().catch(() => {});
     }
     if (!timer && context) timer = window.setInterval(() => {
-      if (document.hidden || muted || hostMuted) return;
+      if (document.hidden || muted || hostMuted || effectsPaused) return;
       const frequency = melody[note % melody.length];
-      if (note++ % 8 === 0) tone(98, 2.7, .025, 'sine', 1, context.destination);
-      if (frequency) { tone(frequency, 1.75, .033, 'triangle', 1, context.destination); tone(frequency * 2, .7, .009, 'sine', 1, context.destination); }
+      if (note++ % 8 === 0) tone(98, 2.7, .025, 'sine', 1, music);
+      if (frequency) { tone(frequency, 1.75, .033, 'triangle', 1, music); tone(frequency * 2, .7, .009, 'sine', 1, music); }
     }, 640);
   }
   function rush(frequency, duration, volume, kind = 'bandpass') {
-    if (muted || hostMuted || effectsPaused || context?.state !== 'running') return;
+    if (muted || hostMuted || effectsPaused || document.hidden || context?.state !== 'running') return;
     const source = context.createBufferSource();
     const filter = context.createBiquadFilter();
     const gain = context.createGain();
@@ -71,20 +82,6 @@ export function createSound() {
     track(source);
     source.start(now);
     source.stop(now + duration);
-  }
-
-  function prepare(events, speed) {
-    if (events.some(event => event.effect === 'sword')) {
-      rush(1350, .23 / speed, .12);
-      tone(470, .19 / speed, .035, 'triangle', 1.8);
-    }
-    if (events.some(event => event.type === 'crop' || event.effect === 'gulp')) {
-      tone(138, .26 / speed, .064, 'triangle', .64);
-      rush(390, .24 / speed, .13, 'lowpass');
-    }
-    if (events.some(event => event.type === 'intent' && event.item === 'surge')) tone(109, .46 / speed, .045, 'sine', 1.48);
-    if (events.some(event => event.type === 'charge')) tone(185, .31 / speed, .036, 'triangle', 1.4);
-    if (events.some(event => event.type === 'recall')) { tone(768, .31 / speed, .05); tone(1190, .22 / speed, .024); }
   }
 
   function chest(stage) {
@@ -105,70 +102,93 @@ export function createSound() {
     }
   }
 
-  function contact(events, phase, speed) {
-    const has = effect => events.some(event => event.effect === effect && (event.lost ?? event.amount) > 0);
-    const did = type => events.some(event => event.type === type);
-    const time = duration => duration / Math.sqrt(speed);
-    const finisher = events.some(event => event.side === 'you' && event.effect === 'sword' && event.target === 'body' && event.defeated);
-    const precise = events.some(event => event.side === 'you' && event.type === 'block' && event.item === 'reeds' && event.precise);
-    if (has('sword')) {
-      tone(finisher ? 98 : 155, time(finisher ? .31 : .16), .14, 'triangle', .47);
-      tone(finisher ? 1730 : 1260, time(finisher ? .23 : .11), .086, 'triangle', .58);
-      rush(2300, time(.11), finisher ? .24 : .17);
+  function cue(cue, speed) {
+    const time = length => length / speed ** .75;
+    if (cue.kind === 'support') {
+      const has = type => cue.events.some(event => event.type === type);
+      if (has('shield')) {
+        tone(534, time(.25), .055, 'sine', 1.23);
+        tone(812, time(.17), .033, 'triangle', .99);
+      } else if (has('sigil')) {
+        rush(1250, time(.16), .073);
+        tone(350, time(.21), .032, 'triangle', 1.39);
+      } else if (has('volts') || has('charge') || has('intent')) {
+        tone(has('volts') ? 82 : 126, time(.25), .064, 'triangle', 1.47);
+      } else if (has('recall') || has('return') || has('summon')) {
+        tone(570, time(.2), .051, 'sine', 1.51);
+      } else if (has('dry') || has('sealed') || has('skip')) {
+        tone(186, time(.094), .037, 'triangle', .73);
+      } else if (cue.events.some(event => event.type === 'qi' && event.amount > 0)) {
+        tone(277, time(.18), .046, 'sine', 1.29);
+      }
+      if (has('gale')) rush(650, time(.31), .11);
+      return;
     }
-    if (has('lightning') || events.some(event => event.effect === 'skyBolt' && event.type === 'hit')) {
-      tone(103, time(.28), .1, 'triangle', .37);
-      rush(2400, time(.17), .19);
+    const { strike } = cue;
+    const hit = strike.hits[0];
+    const effect = hit?.effect;
+    const pet = strike.assist?.treasureId;
+    const block = strike.wards.find(event => event.type === 'block');
+    const shatter = strike.wards.some(event => event.type === 'shatter');
+    const thunder = ['lightning', 'skyBolt', 'quake'].includes(effect) || pet === 'swarmBell';
+    const stone = effect === 'stone' || effect === 'hammer';
+    if (cue.kind === 'windup') {
+      if (effect === 'pet') rush(pet === 'hawk' ? 2140 : 1060, time(.14), .108);
+      else if (thunder) tone(58, time(.17), .071, 'triangle', 2.2);
+      else if (stone || strike.event?.type === 'crop') rush(460, time(.14), .12, 'lowpass');
+      else if (effect === 'sword' || effect === 'needle' || effect === 'trinket') {
+        rush(effect === 'trinket' ? 2260 : 1510, time(.105), .108);
+      }
+      return;
     }
-    if (events.some(event => event.power === 'union' && !event.missed)) {
-      tone(494, time(.31), .052, 'sine', 1.2);
-      tone(660, time(.24), .046, 'triangle', .88);
+    if (block) {
+      tone(block.precise ? 1420 : 960, time(.15), .10, 'sine', .89);
+      tone(2137, time(.10), .055, 'triangle', .78);
+      rush(3150, time(.064), .10);
     }
-    if (events.some(event => event.power === 'mandate' && !event.missed)) tone(392, time(.38), .068, 'sine', 2);
-    if (has('stone') || has('hammer') || has('quake')) {
-      tone(has('stone') ? 118 : 83, time(.33), .15, 'triangle', .52);
-      rush(325, time(.25), .19, 'lowpass');
+    if (shatter) {
+      rush(3970, time(.18), .19);
+      tone(1267, time(.13), .074, 'triangle', .47);
     }
-    if (has('bee') || has('split')) tone(288, time(.16), .072, 'triangle', 1.57);
-    if (has('needle') || has('guard')) rush(760, time(.15), .12);
-    if (did('gale')) { rush(670, time(.36), .15); tone(133, time(.29), .06, 'sine', .49); }
-    for (const event of events.filter(row => row.power === 'pet')) {
-      const pitch = { fox:697, turtle:196, hawk:882, deer:523 }[event.treasureId];
-      tone(pitch, time(.24), .078, event.treasureId === 'turtle' ? 'triangle' : 'sine', event.timing === 'strike' ? 1.42 : .85);
-      tone(pitch * 1.5, time(.29), .042);
+    if (strike.event?.type === 'crop') {
+      rush(980, time(.21), .20);
+      tone(94, time(.24), .12, 'triangle', .53);
+    } else if (strike.event?.timing === 'heal' || strike.event?.metric === 'heal') {
+      tone(388, time(.25), .066, 'sine', 1.5);
+      tone(578, time(.22), .042, 'triangle', 1.25);
     }
-    if (did('block')) {
-      tone(precise ? 1047 : 845, time(precise ? .41 : .26), .073, 'sine', 1.17);
-      tone(precise ? 1568 : 1337, time(.17), .036);
-      if (precise) tone(2093, time(.21), .042, 'triangle', 1.12);
+    if (!strike.amount) return;
+    if (thunder) {
+      rush(2470, time(.17), .18);
+      tone(86, time(.30), .17, 'triangle', .40);
+      tone(163, time(.18), .062, 'sine', .58);
+    } else if (stone || strike.heavy) {
+      tone(stone ? 102 : 123, time(.27), block ? .095 : .16, 'triangle', .43);
+      rush(stone ? 355 : 1920, time(.15), .155, stone ? 'lowpass' : 'bandpass');
+    } else if (effect === 'pet') {
+      rush(1640, time(.095), .135);
+      tone(pet === 'hawk' ? 782 : 305, time(.14), .11, 'triangle', .67);
+    } else if (effect === 'trinket' || effect === 'sigil') {
+      rush(2525, time(.073), .096);
+      tone(682, time(.14), .075, 'triangle', .72);
+    } else if (effect === 'bee' || effect === 'split') {
+      tone(286 + 29 * strike.hits.length, time(.105), .083, 'triangle', .76);
+    } else {
+      tone(163, time(.132), block ? .070 : .123, 'triangle', .48);
+      tone(1170, time(.082), .059, 'triangle', .61);
+      rush(2220, time(.079), .14);
     }
-    if (did('crop')) {
-      rush(1040, time(.21), .23);
-      tone(90, time(.28), .13, 'triangle', .56);
-    } else if (has('gulp')) {
-      const stone = events.some(event => event.intercept && event.effect === 'gulp');
-      rush(stone ? 415 : 2080, time(.16), .18);
-      tone(stone ? 117 : 328, time(.21), .11, 'triangle', .64);
-    }
-    if (did('shatter')) { rush(3400, time(.19), .23); tone(1190, time(.16), .055, 'triangle', .46); }
-    if (did('interrupt')) { rush(480, time(.21), .23); tone(151, time(.25), .1, 'triangle', .41); }
-    if (did('phase')) tone(132, time(.34), .075, 'sine', 1.76);
-    const combo = events.find(event => event.type === 'link');
-    if (combo?.link === 'sword') tone(998, time(.22), .062, 'triangle', 1.5);
-    if (combo?.link === 'swarm') { tone(396, time(.28), .062, 'triangle', 1.46); tone(571, time(.29), .031); }
-    if (combo?.link === 'stone') tone(89, time(.36), .09, 'sine', .52);
-    if (did('return') || did('summon')) tone(197, time(.22), .04, 'triangle', 1.57);
-    if (phase === 'win' || phase === 'loss') tone(phase === 'win' ? 72 : 102, time(.41), .14, 'sine', .64);
+    if (strike.lethal) tone(65, time(.36), .11, 'sine', .53);
   }
   return { chest,
-    play, prepare, contact, silence, muted: () => muted,
+    play, cue, silence, muted: () => muted,
     setPaused(value) {
       effectsPaused = value;
       if (value) silence();
       if (effects) effects.gain.value = value || hostMuted ? 0 : 1;
     },
-    setMuted(value) { muted = Boolean(value); if (muted) context?.suspend().catch(() => {}); else play(); },
-    hostEnabled(value) { hostMuted = !value; if (effects) effects.gain.value = value && !effectsPaused ? 1 : 0; },
+    setMuted(value) { muted = Boolean(value); if (muted) { silence(); context?.suspend().catch(() => {}); } else play(); },
+    hostEnabled(value) { hostMuted = !value; if (!value) silence(); if (music) music.gain.value = value ? .68 : 0; if (effects) effects.gain.value = value && !effectsPaused ? 1 : 0; },
     note(frequency) { tone(frequency, .16, .045, 'triangle', .79); },
   };
 }

@@ -15,6 +15,8 @@ import {
   newTreasureTrial, openCache, restoreBattleTreasure, restoreTreasure, trainPet, treasureSlots,
 } from '../logic.js';
 
+import { CONTACT, contactPhase, healthAt, scoreBeat } from '../playback.js';
+
 function firstEnding() {
   const state = setup(null, ['player-1']);
   for (const { action } of referenceRoute()) if (validateAction(state, 'player-1', action)) applyAction(state, 'player-1', action);
@@ -1546,4 +1548,50 @@ test('trinkets never affect empty old battle records or isolated collections', (
   const replay = replayBattle(old);
   while (replay.phase === 'playing') stepBattle(replay);
   assert.deepEqual(replay.events, old.events);
+});
+
+test('the treasure rehearsal presents the actual sword, pendant and fox contacts in order', () => {
+  const campaign = newTreasureTrial();
+  assert.ok(openCache(campaign, 'welcome'));
+  claimCache(campaign, 1, 'swordKnot');
+  equipTreasure(campaign, 0, 'swordKnot');
+  const battle = runBattle('treasureDuel', campaign);
+  const rows = battle.events.filter(event => event.turn === 2);
+  const start = structuredClone(rows);
+  const score = scoreBeat(rows);
+  assert.deepEqual(score.strikes.map(strike => [strike.hits[0].effect, strike.assist?.treasureId, strike.amount]), [
+    ['sword', undefined, 30], ['trinket', 'swordKnot', 16], ['pet', 'fox', 22],
+  ]);
+  assert.deepEqual(score.strikes.map(strike => healthAt(score, 'foe', 96, 28, strike.at).hp), [66, 50, 28]);
+  assert.deepEqual(score.cues.filter(cue => cue.kind === 'contact').map(cue => cue.at), score.strikes.map(strike => strike.at));
+  const fox = score.strikes.at(-1);
+  assert.equal(contactPhase(fox, fox.at - .01, true), 0);
+  assert.equal(contactPhase(fox, fox.at + .038), CONTACT);
+  assert.deepEqual(rows, start);
+  assert.equal(battle.phase, 'win');
+  assert.equal(battle.turn, 6);
+  assert.equal(runBattle('treasureDuel', newTreasureTrial()).phase, 'draw');
+});
+
+test('a ward and break attach to their incoming strike without duplicating damage or counting overkill', () => {
+  const hit = (side, target, lost, from) => ({ type:'hit', effect:from ? 'bee' : 'sword', side, target, amount:30, lost, from });
+  const score = scoreBeat([
+    { type:'shield', side:'you' },
+    { type:'block', side:'you', amount:30, full:true },
+    hit('foe', 'body', 0),
+    hit('you', 92, 10, 67),
+    hit('you', 92, 7, 68),
+    { type:'block', side:'you', amount:12 },
+    { type:'shatter', side:'you' },
+    { ...hit('foe', 'body', 3), defeated:true },
+    hit('foe', 'body', 0),
+  ]);
+  assert.deepEqual(score.strikes.map(strike => [strike.side, strike.amount, strike.wards.map(row => row.type)]), [
+    ['foe', 0, ['block']], ['you', 17, []], ['foe', 3, ['block', 'shatter']],
+  ]);
+  assert.deepEqual(score.strikes[1].hits.map(row => row.from), [67, 68]);
+  assert.equal(score.strikes.at(-1).lethal, true);
+  assert.equal(healthAt(score, 'you', 3, 0, score.strikes[1].at).hp, 3);
+  assert.equal(healthAt(score, 'you', 3, 0, score.strikes[2].at).hp, 0);
+  assert.equal(healthAt(score, 'foe', 50, 50, score.strikes[2].at).hp, 50);
 });

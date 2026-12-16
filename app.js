@@ -18,6 +18,7 @@ import {
 } from './logic.js';
 import { cacheArt, createScenery, encounterArt, treasureArt } from './art.js';
 import { createSound } from './audio.js';
+import { CONTACT, healthAt, scoreBeat } from './playback.js';
 
 const $ = selector => document.querySelector(selector);
 const root = $('#game');
@@ -78,7 +79,11 @@ const effectDuration = () => 880 / speed;
 const beatLength = () => (earlyBattle() ? 1120 : 1450) / speed;
 let speed = 1;
 let paused = false;
-let contactPlayed = true;
+let beatScore = scoreBeat([]);
+let beatEvents = [];
+let soundCursor = 0;
+let hiddenAt = null;
+let reviewFrame = null;
 let growthFrom = null;
 let selectingSpirit = false;
 let toastTimer;
@@ -216,6 +221,7 @@ function store() {
 }
 
 function show(next, targetTab = tab) {
+  if (['battle','result'].includes(view) && !['battle','result'].includes(next)) sound.silence();
   view = next;
   if (next === 'world' && !trial && !campaign.treasure && treasureAvailable(campaign)) restoreTreasure(campaign);
   skyCeremony = null;
@@ -1276,11 +1282,12 @@ function partyHealth(team, name, enemy = false) {
     guard ? '芦卫 ' + guard.hp + '/' + guard.maxHp + (guard.openUntil >= battle.turn ? ' · 被牵开' : '') :
     team.enraged ? '炉甲已裂' : '灵气';
   const previous = battle.history?.at(-1)?.[enemy ? 'enemyHpBefore' : 'hpBefore'] ?? team.hp;
-  const changing = view === 'battle' && !reducedMotion.matches && previous > team.hp;
+  const side = enemy ? 'foe' : 'you';
+  const hp = view === 'battle' ? healthAt(beatScore, side, previous, team.hp, playbackProgress(performance.now())).hp : team.hp;
   return '<div class="health' + (enemy ? ' enemy' : '') + '"><div class="health-name"><span>' + name +
-    '</span><small data-before="' + previous + '" data-after="' + team.hp + '" data-max="' + team.maxHp + '">' + Number(team.hp) + '/' +
-    Number(team.maxHp) + '</small></div><div class="gauge" data-hp="' + (team.hp / team.maxHp * 100) + '" data-before="' +
-    ((changing ? previous : team.hp) / team.maxHp * 100) + '"><span></span><i></i></div>' +
+    '</span><small data-life="' + side + '">' + hp + '/' + team.maxHp +
+    '</small></div><div class="gauge" data-party="' + side + '" style="--hp-now:' + (hp / team.maxHp * 100) +
+    '%;--hp-trail:' + (hp / team.maxHp * 100) + '%"><span></span><i></i></div>' +
     '<div class="qi-dots"><span>' + extras + (team.shield ? ' · 护体' : '') + '</span><span aria-label="灵气 ' + Number(team.qi) + '">' +
     (!enemy && battle.rules >= 4 && team.board.length >= 6 ? Number(team.qi) + '/4 ' : '') +
     Array.from({length:4},(_,i) => '<i class="' + (i < team.qi ? 'live' : '') + '"></i>').join('') + '</span></div></div>';
@@ -1296,7 +1303,10 @@ function feed(rows) {
     const text = event.type === 'crop' ? '石蟾扑向药畦，吞掉一株药苗。' :
       event.effect === 'gulp' ? '石蟾扑中随从，药苗保住了。' :
       event.type === 'gale' && !event.count ? battleMoment(battle, event.turn)?.text ?? '风掠过战场。' : event.text;
-    return '<li><time>' + Number(event.turn) + ' 息</time><span class="' +
+    const strike = view === 'battle' && event.turn === battle.turn && beatScore.strikes.find(row =>
+      row.assist === event || row.event === event || row.wards.includes(event));
+    return '<li' + (strike ? ' data-reveal-at="' + strike.at + '" hidden' : '') + '><time>' +
+      Number(event.turn) + ' 息</time><span class="' +
       (event.type === 'growth' ? 'growth-effect' : ['dry', 'gale', 'fled', 'crop'].includes(event.type) ? 'warning' : '') + '">' + escapeText(text) + '</span></li>';
   }).join('') + '</ul>';
 }
@@ -1415,7 +1425,7 @@ function drawBattle() {
   const ended = view === 'result';
   const current = !ended && battle.turn ? battleSlot(battle) : -1;
   const outcomes = ended ? [] : playerTurnOutcomes(battle);
-  const currentEvents = ended ? [] : battle.events.filter(event => event.turn === battle.turn);
+  const currentEvents = ended ? [] : beatEvents;
   const combos = currentEvents.filter(event => event.type === 'link' && event.side === 'you');
   const activeSlots = new Set(outcomes.filter(event => event.type === 'cast').map(event => event.slot));
   const linkedSlots = new Set(combos.flatMap(event => event.slots));
@@ -1700,7 +1710,7 @@ function resumeGame(data = saved) {
   skyDraft = {};
   skyRoutesOpen = false;
   speed = 1;
-  contactPlayed = true;
+  if (battle) setBeatScore(true);
   if (battle) {
     paused = data.view === 'battle';
     sound.setPaused(paused);
@@ -1791,13 +1801,14 @@ function launchBattle() {
 
 function beginPlayback(fromCurrent = false) {
   paused = false;
-  sound.setPaused(false);
+  sound.silence();
+  hiddenAt = document.hidden ? performance.now() : null;
+  sound.setPaused(document.hidden);
   clearTimeout(toastTimer);
   toast.hidden = true;
   beatAt = performance.now();
-  contactPlayed = !fromCurrent;
+  setBeatScore();
   nextBeat = fromCurrent ? Infinity : beatAt + 360;
-  if (fromCurrent) sound.prepare(currentEvents(), speed);
   logOpen = false;
   show('battle');
   scrollTop();
@@ -1812,63 +1823,87 @@ function finishBattle() {
   show('result');
 }
 
-const currentEvents = () => battle.events.filter(event => event.turn === battle.turn);
-const heavyBeat = events => events.some(event => event.type === 'crop' || event.precise || event.type === 'hit' &&
+function setBeatScore(alreadyPlayed = false) {
+  beatEvents = battle.turn ? battle.events.filter(event => event.turn === battle.turn) : [];
+  beatScore = scoreBeat(beatEvents);
+  soundCursor = alreadyPlayed ? beatScore.cues.length : 0;
+  reviewFrame = null;
+}
+
+const heavyBeat = () => beatEvents.some(event => event.type === 'crop' || event.precise || event.type === 'hit' &&
   (event.defeated || event.amount >= 38 || event.effect === 'hammer' || event.effect === 'quake'));
-const playbackProgress = now => {
-  const elapsed = ((paused ? pauseAt : now) - beatAt) / effectDuration();
-  const hold = battle?.turn && !reducedMotion.matches && heavyBeat(currentEvents()) ? .075 : 0;
-  return Math.min(1, Math.max(0, elapsed < .38 ? elapsed : Math.max(.38, elapsed - hold)));
-};
+
+function playbackProgress(now) {
+  const elapsed = ((paused ? pauseAt : hiddenAt ?? now) - beatAt) / effectDuration();
+  const tail = battle?.turn && !reducedMotion.matches && heavyBeat() ? .075 : 0;
+  if (elapsed >= 1 + tail) return 1;
+  return Math.min(.999, Math.max(0, elapsed));
+}
 
 function drawGauges(now) {
-  const progress = view === 'battle' ? playbackProgress(now) : 1;
-  const contact = progress >= .38;
-  for (const bar of stage.querySelectorAll('.gauge')) {
-    const hp = Number(bar.dataset.hp);
-    const prior = Number(bar.dataset.before);
-    const ease = 1 - (1 - Math.max(0, Math.min(1, (progress - .49) / .43))) ** 2;
-    bar.style.setProperty('--hp-now', (contact ? hp : prior) + '%');
-    bar.style.setProperty('--hp-trail', (prior + (hp - prior) * ease) + '%');
-  }
-  for (const life of stage.querySelectorAll('.health-name [data-before]')) {
-    const value = (contact ? life.dataset.after : life.dataset.before) + '/' + life.dataset.max;
+  if (view !== 'battle') return;
+  const progress = playbackProgress(now);
+  for (const bar of stage.querySelectorAll('.gauge[data-party]')) {
+    const side = bar.dataset.party;
+    const team = battle[side];
+    const previous = battle.history?.at(-1)?.[side === 'foe' ? 'enemyHpBefore' : 'hpBefore'] ?? team.hp;
+    const { hp, trail } = healthAt(beatScore, side, previous, team.hp, progress);
+    bar.style.setProperty('--hp-now', (hp / team.maxHp * 100) + '%');
+    bar.style.setProperty('--hp-trail', ((reducedMotion.matches ? hp : trail) / team.maxHp * 100) + '%');
+    const life = stage.querySelector('[data-life="' + side + '"]');
+    const value = hp + '/' + team.maxHp;
     if (life.textContent !== value) life.textContent = value;
   }
   const crops = stage.querySelector('.crop-status[data-crop]');
   if (crops) {
-    const count = Number(crops.dataset.crop) + (contact ? 0 : Number(currentEvents().some(event => event.type === 'crop')));
-    const label = count + '/2';
+    const crop = beatScore.strikes.find(strike => strike.event?.type === 'crop');
+    const lost = crop && progress >= crop.at;
+    const label = (Number(crops.dataset.crop) + Number(Boolean(crop && !lost))) + '/2';
     const value = crops.querySelector('strong');
     if (value.textContent !== label) value.textContent = label;
-    const lost = String(view === 'battle' && contact && currentEvents().some(event => event.type === 'crop'));
-    if (crops.dataset.lost !== lost) crops.dataset.lost = lost;
+    if (crops.dataset.lost !== String(Boolean(lost))) crops.dataset.lost = String(Boolean(lost));
+  }
+  for (const row of side.querySelectorAll('[data-reveal-at][hidden]')) {
+    if (progress >= Number(row.dataset.revealAt)) row.hidden = false;
   }
   const cue = stage.querySelector('[data-contact]');
   if (cue) {
-    const text = contact ? cue.dataset.contact : cue.dataset.anticipation;
+    const appeared = beatScore.strikes.filter(strike => progress >= strike.at);
+    const assist = appeared.at(-1)?.assist;
+    const last = beatScore.strikes.at(-1)?.at ?? CONTACT;
+    const text = assist && progress < .86 ? assist.text :
+      progress >= last ? cue.dataset.contact : cue.dataset.anticipation;
     if (cue.textContent !== text) cue.textContent = text;
   }
 }
 
 function tick(now) {
   renderedFrames++;
-  if (view === 'battle' && !paused) {
-    if (!contactPlayed && playbackProgress(now) >= .38) {
-      contactPlayed = true;
-      sound.contact(currentEvents(), battle.phase, speed);
+  if (view === 'battle' && !paused && hiddenAt === null) {
+    const progress = playbackProgress(now);
+    const pending = [];
+    while (beatScore.cues[soundCursor]?.at <= progress) {
+      const cue = beatScore.cues[soundCursor++];
+      if ((progress - cue.at) * effectDuration() <= 95) pending.push(cue);
     }
-    if (localPlayback?.turn === battle.turn && playbackProgress(now) >= 1) {
+    if (speed > 1) {
+      // Prioritize the last contact if several cues land between rendered frames.
+      const cue = pending.findLast(row => row.kind === 'contact') ?? pending.at(-1);
+      if (cue) sound.cue(cue, speed);
+    } else {
+      for (const cue of pending) sound.cue(cue, speed);
+    }
+    if (localPlayback?.turn === battle.turn && progress >= 1) {
+      reviewFrame = Math.min(.94, (beatScore.strikes.at(-1)?.at ?? CONTACT) + .085);
       setPaused(true);
       focusAction('replay-moment', localPlayback.turn);
     } else if (battle.phase !== 'playing') {
-      if (playbackProgress(now) >= 1) finishBattle();
+      if (progress >= 1) finishBattle();
     } else if (now >= nextBeat) {
       stepBattle(battle);
       beatAt = now;
       nextBeat = now + beatLength();
-      contactPlayed = false;
-      sound.prepare(currentEvents(), speed);
+      setBeatScore();
       const focused = document.activeElement?.dataset.action;
       const focusId = document.activeElement?.dataset.id;
       drawBattle();
@@ -1882,7 +1917,7 @@ function tick(now) {
 
 function setSpeed(value) {
   if (view !== 'battle' || ![1,2,4].includes(value)) return;
-  const now = performance.now();
+  const now = hiddenAt ?? performance.now();
   if (paused) pauseLeft *= speed / value;
   else nextBeat = now + Math.max(0,nextBeat - now) * speed / value;
   const frameAt = paused ? pauseAt : now;
@@ -1896,19 +1931,35 @@ function setSpeed(value) {
 
 function setPaused(value) {
   if (view !== 'battle' || paused === value) return;
-  const now = performance.now();
+  const now = hiddenAt ?? performance.now();
   if (value) {
     pauseLeft = Math.max(0,nextBeat - now);
     pauseAt = now;
   } else {
     nextBeat = now + pauseLeft;
     beatAt += now - pauseAt;
+    reviewFrame = null;
   }
   paused = value;
-  sound.setPaused(value);
+  sound.setPaused(value || hiddenAt !== null);
   drawBattle();
   focusAction('pause');
 }
+
+document.addEventListener('visibilitychange', () => {
+  const now = performance.now();
+  if (document.hidden) {
+    hiddenAt = now;
+    sound.setPaused(true);
+  } else {
+    if (hiddenAt !== null && view === 'battle' && !paused) {
+      beatAt += now - hiddenAt;
+      nextBeat += now - hiddenAt;
+    }
+    hiddenAt = null;
+    sound.setPaused(view === 'battle' && paused);
+  }
+});
 
 function moveRelic(source, target) {
   reviewSlot = null;
@@ -2631,8 +2682,8 @@ document.addEventListener('visibilitychange',() => {
 const art = createScenery($('#landscape'),now => {
   const active = !skyCeremony && (view === 'battle' || view === 'result') ? battle : null;
   const shown = view === 'prep' || active ? encounter : null;
-  const progress = active ? playbackProgress(now) : 1;
-  const events = active && active.turn && (view === 'battle' || progress < 1) ? active.events.filter(event => event.turn === active.turn) : [];
+  const progress = active && view === 'battle' ? reviewFrame ?? playbackProgress(now) : 1;
+  const events = active && view === 'battle' ? beatEvents : [];
   const late = shown && (LATE_ARENAS[shown] || RIFT_ARENAS[shown] || SKY_ARENAS[shown]);
   const step = view === 'world' && (tab === 'sky' && frontierTrial() || campaign.foundation && ['story','journal'].includes(tab)) ?
     journeyStep(worldLoadout()) : null;
@@ -2650,7 +2701,7 @@ const art = createScenery($('#landscape'),now => {
     journeyEnemy: late ? scene : null, journeyGuard: late?.guardHp,
     ceremony: Math.min(1, Math.max(0, (now - (skyCeremony?.started ?? resultAt)) / 1200)),
     promotion: skyCeremony?.id ?? (active && view === 'result' && !active.practice && active.phase === 'win' && promotionNames[shown] ? shown : null),
-    encounter: shown, rivalGuard: shown === 'rival' && loadout().progression, battle: active, progress, events, paused: Boolean(active && paused), time: pauseAt,
+    encounter: shown, rivalGuard: shown === 'rival' && loadout().progression, battle: active, progress, events, score: active && view === 'battle' ? beatScore : null, paused: Boolean(active && paused), time: pauseAt,
   };
 });
 
