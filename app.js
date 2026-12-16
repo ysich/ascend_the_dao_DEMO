@@ -20,7 +20,7 @@ import {
   ELEMENT_DUELS, ELEMENT_PRESETS, ELEMENT_EVENTS, claimElementKit, grantPartyReward, settleTide, tideFormation,
   TIDE_ARENAS, TIDE_COMPANIONS, postponeTide, restoreTide, shelveTide, tideArena, tideBattle, tideBrief,
   tideEligible, tideMemory, tideMilestone, tideOffer, tideRecommended, visitTide,
-} from './logic.js?v=secret-1';
+} from './logic.js?v=secret-2';
 import { cacheArt, createScenery, encounterArt, treasureArt } from './art.js?v=secret-1';
 import { createSound } from './audio.js?v=secret-1';
 import { CONTACT, healthAt, scoreBeat } from './playback.js';
@@ -596,16 +596,19 @@ function enterSecretTrial() {
 function drawSecretTrial() {
   const current = loadout();
   const records = current.secrets.records;
-  const found = keepsakeIds(current).length > 0;
+  const found = keepsakeIds(current).includes('snailLamp');
   const pending = Boolean(secretEvent(current));
   const ended = records.snailGift?.choice === 'lampstand';
   drawStage('雁回渡','奇缘试玩 · ' + age(current) + ' 岁','水从苇根分成两股。');
-  const walk = records.snailShoal ? ['river','沿岸寻访'] : records.snail ? ['retreat','闭关再访旧渡'] : ['river','沿岸采药'];
+  const walk = records.snailShoal ? ['river','沿岸寻访'] : records.snail ? ['retreat','等退水再访'] : ['river','沿岸采药'];
   side.innerHTML = '<div class="section-type">独立试玩 · 不写年谱</div><h2>浅滩微光</h2>' +
-    (ended ? '<p class="verse">每逢夜渡，你都能看见桩上留着的灯。</p>' : secretNotice(current,true)) +
+    (trial.response ? '<p class="verse" role="status" data-secret-response>' + escapeText(trial.response) + '</p>' :
+      ended ? '<p class="verse">每逢夜渡，你都能看见桩上留着的灯。</p>' : '') +
+    (ended ? '' : secretNotice(current,true)) +
     (found ? keepsakeEntry(current) : '') + '<div class="side-footer">' +
     (found ? actionButton('secret-fight','去白芦试阵',{kind:'primary',arrow:true}) :
-      ended ? actionButton('secret-restart','再走一次',{kind:'primary'}) : pending ? '' : actionButton('secret-walk',walk[1],{id:walk[0],kind:'primary',arrow:true})) +
+      pending || ended ? '' : actionButton('secret-walk',walk[1],{id:walk[0],kind:'primary',arrow:true})) +
+    actionButton('secret-restart','重走浅滩',{kind:ended ? 'primary' : 'quiet'}) +
     actionButton('return','退出奇缘试玩',{kind:'quiet'}) + '</div>';
   dock.replaceChildren();
 }
@@ -2305,6 +2308,12 @@ function retreatDialog(id) {
 }
 
 function menuDialog() {
+  if (secretTrial()) {
+    openDialog('奇缘试玩','<p>浅滩的行程只留在这趟试玩里。</p>',
+      actionButton('secret-restart','重走浅滩') + actionButton('secret-exit','退出奇缘试玩') +
+      actionButton('close','收起',{kind:'primary'}));
+    return;
+  }
   if (view === 'party') {
     partyUI.setPaused(true);
     openDialog('结伴斗法', '<p>' + (partyTrial ? '这趟渡口练阵不写入年谱。' : '斗法进度会随年谱保存。') + '</p>',
@@ -3410,23 +3419,46 @@ const commands = {
     const [id,choice] = key.split('.');
     const selected = resolveSecret(worldLoadout(),id,choice);
     if (!selected) return;
+    if (secretTrial()) trial.response = selected.reward ? '' : selected.note;
     show('world');
     if (selected.reward) showKeepsakeReward(selected);
     else {
       modal.close();
-      announce(selected.note);
-      focusAction('secret-open');
+      if (!secretTrial()) announce(selected.note);
+      if (secretTrial()) focusAction('secret-walk') || focusAction('secret-restart');
+      else focusAction('secret-open');
     }
   },
   'secret-walk'(route) {
     if (!secretTrial() || view !== 'world' || secretEvent(loadout())) return;
-    if (route === 'retreat') advanceTime(loadout(),96);
+    trial.response = '';
+    if (route === 'retreat') advanceTime(loadout(),3);
     else travel(loadout(),'river');
     show('world');
+    focusAction(secretEvent(loadout()) ? 'secret-open' : 'secret-walk');
   },
-  'secret-fight'() { if (secretTrial()) openPrep('treasureDuel',true); },
+  'secret-fight'() {
+    if (secretTrial() && keepsakeIds(loadout()).includes('snailLamp')) openPrep('treasureDuel',true);
+  },
+  'secret-exit'() {
+    if (!secretTrial()) return;
+    if (localPlayback) restorePlayback();
+    goBack();
+  },
   'secret-restart'() {
-    if (secretTrial()) { trial.loadout = newSecretTrial(); show('world','story'); scrollTop(); }
+    if (!secretTrial()) return;
+    modal.close();
+    trial.loadout = newSecretTrial();
+    trial.response = '';
+    battle = null;
+    localPlayback = null;
+    retryFrom = null;
+    paused = false;
+    speed = 1;
+    sound.setPaused(false);
+    show('world','story');
+    scrollTop();
+    focusAction('secret-open');
   },
   'secret-back'() { if (secretTrial()) { battle = null; show('world','story'); scrollTop(); } },
   'keepsake-kit': keepsakeKit,

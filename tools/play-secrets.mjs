@@ -12,6 +12,23 @@ const session = await createBrowserJourney(url.href,evidence);
 const key = 'shanzhong-yijiazi-chronicle-v1';
 const report = [];
 
+async function choose(journey,id) {
+  await journey.click('secret-open');
+  await journey.click('secret-choice',id);
+}
+
+async function reachTrialEvent(journey,id) {
+  for (let step = 0; step < 6; step++) {
+    const pending = (await journey.state()).secret;
+    if (pending === id) return;
+    if (pending) {
+      assert.equal(pending,'richMud');
+      await choose(journey,'richMud.drain');
+    } else await journey.click('secret-walk');
+  }
+  assert.equal((await journey.state()).secret,id);
+}
+
 try {
   for (const mobile of [true,false]) {
     const journey = await session.open(trial.href,mobile);
@@ -27,22 +44,14 @@ try {
     await journey.click('secret-open');
     await journey.click('secret-choice','snail.free');
     assert.match(await journey.text('#side .meridian-cue'),/背水/);
+    assert.match(await journey.text('[data-secret-response]'),/拆苇绳放螺/);
     assert.equal((await journey.state()).age,18);
     await journey.click('secret-walk','retreat');
-    assert.equal((await journey.state()).age,26);
-    await journey.click('secret-open');
-    await journey.click('secret-choice','snailShoal.backflow');
-    const intervened = {richMud:'drain',paperRain:'wet',bellFog:'answer'};
-    for (let step = 0; (await journey.state()).secret !== 'snailKiln' && step < 8; step++) {
-      const pending = (await journey.state()).secret;
-      if (pending) {
-        assert.ok(intervened[pending],pending);
-        await journey.click('secret-open');
-        await journey.click('secret-choice',pending + '.' + intervened[pending]);
-      } else await journey.click('secret-walk','river');
-    }
-    await journey.click('secret-open');
-    await journey.click('secret-choice','snailKiln.channel');
+    assert.equal((await journey.state()).age,19);
+    assert.equal(await journey.page.$('[data-secret-response]'),null);
+    await choose(journey,'snailShoal.backflow');
+    await reachTrialEvent(journey,'snailKiln');
+    await choose(journey,'snailKiln.channel');
     assert.match(await journey.text('#dialog-title'),/奇珍入囊/);
     await journey.fit();
     await journey.shot('03-归涂螺灯-' + suffix);
@@ -61,12 +70,77 @@ try {
     await journey.click('speed','4');
     await journey.phase('win');
     assert.equal((await journey.state()).beat,11);
-    await journey.click('return');
-    await journey.click('secret-back');
-    await journey.click('return');
+    if (mobile) {
+      await journey.click('return');
+      await journey.click('secret-back');
+      await journey.click('return');
+    } else {
+      await journey.click('menu',null,'.header-actions ');
+      await journey.click('secret-exit',null,'#modal ');
+    }
     assert.equal(await journey.save(),null);
     assert.equal((await journey.state()).view,'title');
     report.push({device:suffix, seconds:Math.round((performance.now()-start)/1000), comparison,result});
+    await journey.close();
+  }
+  for (const mobile of [true,false]) {
+    const journey = await session.open(trial.href,mobile);
+    const deferred = mobile ? 'snail' : 'snailShoal';
+    if (!mobile) {
+      await choose(journey,'snail.keep');
+      await reachTrialEvent(journey,'snailShoal');
+    }
+    await choose(journey,deferred + '.defer');
+    const response = await journey.text('[data-secret-response]');
+    assert.match(response,/留了个记号/);
+    if (mobile) {
+      await new Promise(resolve => setTimeout(resolve,4100));
+      assert.equal(await journey.text('[data-secret-response]'),response);
+      await journey.shot('06-留记号回应-窄屏');
+    }
+    await reachTrialEvent(journey,deferred);
+    if (mobile) await choose(journey,'snail.free');
+    const guesses = mobile ? 1 : 2;
+    for (let guess = 0; guess < guesses; guess++) {
+      await reachTrialEvent(journey,'snailShoal');
+      await choose(journey,'snailShoal.downstream');
+      await reachTrialEvent(journey,'snailKiln');
+      await choose(journey,'snailKiln.recheck');
+      assert.match(await journey.text('[data-secret-response]'),/再|下次/);
+    }
+    await reachTrialEvent(journey,'snailShoal');
+    await choose(journey,'snailShoal.backflow');
+    await reachTrialEvent(journey,'snailKiln');
+    if (mobile) {
+      await choose(journey,'snailKiln.public');
+      await reachTrialEvent(journey,'snailGift');
+      await choose(journey,'snailGift.defer');
+      await reachTrialEvent(journey,'snailGift');
+      await choose(journey,'snailGift.gift');
+    } else await choose(journey,'snailKiln.channel');
+    await journey.click('keepsake-equip','snailLamp');
+    assert.equal((await journey.state()).keepsake,'snailLamp');
+    assert.ok((await journey.state()).age < 20);
+    await journey.click('secret-fight');
+    assert.match(await journey.text('[data-keepsake-comparison]'),/佩带 · 胜 · 11 息/);
+    await journey.click('menu',null,'.header-actions ');
+    await journey.click('secret-restart',null,'#modal ');
+    assert.equal((await journey.state()).secret,'snail');
+    assert.equal((await journey.state()).keepsake,null);
+    assert.equal(await journey.save(),null);
+    if (!mobile) {
+      await choose(journey,'snail.free');
+      await reachTrialEvent(journey,'snailShoal');
+      await choose(journey,'snailShoal.downstream');
+      await reachTrialEvent(journey,'snailKiln');
+      await choose(journey,'snailKiln.public');
+      await reachTrialEvent(journey,'snailGift');
+      await choose(journey,'snailGift.lampstand');
+      assert.match(await journey.text('[data-secret-response]'),/夜渡/);
+      assert.equal(await journey.page.$('[data-action="secret-walk"]'),null);
+      await journey.shot('07-粥棚挂灯-桌面');
+    }
+    report.push({deferred,wrongGuesses:guesses,snailLamp:true,restart:true});
     await journey.close();
   }
   for (const path of oldSaves) {

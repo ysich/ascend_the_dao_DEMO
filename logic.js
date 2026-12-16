@@ -2398,6 +2398,8 @@ const secretVignettes = [
 
 const secretGroups = [...secretStories, ...secretVignettes.map(event => [event])];
 const secretEntries = new Map(secretGroups.flat().map(event => [event.id,event]));
+const secretTrialChronicles = new WeakSet();
+const SECRET_TRIAL_MONTH_LIMIT = 47;
 const matchesSecretChoice = (records, condition) => !condition || records[condition[0]]?.choice === condition[1];
 const secretChoicesFor = (event, records) => event.choices.filter(choice => !choice.needs || matchesSecretChoice(records,choice.needs))
   .filter(choice => !choice.missing || !matchesSecretChoice(records,choice.missing));
@@ -2458,8 +2460,11 @@ export function secretHint(campaign) {
   if (!secretsAvailable(campaign) || !state) return '';
   const held = Object.keys(state.holds).find(id => !state.records[id]);
   if (held) return '暂别的缘分仍在。再走几程，也会遇见。';
-  return secretStories.map(group => group.filter(event => state.records[event.id]).at(-1))
-    .filter(event => event?.hint && (!state.records.snailKiln || event.id !== 'snailKiln' || state.records.snailKiln.choice === 'public')).sort((a,b) => state.records[b.id].step - state.records[a.id].step)[0]?.hint ?? '';
+  const latest = secretStories.map(group => group.filter(event => state.records[event.id]).at(-1))
+    .filter(event => event?.hint && (!state.records.snailKiln || event.id !== 'snailKiln' || state.records.snailKiln.choice === 'public'))
+    .sort((a,b) => state.records[b.id].step - state.records[a.id].step)[0];
+  if (secretTrialChronicles.has(campaign) && latest?.id === 'snail') return '退水后再看背水岸上的螺纹。';
+  return latest?.hint ?? '';
 }
 
 function encounterStep(campaign, route, hash) {
@@ -2469,15 +2474,18 @@ function encounterStep(campaign, route, hash) {
   if (state.pending) return null;
   const seed = campaign.growth?.seed ?? 'old-ferry';
   const cycle = hash(seed + '/encounter-month') % 2 + 2;
+  const preview = secretTrialChronicles.has(campaign);
   const pool = [];
   for (const group of secretGroups) {
+    const snailTrail = group === secretStories[0];
+    if (preview && !snailTrail && group[0].id !== 'richMud') continue;
     const next = group.findIndex(event => !state.records[event.id]);
     if (next < 0) continue;
     const event = group[next];
     if (!matchesSecretChoice(state.records,event.after) || !secretEligible(campaign,event) || (state.holds[event.id] ?? 0) > state.steps) continue;
     const previous = next ? state.records[group[next - 1].id] : null;
     const travelled = previous ? state.steps - previous.step : state.steps;
-    const due = campaign.months - (previous?.month ?? 0) >= (event.gap ?? 0);
+    const due = preview || campaign.months - (previous?.month ?? 0) >= (event.gap ?? 0);
     const matching = event.routes.includes(route);
     if (previous) {
       if (travelled < 1 || (!due && travelled < cycle + 2) || (!matching && travelled < 2)) continue;
@@ -2487,7 +2495,7 @@ function encounterStep(campaign, route, hash) {
     if (!previous && !event.ascended && recent) continue;
     const weight = hash(seed + '/' + state.steps + '/' + event.id) % 100;
     const overdue = previous && travelled >= cycle + 3;
-    pool.push({event, priority:weight + (overdue ? 100 : previous ? 27 : 0) +
+    pool.push({event, priority:weight + (preview && snailTrail ? 150 : overdue ? 100 : previous ? 27 : 0) +
       (matching ? 23 : 0) + (event.ascended ? 50 : 0)});
   }
   pool.sort((a,b) => b.priority - a.priority);
@@ -2902,7 +2910,9 @@ export function advanceTime(campaign, months, training = true) {
   const from = campaign.months;
   const oldAge = age(campaign);
   const oldNurture = campaign.nurture.hive;
-  campaign.months = Math.min(campaign.journey?.beyond ? MAX_MONTHS : campaign.journey ? 3600 : 720, campaign.months + months);
+  const preview = secretTrialChronicles.has(campaign);
+  const limit = preview ? SECRET_TRIAL_MONTH_LIMIT : campaign.journey?.beyond ? MAX_MONTHS : campaign.journey ? 3600 : 720;
+  campaign.months = Math.min(limit, campaign.months + months);
   months = campaign.months - from;
   if (campaign.tending) campaign.nurture[campaign.tending] = addYears(campaign.nurture[campaign.tending], months);
   if (training) {
@@ -2921,7 +2931,7 @@ export function advanceTime(campaign, months, training = true) {
     if (study) news.unshift(study + '。');
     considerEncounter(campaign, 'retreat', from);
   }
-  if (training && (months || campaign.journey)) considerSecret(campaign,'retreat');
+  if (training && (months || campaign.journey || preview)) considerSecret(campaign,'retreat');
   return news;
 }
 
@@ -4070,6 +4080,7 @@ export function newTreasureTrial() {
 
 export function newSecretTrial() {
   const campaign = newTreasureTrial();
+  secretTrialChronicles.add(campaign);
   campaign.growth.seed = 'quiet-shoal';
   campaign.months = 24;
   campaign.done.toad = true;
