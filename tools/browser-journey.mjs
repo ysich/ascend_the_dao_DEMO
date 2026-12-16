@@ -16,7 +16,7 @@ export async function createBrowserJourney(target, evidence) {
   await mkdir(evidence, { recursive:true });
 
   const sel = (action, id) => 'button[data-action="' + action + '"]' + (id == null ? '' : '[data-id="' + id + '"]');
-  const urlFor = source => /^https?:/.test(source) ? source : pathToFileURL(resolve(source)).href;
+  const urlFor = source => /^(?:https?|file):/.test(source) ? source : pathToFileURL(resolve(source)).href;
   const issues = [];
   const key = 'shanzhong-yijiazi-chronicle-v1';
 
@@ -42,7 +42,7 @@ export async function createBrowserJourney(target, evidence) {
     const save = () => page.evaluate(key => localStorage.getItem(key), key);
     const click = async (action, id, scope = '') => {
       const selector = scope + sel(action,id) + ':not(:disabled):not([hidden])';
-      const folded = await page.$('details:is(.opening-extras,.world-side-activities):not([open]):has(' + selector + ') > summary');
+      const folded = await page.$('details:is(.opening-extras,.world-side-activities,.formation-details):not([open]):has(' + selector + ') > summary');
       if (folded) await folded.click();
       await page.waitForSelector(selector, {visible:true,timeout:5500});
       if (mobile) {
@@ -73,7 +73,11 @@ export async function createBrowserJourney(target, evidence) {
     const select = (setting, value) => page.select('select[data-setting="' + setting + '"]', String(value));
     async function fight(expected) {
       await click('start');
-      await click('speed',4);
+      await page.waitForFunction(selector => {
+        const speed = document.querySelector(selector);
+        if (speed) { speed.click(); return true; }
+        return Boolean(document.querySelector('.battle-end'));
+      },{timeout:5500},sel('speed',4));
       if (expected) await phase(expected);
       else await page.waitForSelector('.battle-end', {visible:true,timeout:18000});
       return state();

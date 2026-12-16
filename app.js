@@ -16,13 +16,15 @@ import {
   CACHES, PETS, TREASURES, befriendPet, claimCache, equipPet, equipTreasure, exchangeTreasure, newTreasureTrial, openCache,
   restoreBattleTreasure, restoreTreasure, trainPet, treasureAvailable, treasureCost, treasureSlots,
   POISON_ARENAS, SCHOOL_DUELS, SCHOOL_PRESETS, newSchoolTrial, claimPoisonKit, battleStatus,
-  ELEMENT_DUELS, ELEMENT_PRESETS, ELEMENT_EVENTS, claimElementKit, grantPartyReward,
-} from './logic.js?v=formation-2';
-import { cacheArt, createScenery, encounterArt, treasureArt } from './art.js?v=formation-2';
-import { createSound } from './audio.js';
+  ELEMENT_DUELS, ELEMENT_PRESETS, ELEMENT_EVENTS, claimElementKit, grantPartyReward, settleTide, tideFormation,
+  TIDE_ARENAS, TIDE_COMPANIONS, postponeTide, restoreTide, tideArena, tideBattle, tideBrief,
+  tideEligible, tideMemory, tideMilestone, tideOffer, tideRecommended, visitTide,
+} from './logic.js?v=tide-1';
+import { cacheArt, createScenery, encounterArt, treasureArt } from './art.js?v=tide-1';
+import { createSound } from './audio.js?v=tide-1';
 import { CONTACT, healthAt, scoreBeat } from './playback.js';
-import { partyAvailable, restoreParty } from './party.js?v=formation-2';
-import { createPartyUI } from './party-ui.js?v=formation-2';
+import { partyAvailable, restoreParty } from './party.js?v=tide-1';
+import { createPartyUI } from './party-ui.js?v=tide-1';
 
 const $ = selector => document.querySelector(selector);
 const root = $('#game');
@@ -49,7 +51,13 @@ const partyUI = createPartyUI({
   stage,side,dock,button:actionButton,sound,announce,persist:store,
   reward:grant=>grantPartyReward(campaign,grant),leave:leaveParty,
 });
-const loadout = () => trial?.loadout ?? campaign;
+let borrowedTide = null;
+let tideManual = false;
+const tideTrial = () => trial?.kind === 'tide';
+const tideLedger = () => tideTrial() ? trial.tide : campaign.tide;
+const tideRun = () => tideLedger()?.run;
+const tideCombat = () => Object.hasOwn(TIDE_ARENAS,encounter);
+const loadout = () => trial?.kind === 'replay' ? trial.loadout : borrowedTide ?? trial?.loadout ?? campaign;
 const openingTrial = () => trial?.kind === 'opening';
 const formationTrial = () => trial?.kind === 'formation';
 const earlyBattle = () => isOpening(encounter) && loadout().progression;
@@ -345,6 +353,8 @@ function readSave(value) {
     restoreFrontier(current);
     restoreTreasure(current);
     restoreParty(current);
+    restoreTide(current);
+    if (Object.hasOwn(TIDE_ARENAS,data.battle?.id) && !Object.hasOwn(TIDE_COMPANIONS,data.battle.tideAlly)) return null;
     if (data.battle?.growth) data.battle.growth = restoreBattleGrowth(data.battle.growth, data.battle.path);
     if (data.battle?.rules >= 7) data.battle.lineage = restoreLineage(data.battle.lineage);
     if (data.battle?.rules >= 9) data.battle.treasure = restoreBattleTreasure(data.battle.treasure);
@@ -358,7 +368,12 @@ function readSave(value) {
 }
 
 function store() {
-  if (view === 'title' || trial || partyTrial || localPlayback || growthWalk) return;
+  if (localPlayback) return;
+  const run = tideRun();
+  if (borrowedTide && ['cross','second'].includes(run?.step) && ['prep','battle'].includes(view)) {
+    run.board = borrowedTide.board.slice();
+  }
+  if (view === 'title' || trial || partyTrial || growthWalk) return;
   const snapshot = JSON.stringify({ campaign, tab, encounter, view, battle: view === 'battle' || view === 'result' ? battle : null,
     retryFrom: view === 'prep' ? retryFrom : null, practice, resultReward });
   saved = readSave(snapshot);
@@ -369,6 +384,7 @@ function store() {
 function show(next, targetTab = tab) {
   if (['battle','result'].includes(view) && !['battle','result'].includes(next)) sound.silence();
   view = next;
+  tideManual = false;
   if (next === 'world' && !trial && !campaign.treasure && treasureAvailable(campaign)) restoreTreasure(campaign);
   skyCeremony = null;
   tab = targetTab;
@@ -383,11 +399,11 @@ function topbar() {
   $('#menu-mark').innerHTML = icon('menu');
   $('#world-guide').hidden = view !== 'world' || earlyWorldGuide();
   $('#world-trial').hidden = trial || view === 'prep' && (formationExercise() || formationExercise('recommended')) || !['world', 'prep', 'result'].includes(view);
-  const active = loadout();
+  const active = borrowedTide && !tideTrial() ? campaign : loadout();
   const rank = active.journey?.rank;
   const step = journeyStep(campaign);
   const fightVolume = ['prep','battle','result'].includes(view) && skyBattle() ? (skyBattle().style === 'union' ? 'union' : 'grand') : null;
-  $('#volume').textContent = view === 'party' ? '雁回渡 · 结伴斗法' : schoolTrial() ? '洗药汀 · 流派试招' : treasureTrial() ? '快试 · 开箱共斗' : frontierTrial() ? '后续试玩 · ' + realmNames[rank] :
+  $('#volume').textContent = view === 'tide' || tideCombat() && ['prep','battle','result'].includes(view) ? '雁回渡 · 潮信' : view === 'party' ? '雁回渡 · 结伴斗法' : schoolTrial() ? '洗药汀 · 流派试招' : treasureTrial() ? '快试 · 开箱共斗' : frontierTrial() ? '后续试玩 · ' + realmNames[rank] :
     trial?.kind === 'journey' ? '境界试玩' : step && view !== 'title' && rank !== 'recover' ? VOLUME_NAMES[fightVolume ?? step.style] : '卷一 · 雁回渡';
   const ascended = Object.keys(active.sky?.lineages ?? {}).length > 0;
   const level = ascended ? '飞升' : realmNames[rank] ??
@@ -405,8 +421,8 @@ function drawTitle() {
     '<p>十六岁，你从江里捞起一只蜂箱。<br>六十年后，等潮水送你去找师父。</p><div class="actions-row">' +
     (saved ? actionButton('continue', '继续修行', { kind: 'primary', arrow: true }) + actionButton('new-prompt', '重开一生') :
       actionButton('new', '入山修行', { kind: 'primary', arrow: true })) +
-    actionButton('formation-trial', '手把手布阵') + actionButton('party-learn', '结伴入门') + '</div><details class="opening-extras"><summary>更多试玩与入门</summary><div class="actions-row">' +
-    actionButton('party-trial', '结伴自由试阵') +
+    actionButton('tide-trial', '快试潮信') + actionButton('formation-trial', '手把手布阵') + '</div><details class="opening-extras"><summary>更多试玩与入门</summary><div class="actions-row">' +
+    actionButton('party-learn', '结伴入门') + actionButton('party-trial', '结伴自由试阵') +
     actionButton('frontier-trial', '快试后续篇') + actionButton('treasure-trial', '开箱试宠') + actionButton('school-trial', '流派试招') +
     actionButton('journey-trial', '快试金丹 / 元婴') + actionButton('opening-trial', '渡口试练') + actionButton('trial', '试剑台') +
     actionButton('growth-walk', '雁回游历') + actionButton('guide', icon('book') + '斗法入门') + '</div></details></div><div class="opening-mark">潮往山中　｜　故人待渡</div>';
@@ -491,8 +507,8 @@ function worldGoal() {
   return {
     overline: campaign.done.rival ? '潮前　·　归舟未至' : '雁回渡　·　年岁如流',
     title: campaign.done.rival ? '静候甲子潮' : '养一方山水',
-    story: campaign.done.rival ? '你和许照水把新刻的旧路图系上船桩。离开门夜还有些时日，先看看阿芦的船。' :
-      '洞府灵脉只能温养一物。下山可往芦滩采药、去坊市盘货，也可以闭关到下一桩约期。',
+    story: campaign.done.rival ? '许照水把旧路图系上船桩，陪你等甲子潮。' :
+      campaign.done.toad ? '养好六格周天，下次约期再去试阵。' : '洞府灵脉只能温养一物。下山可往芦滩采药、去坊市盘货，也可以闭关到下一桩约期。',
     action: actionButton('retreat', '修行至' + milestone.year + '岁', { id: 'next', kind: 'primary', arrow: true }) +
       actionButton('tab', '先下山', { id: 'routes', kind: 'quiet' }),
   };
@@ -642,7 +658,7 @@ function worldSide() {
       '<div class="site-notice">' + (pending === 'essence' ? '这一生只选一次。' : '后续取舍会写入年谱。') + '</div>';
   }
   const goal = worldGoal();
-  const headlines = earlyWorldGuide() ? [] : campaign.timeline.slice(0, 3);
+  const headlines = earlyWorldGuide() || tideEligible(campaign) && tab === 'story' ? [] : campaign.timeline.slice(0, 3);
   return '<div class="section-type">' + goal.overline + '</div><h2>' + goal.title + '</h2><p class="verse">' + goal.story +
     '</p>' + (headlines.length ? '<ul class="timeline">' + headlines.map(row => '<li><time>' + row.age + '岁</time>' + escapeText(row.text) + '</li>').join('') + '</ul>' : '') +
     '<div class="side-footer">' + goal.action + '</div>';
@@ -1190,6 +1206,168 @@ function highControls(formation, choices) {
       (imprint && !canMark ? '<p class="warning">把回响排到源器发动之后，或换一件已上阵的源器。</p>' : '') + '</fieldset>');
 }
 
+function tideNotice(atResult = false) {
+  if (trial || growthWalk || !tideEligible(campaign) || pendingChoice(campaign) || (atResult && encounter === 'toad')) return '';
+  const offer = tideOffer(campaign,tideManual);
+  if (!offer) return atResult ? '' : '<div class="tide-peek">' + actionButton('tide-find','去渡头找潮信',{kind:'quiet'}) + '</div>';
+  const copy = offer.active ? '舟还系着，随时接着走。' : offer.line;
+  return '<section class="tide-peek" aria-label="潮信"><div class="section-type">雁回渡 · 潮信</div><h3>' +
+    offer.name + '</h3><p>' + copy + '</p><div class="actions-row">' +
+    actionButton('tide-visit',offer.active ? '接着走' : offer.discovery ? '过去看看' : '赴潮',{id:offer.id,kind:'tag-button',arrow:true}) +
+    (offer.active ? actionButton('tide-shelve','稍后',{kind:'quiet'}) +
+      actionButton('tide-drop','放下此约，换一件',{kind:'quiet'}) : actionButton('tide-later','稍后',{id:offer.id,kind:'quiet'}) +
+      actionButton('tide-swap','换一件',{id:offer.id,kind:'quiet'})) + '</div></section>';
+}
+
+function enterTide(id) {
+  if (trial || growthWalk || !['world','result'].includes(view)) return;
+  const offer = tideOffer(campaign,tideManual);
+  if (!offer || id !== offer.id) return;
+  if (!offer.active) visitTide(campaign,id);
+  else tideRun().shelved = false;
+  tideManual = false;
+  if (offer.discovery) {
+    if (id === 'party') {
+      show('world','story');
+      enterParty(false);
+    } else if (id === 'elements') {
+      claimPoisonKit(campaign);
+      claimElementKit(campaign);
+      show('world','home');
+      announce('青瘴壶、卷焰灯、凝霜针和回澜盾已入器囊。');
+    } else show('world',id);
+    scrollTop();
+    return;
+  }
+  if (['cross','second'].includes(tideRun()?.step)) prepareTide();
+  else { show('tide','story'); scrollTop(); }
+}
+
+function enterTideTrial() {
+  if (view !== 'title' || trial) return;
+  const sample = newCampaign('tide-demo');
+  sample.done.toad = true;
+  const tide = restoreTide(sample);
+  visitTide(sample,'first');
+  trial = {kind:'tide',tide,returnTo:{view,tab,encounter,battle,practice,resultReward,speed,paused,selected,
+    itemDetail,intelOpen,logOpen,growthFrom,retryFrom,reviewSlot,relicFilter}};
+  show('tide','story');
+  scrollTop();
+}
+
+function prepareTide() {
+  const run = tideRun();
+  if (!['cross','second'].includes(run?.step)) return;
+  borrowedTide = tideFormation(run,tideTrial() ? 0 : campaign.months);
+  encounter = tideArena(run);
+  practice = false;
+  battle = null;
+  selected = null;
+  warning = '';
+  logOpen = false;
+  retryFrom = null;
+  reviewSlot = null;
+  selectingSpirit = false;
+  selectingSky = null;
+  speed = 1;
+  show('prep','story');
+  scrollTop();
+  focusAction('start');
+}
+
+function leaveTide() {
+  if (localPlayback) { goBack(); return; }
+  if (modal.open) modal.close();
+  borrowedTide = null;
+  if (tideTrial()) { goBack(); return; }
+  const run = tideRun();
+  if (run?.step === 'done' || run?.step === 'pick') {
+    tideLedger().run = null;
+    postponeTide(campaign,run.id);
+  } else if (run) run.shelved = true;
+  battle = null;
+  encounter = 'lesson';
+  practice = false;
+  paused = false;
+  sound.setPaused(false);
+  show('world','story');
+  scrollTop();
+}
+
+function drawTide() {
+  const run = tideRun();
+  if (!run) return;
+  const companion = TIDE_COMPANIONS[run.ally];
+  const offer = tideTrial() ? null : tideOffer(campaign);
+  const ready = run.step === 'pick';
+  drawStage(ready ? '雁回渡' : TIDE_ARENAS[tideArena(run)]?.place ?? '回灯汀','雁回渡 · 潮信',
+    ready ? '潮水打湿了两行脚印。' : '船缆在苇影里松了半寸。');
+  const scene = ready ? (offer?.line ?? '药苗喝饱了水，汀上却浮着一盏湿灯。今夜先去找谁？') :
+    run.step === 'done' ? companion.name + '把点亮的渡灯绑回船头。' :
+    (run.linked ? companion.name + '已经登舟，下一局合招威力更强。' : companion.name + '从浅滩赶来，还能与你合招。') +
+    (run.ally === 'frost' ? '捡起灯，在灯柄刻下一道冰痕。「下一浪，我跟你的剑走。」' :
+      '把灯浸进药水，再递回你手里。「火留给你点，我帮你接住下一波。」');
+  side.innerHTML = '<div class="section-type">' + (tideTrial() ? '独立快试 · 不写年谱' : '潮信 · 借器登舟') + '</div><h2>' +
+    (ready ? offer?.name ?? '潮水倒流' : run.step === 'done' ? '渡灯重明' : '系舟歇一息') + '</h2><p class="verse">' +
+    scene + '</p>' + (ready ? '<div class="choice-list">' + Object.entries(TIDE_COMPANIONS).map(([id,ally]) =>
+      option('tide-ally',id,'去找' + ally.name,ally.move + ' · ' + (id === 'frost' ? '先封住重击，再用剑碎冰。' : '抢在洗露前点燃火毒。'))).join('') +
+      '</div>' : run.step === 'rest' ? '<div class="side-footer">' + actionButton('tide-next','去' + TIDE_ARENAS[tideArena(run)].place,
+        {kind:'primary',arrow:true}) + '</div>' : '') + '<div class="side-footer">' +
+    actionButton('tide-exit',tideTrial() ? '退出快试' : '回原行程',{kind:run.step === 'done' ? 'primary' : 'quiet'}) + '</div>';
+  dock.replaceChildren();
+}
+
+function drawTidePrep() {
+  const arena = arenaNow();
+  const formation = loadout();
+  const ally = tideRun().ally;
+  const forecast = predict(formation,encounter);
+  drawStage(arena.place, '借器布阵 · ' + TIDE_COMPANIONS[ally].name, '对手 · ' + arena.foe,
+    encounter === 'tideBeacon' ? '守到第 7 息 · 至少余 30 血' : '第 ' + arena.max + ' 息前破局');
+  side.innerHTML = '<div class="section-type">潮信 · ' + (tideRun().step === 'cross' ? '上半程' : '下半程') + '</div><h2>' +
+    arena.name + '</h2><p class="verse">合招 · ' + tideBrief(encounter,ally) + '</p><div class="actions-row tide-start">' +
+    actionButton('start','开阵',{kind:'primary',arrow:true}) + actionButton('tide-exit',tideTrial() ? '退出快试' : '回原行程',{kind:'quiet'}) + '</div>' +
+    wheel(formation,forecast) + '<div class="prep-note"><span' + (warning ? ' class="warning"' : '') + '>' +
+    (warning || (selected === null ? '点盘上器物，再点格位换位。' : '点另一格确定位置。')) + '</span>' +
+    (typeof selected === 'number' ? actionButton('remove','取下',{kind:'quiet'}) : '') + '</div>' +
+    '<details class="prep-intel"><summary>查看预演</summary><p>按现阵预计 · ' +
+    (forecast.result.phase === 'win' ? '顺利过渡' : forecast.result.phase === 'loss' ? '没接住潮头' : '尚未分出胜负') +
+    '。实际开阵才结算。</p></details>';
+  dock.innerHTML = '<div class="dock-panel"><div class="dock-header"><h3>借用器囊</h3><small>至多四件法器</small></div>' +
+    '<div class="relic-row">' + Object.keys(formation.inventory).map(id => relicButton(formation,id)).join('') + '</div>' +
+    '<div class="actions-row">' + actionButton('tide-reset','还原借阵',{id:'loan',kind:'tag-button'}) +
+    actionButton('tide-reset','清盘',{id:'blank',kind:'quiet'}) + '</div></div>';
+}
+
+function drawTideResult() {
+  if (localPlayback) {
+    side.innerHTML = '<div class="section-type">潮信 · 回放</div><h2>回看潮头</h2><p class="verse">' + arenaNow().name + '</p>' +
+      actionButton('return','返回原局复盘',{kind:'primary'});
+    return;
+  }
+  const won = battle.phase === 'win';
+  const crossing = tideRun()?.step === 'rest';
+  const next = crossing ? TIDE_ARENAS[tideArena(tideRun())] : null;
+  const ally = TIDE_COMPANIONS[battle.tideAlly];
+  const help = tideBrief(encounter,battle.tideAlly);
+  const surge = battle.events.find(event => event.power === 'tide');
+  side.innerHTML = '<div class="section-type">潮信 · ' + arenaNow().name + '</div><h2>' +
+    (won ? crossing ? '舟入静水' : '渡灯重明' : '浪还没退') + '</h2><p class="verse">' +
+    (won ? (surge?.text ?? (crossing ? '顺利过渡。这一局没有出合招。' : '渡灯平安。')) :
+      encounter === 'tideBeacon' ? '守灯需余 30 血，本局剩 ' + battle.you.hp + ' 血，还差 ' + (30 - battle.you.hp) + '。' :
+        (surge ? '奇招接上了，对手还剩 ' + battle.foe.hp + ' 血。' : '还没和' + ally.name + '接上奇招。')) +
+    '</p><p class="result-notice">' + (won ? escapeText(resultReward) : help) + '</p><div class="side-footer">' +
+    (won && crossing ? actionButton('tide-rest','靠岸歇息',{kind:'primary',arrow:true}) :
+      won ? actionButton('tide-exit',tideTrial() ? '结束快试' : '收灯回行程',{kind:'primary',arrow:true}) :
+        actionButton('tide-retry','换阵再试',{kind:'primary',arrow:true})) +
+    (won && !crossing ? '' : actionButton('tide-exit',tideTrial() ? '退出快试' : '回原行程',{kind:'quiet'})) +
+    '</div>' + (next ? '<p class="tide-next">下一程 · ' + next.name + '</p>' : '') +
+    '<details class="formation-details"><summary>回放与战帖</summary><div class="action-list">' +
+    option('replay','same','回放这一局','按原阵重演。') +
+    (surge ? option('replay-moment',surge.turn,'重看' + beatName(surge.turn),'回看故人接招。') : '') +
+    actionButton('copy-replay','复制回放',{kind:'tag-button'}) + '</div></details>';
+}
+
 function drawWorld() {
   if (tab === 'treasure' && worldLoadout().treasure && !frontierTrial()) { drawTreasureHouse(); return; }
   if (tab === 'sect' || tab === 'rift' || frontierTrial()) { drawFrontier(); return; }
@@ -1207,20 +1385,19 @@ function drawWorld() {
         actionButton('journey-continue', campaign.foundation ? '继续修行 · 沉碑问丹' : '续灯修行 · 补筑基', { kind:'primary', arrow: true }) +
         actionButton('growth-walk', '雁回游历')) +
       actionButton('tab', '翻阅年谱', { id: 'journal', kind: 'quiet' }) + '</div>';
-  } else side.innerHTML = worldSide() + partyEntry() + encounterNotice();
-  if (ending && !step) side.insertAdjacentHTML('beforeend',partyEntry());
-  if (growthAvailable(campaign) && !campaign.growth.gift && (!ending || step) && !pendingChoice(campaign)) {
-    side.insertAdjacentHTML('beforeend', '<div class="growth-notice"><div><small>陆蒲赠试器与心得</small><strong>初学符雷</strong></div>' +
-      actionButton('learn-path', '试符修', { id:'talisman', kind:'tag-button' }) +
-      actionButton('learn-path', '试雷修', { id:'thunder', kind:'tag-button' }) + '</div>');
-  }
+  } else side.innerHTML = worldSide();
   if (!pendingChoice(campaign)) {
-    const poisons = poisonEntry(campaign);
-    if (poisons) side.insertAdjacentHTML('beforeend', '<details class="world-side-activities"><summary>洗药汀 · 修法与试招</summary>' + poisons + '</details>');
-  }
-  if (campaign.treasure?.boxes.welcome && !growthWalk && !campaign.treasure.pets.fox) {
-    side.insertAdjacentHTML('beforeend', '<div class="treasure-entry"><div><strong>阿芦的渡口赠匣</strong><small>择一件宝具，白狐也愿同行。</small></div>' +
-      actionButton('tab', '去开箱', { id:'treasure', kind:'tag-button' }) + '</div>');
+    const activities = partyEntry() + encounterNotice() +
+      (growthAvailable(campaign) && !campaign.growth.gift && (!ending || step) ?
+        '<div class="growth-notice"><div><small>陆蒲赠试器与心得</small><strong>初学符雷</strong></div>' +
+        actionButton('learn-path','试符修',{id:'talisman',kind:'tag-button'}) +
+        actionButton('learn-path','试雷修',{id:'thunder',kind:'tag-button'}) + '</div>' : '') +
+      poisonEntry(campaign) +
+      (campaign.treasure?.boxes.welcome && !growthWalk && !campaign.treasure.pets.fox ?
+        '<div class="treasure-entry"><div><strong>阿芦的渡口赠匣</strong><small>择一件宝具，白狐也愿同行。</small></div>' +
+        actionButton('tab','去开箱',{id:'treasure',kind:'tag-button'}) + '</div>' : '');
+    if (tab === 'story') side.insertAdjacentHTML('beforeend',tideNotice());
+    if (activities) side.insertAdjacentHTML('beforeend','<details class="world-side-activities"><summary>渡口旧事与试器</summary>' + activities + '</details>');
   }
   worldDock();
 }
@@ -1424,6 +1601,7 @@ function drawFormationExercise(formation, forecast, lesson, recommended) {
 }
 
 function drawPrep() {
+  if (tideCombat()) { drawTidePrep(); return; }
   const formation = loadout();
   const recommended = formationExercise('recommended');
   const exercise = recommended || formationExercise();
@@ -1727,11 +1905,12 @@ function drawBattle() {
   const promotion = !battle.practice && battle.phase === 'win' && promotionNames[encounter];
   const learned = encounter === 'lesson' ? '学会一剑一息' : encounter === 'guard' && mirrored ? '镜光挡下竹哨' :
     encounter === 'toad' ? '守住' + battle.crop + '株药苗' : '';
-  const resultTitle = promotion || (battle.phase === 'win' ? (help || exercise) && (learned || (encounter === 'guard' ? '试手已毕' : '得胜')) || '得胜' :
+  const tideWon = tideCombat() && battle.phase === 'win';
+  const resultTitle = tideWon ? (tideRun()?.step === 'rest' ? '舟入静水' : '渡灯重明') : promotion || (battle.phase === 'win' ? (help || exercise) && (learned || (encounter === 'guard' ? '试手已毕' : '得胜')) || '得胜' :
     battle.phase === 'draw' ? help ? '且再试一招' : '两败而止' : help && encounter === 'toad' ? '药苗被石蟾吃了' : '惜败');
   const alert = ended ? '' : upcomingThreat();
   const omen = currentEvents.find(event => event.type === 'omen');
-  const assist = powers.find(event => event.power === 'pet') ?? powers.find(event => event.power === 'trinket');
+  const assist = powers.find(event => event.power === 'tide') ?? powers.find(event => event.power === 'pet') ?? powers.find(event => event.power === 'trinket');
   const moment = !ended && (omen ? { text:omen.text, tone:omen.missed ? 'danger' : 'good' } :
     assist ? { text:assist.text, tone:'good' } : battleMoment(battle));
   const element = battle.rules >= 11;
@@ -1765,14 +1944,16 @@ function drawBattle() {
     (battle.turn ? beatName(battle.turn) : '待出手') + '</b><small>' + beatPosition(Math.max(1,battle.turn), battle.you.board.length) +
     '</small>' + (battle.crop == null ? '' : '<div class="crop-status" data-crop="' + Number(battle.crop) + '">' + cropStatus(battle.crop) + '</div>') +
     goalStatus + daoStatus + '</div>' + partyHealth(battle.foe,arena.foe,true) + '</div>' +
-    (ended ? '<div class="battle-end' + (promotion ? ' realm-promotion' : '') + '"><strong>' + resultTitle + '</strong></div>' : '') +
+    (ended ? '<div class="battle-end' + (promotion || tideWon ? ' realm-promotion' : '') + '"><strong>' + resultTitle + '</strong></div>' : '') +
     (combos.length ? '<div class="battle-links" aria-label="本息连携">' + combos.map(event =>
       '<strong title="' + escapeText(event.text) + '">' + LINKS[event.link].name + '</strong>').join('') + '</div>' : '') +
     '<div class="stage-caption battle-caption' + (element ? ' battle-caption--elemental' : '') + '"><div class="battle-cue" aria-label="本息结算">' + (ended ? '' : battleCue(outcomes, current, combos)) +
     '</div><span class="cue" data-cue-tone="' + (moment?.tone ?? '') + '"' +
     (anticipating ? ' data-anticipation="' + escapeText(lead) + '" data-contact="' + escapeText(momentText) + '"' : '') + '>' +
     (ended ? arena.name : escapeText(momentText || powers.at(-1)?.text || (paused ? '斗法暂停' : intentCue || alert || arena.name))) + '</span></div>';
-  if (ended) {
+  if (ended && tideCombat() && trial?.kind !== 'replay') {
+    drawTideResult();
+  } else if (ended) {
     const contributions = growthRecap(battle);
     const growthLog = contributions.length && !localPlayback ? '<details class="growth-recap" open><summary>铭文与流派 · ' +
       contributions.length + ' 项生效</summary><div class="choice-list">' + contributions.map(event => {
@@ -1818,26 +1999,36 @@ function drawBattle() {
     const riftFailed = frontierBattle() && !battle.practice && battle.phase !== 'win';
     const retryText = riftFailed ? '无耗复盘。返回秘境可重开一条新路线。' : battle.phase === 'loss' && slot >= 0 ? '定位上局第' + chars[slot] + '格。' : '保留当前摆法。';
     const extras = compareAttempts() + elementLog + growthLog + treasureLog + powerLog;
+    const nextFirst = !help && !exercise && !trial && !localPlayback && !battle.practice && battle.settled &&
+      battle.phase === 'win' && !canAdvance;
+    const nextMain = nextFirst ? '<div class="side-footer">' + actionButton('return',completedSky ? skyNextLabel() :
+      frontierBattle() ? '返回秘境' : '继续行程',{kind:'primary',arrow:true}) +
+      (completedSky && ascentRoad() ? actionButton('sky-ending','观看飞升结局',{id:ascentRoad(),kind:'tag-button'}) : '') + '</div>' : '';
     side.innerHTML = '<div class="section-type">战后复盘 · ' + arena.name + '</div><h2>' + resultTitle + '</h2><p class="verse">' +
       escapeText(formationRecap() || recap.text) + '</p>' + (!exercise && recap.advice ? '<p class="recap-advice">' + escapeText(recap.advice) + '</p>' : '') +
-      primary + (help ? '' : extras) +
+      primary + (help && !localPlayback && !trial && battle.settled && battle.phase !== 'win' &&
+        tideOffer(campaign)?.id === 'shelter' && !tideRun() ?
+        actionButton('tide-visit','去苇汀歇一息',{id:'shelter',kind:'tag-button'}) : '') +
+      (help || nextFirst ? '' : extras) +
       (canAdvance ? help ? '' : '<div class="result-notice">此处可立即换位重试，或继续开脉。</div>' :
         '<div class="result-notice">' + (frontierTrial() && resultReward ? escapeText(resultReward) : trial ? '此局独立结算' : battle.practice ? '推演记录 · 无资源消耗' : escapeText(resultReward)) + '</div>') +
-      (help ? '<details class="formation-details"><summary>换阵与回放</summary>' + extras : '') + '<div class="action-list">' +
-      (completedSky && ascentRoad() ? option('sky-ending', ascentRoad(), '观看飞升结局', '回望渡口与所携传承。') : '') +
+      nextMain + (tideEligible(campaign) && !help && !canAdvance && !localPlayback && !trial && !battle.practice && battle.settled &&
+        !frontierBattle() ? tideNotice(true) : '') +
+      (help || nextFirst ? '<details class="formation-details"><summary>换阵与回放</summary>' + extras : '') + '<div class="action-list">' +
+      (!nextFirst && completedSky && ascentRoad() ? option('sky-ending', ascentRoad(), '观看飞升结局', '回望渡口与所携传承。') : '') +
       (canRetry ? option('retry', 'same', riftFailed ? '换阵推演' : '换阵再试', retryText) : '') +
       (formationTrial() && !localPlayback && !tryExercise ? option('formation-restart', encounter, '重新练这一段', '回到本段开头，重摆周天盘。') : '') +
       (!localPlayback && recap.turn > 0 ? option('replay-moment', recap.turn, '重看' + beatName(recap.turn), '回看本局转折。') : '') +
       (!localPlayback ? option('replay', 'same', '回放这一局', '用开场的阵型重演。') : '') +
-      '</div>' + (help ? '</details>' : '') + (schoolTrial() && !localPlayback ? schoolOpponents() : trial?.kind === 'journey' ? journeyTrials() : trial?.kind === 'advanced' ? trialOpponents() : '') +
-      ((help && !tryHelp && !canAdvance || exercise) ? '' : '<div class="side-footer">' +
+      '</div>' + (help || nextFirst ? '</details>' : '') + (schoolTrial() && !localPlayback ? schoolOpponents() : trial?.kind === 'journey' ? journeyTrials() : trial?.kind === 'advanced' ? trialOpponents() : '') +
+      ((help && !tryHelp && !canAdvance || exercise || nextFirst) ? '' : '<div class="side-footer">' +
       (canAdvance && !help ? nextOpening('primary') : '') +
       actionButton(treasureTrial() && !localPlayback ? 'treasure-back' : frontierTrial() && !localPlayback ? 'frontier-back' : 'return',
         treasureTrial() && !localPlayback ? '返回宝舍' : completedSky ? skyNextLabel() : frontierTrial() && !localPlayback ? '返回后续试玩' : localPlayback ? '返回原局复盘' : trial?.kind === 'journey' ? '退出境界试玩' :
         schoolTrial() ? '退出流派试招' : formationTrial() ? '退出练习' : trial ? '离开试剑台' : frontierBattle() ? '返回秘境' : battle.practice ? '回洞府' : canAdvance ? '返回渡口' : '收阵返回',
         { kind: canAdvance || help ? 'quiet' : 'primary', arrow: !canAdvance && !help }) + '</div>');
   } else {
-    const label = localPlayback?.turn ? '关键一息' : localPlayback || trial?.kind === 'replay' ? '原局回放' :
+    const label = localPlayback?.turn ? '关键一息' : localPlayback || trial?.kind === 'replay' ? '原局回放' : tideCombat() ? '潮信 · 周天运转' :
       schoolTrial() ? '流派试招' : trial ? '试剑台' : practice ? '洞府推演' : '周天运转';
     side.innerHTML = '<div class="battle-heading"><div class="section-type">' + label +
       '</div><h2>' + arena.name + '</h2></div><div class="battle-controls" aria-label="斗法速度">' +
@@ -1845,7 +2036,7 @@ function drawBattle() {
         actionButton('replay-moment', '再看一次', { id:localPlayback.turn }) : actionButton('pause', paused ? '继续' : '暂停', { pressed: paused })) +
       [1,2,4].map(value => actionButton('speed', value + '×', { id:value,kind:'tag-button',pressed:speed===value })).join('') +
       (localPlayback ? actionButton('return', '返回原局复盘', { kind: 'quiet' }) : '') + '</div>' +
-      '<p class="battle-intent">' + escapeText(intentCue || alert || (help && !battle.turn ? help.cue : battle.crop == null ? '依次运转周天格位' : '守至第八息末，或击倒石蟾')) + '</p>' +
+      '<p class="battle-intent">' + escapeText(intentCue || alert || (tideCombat() && encounter === 'tideBeacon' ? '守到第七息 · 至少余 30 血' : '') || (help && !battle.turn ? help.cue : battle.crop == null ? '依次运转周天格位' : '守至第八息末，或击倒石蟾')) + '</p>' +
       (rows.length ? feed(rows) : '<p class="verse">两息之间，阵中自有动静。</p>');
   }
   drawGauges(performance.now());
@@ -1869,6 +2060,7 @@ function draw() {
   switch (view) {
     case 'title': drawTitle(); break;
     case 'world': drawWorld(); break;
+    case 'tide': drawTide(); break;
     case 'party': partyUI.render(); break;
     case 'prep': drawPrep(); break;
     case 'battle':
@@ -1991,6 +2183,13 @@ function menuDialog() {
       actionButton('growth-exit', '结束游历', { kind:'primary' }) + actionButton('close', '继续游历'));
     return;
   }
+  if (tideTrial() || borrowedTide || view === 'tide') {
+    openDialog('潮信', '<p>借阵随时可换位。正式潮信可以中途回行程，回来接着走。</p>',
+      actionButton('tide-exit',tideTrial() ? '退出快试' : '回原行程') +
+      (!tideTrial() ? actionButton('export-save','导出年谱',{disabled:!saved}) : '') +
+      actionButton('close','收起',{kind:'primary'}));
+    return;
+  }
   if (trial || growthWalk) {
     const journey = trial?.kind === 'journey';
     openDialog(formationTrial() ? '手把手布阵' : frontierTrial() ? '后续试玩' : journey ? '境界试玩' : growthWalk && !trial ? '雁回游历' : trial.kind === 'replay' ? '回放' : '试剑台',
@@ -2020,6 +2219,8 @@ function newDialog() {
 
 function beginNew() {
   campaign = newCampaign(lifeSeed());
+  borrowedTide = null;
+  tideManual = false;
   campaign.guidance = true;
   campaign.guideAuto = true;
   campaign.formationLessons = {};
@@ -2041,6 +2242,8 @@ function beginNew() {
 function resumeGame(data = saved) {
   if (!data) return;
   campaign = data.campaign;
+  borrowedTide = null;
+  tideManual = false;
   sectPreview = null;
   encounter = (Object.hasOwn(ARENAS, data.encounter) || data.encounter === 'guard') && !Object.hasOwn(TRIALS, data.encounter) ? data.encounter : 'lesson';
   practice = Boolean(data.practice);
@@ -2067,6 +2270,15 @@ function resumeGame(data = saved) {
     enterParty(false);
     return;
   }
+  const activeTide = campaign.tide?.run;
+  if (activeTide && (data.view === 'tide' ||
+      tideCombat() && (battle?.tideAlly === activeTide.ally || data.view === 'prep' && tideArena(activeTide) === encounter))) {
+    borrowedTide = tideCombat() && activeTide.ally ? tideFormation(battle ? {...activeTide,board:battle.you.board} : activeTide,campaign.months,encounter) : null;
+    show(data.view === 'tide' ? 'tide' : battle ? battle.phase === 'playing' ? 'battle' : 'result' : 'prep', 'story');
+    scrollTop();
+    return;
+  }
+  if (tideCombat()) battle = null;
   const next = data.view === 'prep' && canBattle(campaign,encounter,practice) ? 'prep' :
     battle ? (battle.phase === 'playing' ? 'battle' : 'result') : 'world';
   show(next, worldTabs.includes(data.tab) ? data.tab : 'story');
@@ -2237,7 +2449,8 @@ function openPrep(id, usePractice, comparison = null, slot = null) {
 }
 
 function launchBattle() {
-  if (view !== 'prep' || !trial && !canBattle(campaign,encounter,practice)) return;
+  if (view !== 'prep' || (tideCombat() ? !borrowedTide || tideArena(tideRun()) !== encounter :
+    !trial && !canBattle(campaign,encounter,practice))) return;
   const exercise = formationStep();
   if (exercise && exercise.action !== 'start') { formationWarning(exercise.text); return; }
   const formation = loadout();
@@ -2268,7 +2481,13 @@ function beginPlayback(fromCurrent = false) {
 
 function finishBattle() {
   const before = campaign.board.length;
-  resultReward = localPlayback || trial && !frontierTrial() ? '' : settleBattle(loadout(),battle);
+  const unsettled = !battle.settled;
+  resultReward = localPlayback ? '' : tideCombat() ?
+    settleTide(tideTrial() ? null : campaign,tideLedger(),battle) :
+    trial && !frontierTrial() ? '' : settleBattle(loadout(),battle);
+  if (!trial && !growthWalk && !localPlayback && unsettled && battle.settled) tideBattle(campaign,battle);
+  tideManual = false;
+  if (!localPlayback && tideCombat() && battle.phase === 'win') sound.tideVictory();
   if (!localPlayback && battle.formationExercise && encounter === 'toad' && battle.phase === 'win') loadout().formationLessons.toad = 'done';
   if (campaign.board.length !== before) growthFrom = before;
   sound.note(battle.phase === 'win' ? 660 : 124);
@@ -2590,10 +2809,10 @@ function exportSave() {
 }
 
 async function copyReplay() {
-  const { id, rules, limit, guardHp, ward, swarmSize, path, mastery, response, stoneLife, swordEdge, tactic, growth, progression, realm, foeStartQi, terrain, risk, lineage, sky, playerStartQi, treasure } = battle;
+  const { id, tideAlly, tideJoined, rules, limit, guardHp, ward, swarmSize, path, mastery, response, stoneLife, swordEdge, tactic, growth, progression, realm, foeStartQi, terrain, risk, lineage, sky, playerStartQi, treasure } = battle;
   const initial = team => ({ maxHp: team.maxHp, board: team.board, spiritSlot: team.spiritSlot });
   const text = JSON.stringify({ format: 'shanzhong-replay-v1', battle: {
-    id, rules, limit, guardHp, ward, swarmSize, path, mastery, response, stoneLife, swordEdge, tactic, growth, progression, realm, foeStartQi, terrain, risk, lineage,
+    id, tideAlly, tideJoined, rules, limit, guardHp, ward, swarmSize, path, mastery, response, stoneLife, swordEdge, tactic, growth, progression, realm, foeStartQi, terrain, risk, lineage,
     sky: sky ? restoreSkyBattle(sky, id) : undefined, playerStartQi, treasure,
     you: initial(battle.you), foe: initial(battle.foe),
   } });
@@ -2610,7 +2829,7 @@ async function copyReplay() {
 function playCopiedReplay() {
   try {
     const data = JSON.parse($('#replay-text').value);
-    if (data?.format !== 'shanzhong-replay-v1' || !validReplay(data.battle)) throw new Error('Invalid replay');
+    if (data?.format !== 'shanzhong-replay-v1' || !validReplay(data.battle) || Object.hasOwn(TIDE_ARENAS,data.battle.id) && !Object.hasOwn(TIDE_COMPANIONS,data.battle.tideAlly)) throw new Error('Invalid replay');
     const record = data.battle;
     const number = (value, max, fallback = 0) => Number.isFinite(value) ? Math.max(0, Math.min(max, Math.trunc(value))) : fallback;
     const loadout = newCampaign();
@@ -2623,7 +2842,7 @@ function playCopiedReplay() {
     practice = true;
     speed = 1;
     battle = replayBattle({
-      id: encounter, rules: number(record.rules, CURRENT_BATTLE_RULES), limit: number(record.limit, 32) || arenaFor(encounter, loadout).max,
+      id: encounter, tideAlly:tideCombat() && Object.hasOwn(TIDE_COMPANIONS,record.tideAlly) ? record.tideAlly : undefined, tideJoined:record.tideJoined === true, rules: number(record.rules, CURRENT_BATTLE_RULES), limit: number(record.limit, 32) || arenaFor(encounter, loadout).max,
       guardHp: number(record.guardHp, 100) || undefined, ward: Boolean(record.ward),
       swarmSize: Math.max(2, number(record.swarmSize, 3)), path: Object.hasOwn(PATHS, record.path) ? record.path : 'sword',
       mastery: number(record.mastery, 1000), response: record.response === 'recall' ? 'recall' : null,
@@ -2637,7 +2856,7 @@ function playCopiedReplay() {
       progression: loadout.progression,
       treasure: record.rules >= 9 ? restoreBattleTreasure(record.treasure) : null,
       sky: record.rules >= 8 ? restoreSkyBattle(record.sky, record.id) : null,
-      playerStartQi: record.rules >= 10 && tacticalArena() || record.rules >= 8 && record.sky?.aid === 'breath' ? 4 : 2,
+      playerStartQi: record.rules >= 10 && (tacticalArena() || tideCombat()) || record.rules >= 8 && record.sky?.aid === 'breath' ? 4 : 2,
       you: { ...record.you, spiritSlot: Number.isInteger(record.you.spiritSlot) ? record.you.spiritSlot : null },
       foe: record.foe,
     });
@@ -2704,6 +2923,7 @@ function goBack() {
     focusAction('replay-moment');
     return;
   }
+  if ((borrowedTide || view === 'tide') && !trial) { leaveTide(); return; }
   if (trial) {
       if (modal.open) modal.close();
     if (frontierTrial()) {
@@ -2711,7 +2931,7 @@ function goBack() {
       skyRoutesOpen = trial.returnTo.skyRoutesOpen;
     }
     const wasFormation = formationTrial();
-    const entryAction = wasFormation ? 'formation-trial' : schoolTrial() ? 'school-trial' : treasureTrial() ? 'treasure-trial' : frontierTrial() ? 'frontier-trial' : trial.kind === 'journey' ? 'journey-trial' : 'trial';
+    const entryAction = tideTrial() ? 'tide-trial' : wasFormation ? 'formation-trial' : schoolTrial() ? 'school-trial' : treasureTrial() ? 'treasure-trial' : frontierTrial() ? 'frontier-trial' : trial.kind === 'journey' ? 'journey-trial' : 'trial';
     ({ view, encounter, battle, practice, resultReward, speed, paused, selected, itemDetail, intelOpen, logOpen, growthFrom, retryFrom, reviewSlot, relicFilter } = trial.returnTo);
     tab = trial.returnTo.tab ?? tab;
     if (wasFormation) ({ selectingSky, selectingSpirit, warning } = trial.returnTo);
@@ -2762,7 +2982,8 @@ function openSkyEnding(id) {
   const shore = id === 'lamp' ?
     '灯走过最后一道云潮，灯芯将熄时，山脚千万家沿岸亮起。阿芦教人系灯的手法一路传到了云上。' :
     '天门断处露出一线青色。你没有斩下第二剑，转身把门缝留给仍在江下抬头的人。';
-  openDialog(road.name + ' · ' + memory.age + '岁', '<p class="verse">' + shore + '</p><p>' + old +
+  const ferryMemory = !trial && tideMemory(campaign);
+  openDialog(road.name + ' · ' + memory.age + '岁', '<p class="verse">' + shore + '</p><p>' + old + (ferryMemory ? '</p><p>' + ferryMemory : '') +
     '</p><p class="site-notice">' + SKY_ARENAS[road.trial].notes[0] + '</p>',
     actionButton('sky-scene', '重看飞升', { id, kind:'primary' }) + actionButton('close', '合上年谱'));
 }
@@ -2781,6 +3002,53 @@ function showSkyCeremony(id) {
 }
 
 const commands = {
+  'tide-trial': enterTideTrial,
+  'tide-find'() { tideManual = true; draw(); focusAction('tide-visit'); },
+  'tide-later'(id) { postponeTide(campaign,id); tideManual = false; draw(); store(); focusAction('tide-find'); },
+  'tide-swap'(id) { postponeTide(campaign,id,true); tideManual = true; draw(); store(); focusAction('tide-visit'); },
+  'tide-visit': enterTide,
+  'tide-shelve'() {
+    if (tideRun()) tideRun().shelved = true;
+    tideManual = false;
+    draw();
+    store();
+    focusAction('tide-find');
+  },
+  'tide-drop'() {
+    const run = tideRun();
+    if (!run || !['world','result'].includes(view)) return;
+    tideLedger().run = null;
+    postponeTide(campaign,run.id,true);
+    tideManual = true;
+    draw();
+    store();
+    focusAction('tide-visit');
+  },
+  'tide-ally'(id) {
+    const run = tideRun();
+    if (view !== 'tide' || run?.step !== 'pick' || !Object.hasOwn(TIDE_COMPANIONS,id)) return;
+    run.ally = id;
+    run.step = 'cross';
+    prepareTide();
+  },
+  'tide-rest'() { borrowedTide = null; battle = null; show('tide','story'); scrollTop(); },
+  'tide-next'() {
+    const run = tideRun();
+    if (run?.step !== 'rest') return;
+    run.step = 'second';
+    prepareTide();
+  },
+  'tide-retry': prepareTide,
+  'tide-reset'(id) {
+    if (view !== 'prep' || !borrowedTide) return;
+    borrowedTide.board = id === 'blank' ? borrowedTide.board.map(() => null) : tideRecommended(encounter,tideRun().ally);
+    selected = null;
+    warning = '';
+    drawPrep();
+    store();
+    focusAction('tide-reset',id);
+  },
+  'tide-exit': leaveTide,
   'party-learn'() { enterParty(true,null,true); },
   'party-trial'() { enterParty(true); },
   'party-campaign'() { enterParty(false); },
@@ -3006,7 +3274,12 @@ const commands = {
   retreat: retreatDialog,
   advance(id) {
     modal.close();
+    const from = age(campaign);
     const news = advanceTime(campaign,Number(id));
+    if (!growthWalk && age(campaign) > from) {
+      const milestone = MILESTONES.findLast(entry => entry.year > from && entry.year <= age(campaign));
+      if (milestone) tideMilestone(campaign,'year-' + milestone.year);
+    }
     if (news.length) announce(news.slice(0,3).join(' '));
     show('world','story');
     scrollTop();
@@ -3072,7 +3345,7 @@ const commands = {
     }
   },
   'journey-road'(id) {
-    if (view === 'world' && walkJourney(campaign, id)) { show('world', 'story'); scrollTop(); }
+    if (view === 'world' && walkJourney(campaign, id)) { tideMilestone(campaign,'road-' + id); show('world', 'story'); scrollTop(); }
   },
   'learn-path'(id) {
     if (learnNewPath(campaign, id)) {
@@ -3307,19 +3580,21 @@ const art = createScenery($('#landscape'),now => {
   const late = shown && (LATE_ARENAS[shown] || RIFT_ARENAS[shown] || SKY_ARENAS[shown]);
   const step = view === 'world' && (tab === 'sky' && frontierTrial() || campaign.foundation && ['story','journal'].includes(tab)) ?
     journeyStep(worldLoadout()) : null;
-  const scene = late ? (SKY_ARENAS[shown]?.style ?? ({ lanternTide:'lantern', lanternMoon:'hollowSky' }[shown] ?? shown)) :
+  const tideScene = shown && TIDE_ARENAS[shown]?.scene;
+  const scene = tideScene || (late ? (SKY_ARENAS[shown]?.style ?? ({ lanternTide:'lantern', lanternMoon:'hollowSky' }[shown] ?? shown)) :
     view === 'world' && tab === 'sect' ? (sectPreview ?? worldLoadout().frontier?.sect ?? 'fen') :
     view === 'world' && tab === 'rift' ? (worldLoadout().frontier?.run?.kind ?? journeyStep(worldLoadout())?.rift ?? 'marsh') :
     view === 'world' && tab === 'lab' ? 'tideGate' :
     step ? SKY_ARENAS[step.arena]?.style ?? step.arena ?? step.rift ?? (step.sky ?
       step.sky === 'immortal' ? 'upperSky' : step.sky === 'ascent' ? 'heavenGate' : SKY_ARENAS[TRIBULATIONS[worldLoadout().sky?.leg]]?.style ?? 'grand' :
       { spirit:'weave', void:'lastFerry', gold:'steles', union:'union', grand:'grand' }[step.style] ??
-      (campaign.done.lantern ? 'lantern' : 'hollowSky')) : null;
+      (campaign.done.lantern ? 'lantern' : 'hollowSky')) : null);
   return {
     opening: view === 'title', year: trial ? 16 : age(campaign),
     place: skyCeremony ? 'heavenGate' : tab === 'treasure' && view === 'world' ? 'home' : scene ?? (trial ? 'trial' : shown && arenaNow().place === '药谷' ? 'valley' : view === 'world' && tab === 'home' ? 'home' : 'ferry'),
-    journeyEnemy: late ? scene : null, journeyGuard: late?.guardHp,
+    journeyEnemy: late || tideScene ? scene : null, journeyGuard: late?.guardHp,
     ceremony: Math.min(1, Math.max(0, (now - (skyCeremony?.started ?? resultAt)) / 1200)),
+    tideVictory: Boolean(tideScene && active?.phase === 'win' && view === 'result'),
     promotion: skyCeremony?.id ?? (active && view === 'result' && !active.practice && active.phase === 'win' && promotionNames[shown] ? shown : null),
     encounter: shown, rivalGuard: shown === 'rival' && loadout().progression, battle: active, progress, events, score: active && view === 'battle' ? beatScore : null, paused: Boolean(active && paused), time: pauseAt,
   };
@@ -3327,7 +3602,8 @@ const art = createScenery($('#landscape'),now => {
 
 try { saved = readSave(localStorage.getItem(saveKey)); } catch { canStore = false; }
 const directTrial = new URL(location.href).searchParams.get('trial');
-if (directTrial === 'formation') enterFormationTrial();
+if (directTrial === 'tide') enterTideTrial();
+else if (directTrial === 'formation') enterFormationTrial();
 else if (directTrial === 'learn') enterParty(true,null,true);
 else if (directTrial === 'party') enterParty(true,new URL(location.href).searchParams);
 else if (directTrial === 'ember' || directTrial === 'frost') {
@@ -3367,7 +3643,7 @@ function getState() {
       campaign.conclusion && !campaign.journey && view === 'world' ? 'ending' : view === 'title' ? 'ready' : view,
     result: view === 'result' ? battle.phase : campaign.conclusion?.title ?? null, view, age:age(campaign), paused, speed,
     board:loadout().board.slice(), spiritSlot:loadout().spiritSlot ?? null, trial: Boolean(trial), medicine:campaign.medicine, foundation:campaign.foundation, nurture:campaign.nurture.hive,
-    encounter, treasure:loadout().treasure ?? null, sky: loadout().sky ?? null, objective: battle?.objective ?? null, beat:battle?.turn || 0, playerHp:battle?.you.hp ?? null, enemyHp:battle?.foe.hp ?? null,
+    encounter, tide: tideTrial() || tideEligible(campaign) ? tideLedger() ?? null : null, treasure:loadout().treasure ?? null, sky: loadout().sky ?? null, objective: battle?.objective ?? null, beat:battle?.turn || 0, playerHp:battle?.you.hp ?? null, enemyHp:battle?.foe.hp ?? null,
     realm:loadout().journey?.rank ?? null,
     sect:loadout().frontier?.sect ?? null, rift:loadout().frontier?.run ?? null,
   };

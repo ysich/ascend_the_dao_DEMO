@@ -271,7 +271,304 @@ export const ELEMENT_DUELS = {
     ['第 3 格直击 38，第 4 格重压 46，第 6 格蝉啸。', '凝霜针第 2 格，封第 3 息直击，青竹剑第 4 格碎冰。霜针提前一格会冻在吐纳息。']),
 };
 for (const arena of Object.values(ELEMENT_DUELS)) arena.reward = '试招不写年谱';
-Object.assign(ARENAS, ELEMENT_DUELS);
+// Ferry outings use the same deterministic combat rules as the campaign.
+export const TIDE_ARENAS = {
+  tideCross: {
+    name:'抢潮', foe:'拦舟潮灵', hp:66, max:7, ordinary:true, place:'雁回渡', scene:'lantern',
+    board:[null, null, 'seam', 'cleanse', 'flood', null], danger:[3,5],
+  },
+  tideBeacon: {
+    name:'守一盏灯', foe:'扑灯浪', hp:200, max:7, ordinary:true, place:'回灯汀', scene:'lantern',
+    board:[null, null, 'seam', null, 'flood', null], danger:[3,5],
+  },
+  tideWeir: {
+    name:'逆流开堰', foe:'抱堰石灵', hp:92, max:7, ordinary:true, place:'断苇堰', scene:'weave',
+    board:[null, 'venom', 'cleanse', null, 'seam', 'flood'], danger:[3,5],
+  },
+  tideMirror: {
+    name:'照破双浪', foe:'回声渡影', hp:86, max:8, ordinary:true, place:'天水渡', scene:'lastFerry',
+    board:['mirror', null, 'venom', 'seam', 'cleanse', 'flood', null, null], danger:[4,6],
+  },
+};
+
+export const TIDE_COMPANIONS = {
+  frost:{ name:'许照水', move:'截浪接剑', text:'第二格凝霜针封第三息，第三格青竹剑趁势碎冰。', items:['frost', 'twig', 'mirror', 'vine', 'brace'] },
+  ember:{ name:'陆蒲', move:'借毒点焰', text:'第一格青瘴壶、第二格卷焰灯，在第四息洗露前点燃。', items:['venom', 'ember', 'twig', 'mirror', 'vine', 'brace'] },
+};
+
+const rounds = {
+  first: { name:'潮水倒流', next:'tideBeacon', line:'汀上漂来一盏湿灯，两位故人在等你。' },
+  shelter: { name:'苇汀歇脚', next:'tideBeacon', line:'阿芦把渡船系稳了。你先歇一息，再陪故人守一盏灯。' },
+  switch: { name:'换一手过滩', next:'tideWeir', line:'断苇堰来了新对手。故人想借你一招。' },
+  surge: { name:'逆潮试锋', opening:'tideWeir', next:'tideMirror', line:'两叠反浪即将同来。先开苇堰，再随故人追上潮头。' },
+  return: { name:'天水重逢', opening:'tideBeacon', next:'tideMirror', line:'天水也知渡口的旧路。有人提着你从前保下的灯，在水上等你。' },
+};
+const introductions = {
+  treasure:{ name:'木匣有声', line:'阿芦把赠匣留在宝舍。开匣选一件宝具，白狐也在等你。' },
+  party:{ name:'阿芦留了一席', line:'她把另一柄桨放到你手边。借阵和她过一趟渡，试着集火。' },
+  elements:{ name:'洗药汀借器', line:'陆蒲在晾冰针和焰灯。试器可带回器囊，下一场就能用。' },
+  sect:{ name:'门后还有条水路', line:'筑基后可拜入山门，再探九曲苇井。带回的宝物可以养器。' },
+};
+const natural = ['first','treasure','party','switch','elements','surge','sect','shelter','return'];
+const repeat = ['switch','surge','shelter','return'];
+const named = {...rounds, ...introductions};
+
+export const tideEligible = campaign => Boolean(campaign.done.toad || campaign.battleCount?.toad >= 2 || campaign.foundation || campaign.journey || campaign.conclusion);
+const isUpper = campaign => Boolean(Object.keys(campaign.sky?.lineages ?? {}).length);
+const available = (campaign, id) => ({
+  first: !campaign.tide?.completed && !campaign.journey && !isUpper(campaign),
+  treasure: !campaign.treasure?.pets?.fox && !Object.keys(campaign.treasure?.owned ?? {}).length,
+  party: !Object.keys(campaign.party?.attempts ?? {}).length && !Object.keys(campaign.party?.wins ?? {}).length &&
+    !campaign.party?.active && !campaign.party?.last,
+  elements: !campaign.growth?.elementKit && !campaign.growth?.poisonKit && !campaign.inventory?.frost &&
+    !campaign.inventory?.ember && !campaign.inventory?.brace,
+  sect: campaign.foundation && (!campaign.conclusion || campaign.journey) && !campaign.frontier?.sect && !campaign.frontier?.run &&
+    !Object.values(campaign.frontier?.houses ?? {}).some(house => house.earned || house.knows),
+  surge: campaign.board.length >= 6,
+  return: isUpper(campaign) || ['nascent','spirit','void','union','grand'].includes(campaign.journey?.rank),
+})[id] ?? true;
+
+const integer = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+
+export function restoreTide(campaign) {
+  if (!tideEligible(campaign)) return null;
+  const prior = campaign.tide ?? {};
+  const run = prior.run;
+  campaign.tide = {
+    beats:integer(prior.beats), after:integer(prior.after), completed:integer(prior.completed),
+    seen:Array.isArray(prior.seen) ? [...new Set(prior.seen.filter(id => Object.hasOwn(named,id)))] : [],
+    recent:Array.isArray(prior.recent) ? prior.recent.filter(row => row && typeof row.id === 'string' &&
+      typeof row.board === 'string' && ['win','loss','draw'].includes(row.result)).slice(-4) : [],
+    milestones:Array.isArray(prior.milestones) ? prior.milestones.filter(id => typeof id === 'string').slice(-24) : [],
+    shifted:Array.isArray(prior.shifted) ? [...new Set(prior.shifted.filter(id => Object.hasOwn(named,id)))] : [],
+    offered:Array.isArray(prior.offered) ? [...new Set(prior.offered.filter(id => Object.hasOwn(named,id)))] : [],
+    auto:Object.hasOwn(named,prior.auto?.id) ? {id:prior.auto.id, until:integer(prior.auto.until)} : null,
+    lastSignal:typeof prior.lastSignal === 'string' ? prior.lastSignal : '',
+    signalAt:integer(prior.signalAt),
+    seedlings:[1,2].includes(prior.seedlings) ? prior.seedlings : null,
+    memory:Object.hasOwn(TIDE_COMPANIONS, prior.memory) ? prior.memory : null,
+    run:run && Object.hasOwn(rounds, run.id) && ['pick','cross','rest','second','done'].includes(run.step) &&
+      (run.step === 'pick' || Object.hasOwn(TIDE_COMPANIONS,run.ally)) ?
+      {id:run.id, step:run.step, ally:run.ally ?? null, linked:run.linked === true, shelved:run.shelved === true, board:Array.isArray(run.board) ? run.board : null, reward:run.reward === true} : null,
+  };
+  queueTide(campaign);
+  return campaign.tide;
+}
+
+function tickTide(campaign) {
+  campaign.tide.beats++;
+  queueTide(campaign);
+}
+
+export function tideMilestone(campaign, id) {
+  if (!tideEligible(campaign)) return;
+  const tide = campaign.tide ?? restoreTide(campaign);
+  if (tide.milestones.includes(id)) return;
+  tide.milestones.push(id);
+  tickTide(campaign);
+}
+
+export function tideBattle(campaign, battle) {
+  if (!tideEligible(campaign) || battle.practice || !battle.settled || Object.hasOwn(TIDE_ARENAS,battle.id)) return;
+  const tide = campaign.tide ?? restoreTide(campaign);
+  if (battle.id === 'toad' && battle.phase === 'win' && !tide.seedlings && [1,2].includes(battle.crop)) tide.seedlings = battle.crop;
+  const board = battle.you.board.join('/');
+  tide.recent.push({id:battle.id, board, result:battle.phase,
+    easy:battle.phase === 'win' && battle.you.hp >= battle.you.maxHp * .55 && battle.turn <= (battle.limit ?? 12) * .8});
+  tide.recent = tide.recent.slice(-4);
+  tickTide(campaign);
+}
+
+function candidates(campaign) {
+  const tide = campaign.tide;
+  const seasonal = repeat.slice().sort((a,b) => tide.offered.indexOf(a) - tide.offered.indexOf(b));
+  const next = isUpper(campaign) ? ['return',...natural] : campaign.journey && !tide.completed ? ['switch',...natural] : natural;
+  return [...new Set([...next.filter(id => !tide.offered.includes(id)), ...seasonal])]
+    .filter(id => available(campaign,id));
+}
+
+function queueTide(campaign) {
+  const tide = campaign.tide;
+  if (tide.run || tide.beats < tide.after) return;
+  const recent = tide.recent;
+  const last = recent.at(-1);
+  const pair = recent.slice(-2);
+  if (pair.length === 2 && last.result === 'win' && pair[0].result !== 'win' && last.board !== pair[0].board &&
+      ['shelter','switch'].includes(tide.auto?.id)) {
+    tide.auto = null;
+    tide.after = tide.beats + 1;
+    tide.lastSignal = '';
+    return;
+  }
+  const three = recent.slice(-3);
+  const stillGuarding = !campaign.done.toad && !campaign.foundation && campaign.battleCount?.toad >= 2;
+  const signal = (stillGuarding && last?.id === 'toad' && last.result !== 'win') ||
+    pair.length === 2 && pair.every(row => row.result !== 'win') ? 'shelter' :
+    three.length === 3 && three.every(row => row.board === last.board || row.id === last.id) ? 'switch' :
+    three.length === 3 && three.every(row => row.easy) && available(campaign,'surge') ? 'surge' : '';
+  const interrupt = signal && (signal !== tide.lastSignal || signal === 'shelter' && tide.beats - tide.signalAt >= 4) &&
+    tide.auto?.id !== signal;
+  if (!signal) tide.lastSignal = '';
+  if (!interrupt && tide.auto && tide.auto.until > tide.beats && available(campaign,tide.auto.id)) return;
+  const pool = candidates(campaign);
+  const id = interrupt ? signal : pool.find(entry => !tide.shifted.includes(entry) && entry !== tide.auto?.id) ?? pool[0];
+  if (!id) return;
+  if (signal) {
+    tide.lastSignal = signal;
+    tide.signalAt = interrupt ? tide.beats : tide.signalAt;
+  }
+  tide.auto = {id, until:tide.beats + 2};
+  tide.offered = tide.offered.filter(entry => entry !== id).concat(id);
+}
+
+export function tideOffer(campaign, manual = false) {
+  if (!tideEligible(campaign)) return null;
+  const tide = campaign.tide ?? restoreTide(campaign);
+  const context = id => id === 'first' && tide.seedlings === 1 ?
+    {line:'幸存的药苗旁漂来一枚湿灯芯。许照水、陆蒲都在汀上，先去接谁？'} : {};
+  if (tide.run) return manual || !tide.run.shelved ?
+    {id:tide.run.id, ...rounds[tide.run.id], ...context(tide.run.id), active:true} : null;
+  const next = [...new Set([...candidates(campaign), ...natural.filter(id => available(campaign,id))])];
+  const last = next.indexOf(tide.shifted.at(-1));
+  const id = manual ? (tide.auto && !tide.shifted.includes(tide.auto.id) && tide.auto.id ||
+    next.find(entry => !tide.shifted.includes(entry)) || next[(last + 1) % next.length]) :
+    tide.beats >= tide.after && tide.auto && available(campaign,tide.auto.id) ? tide.auto.id : null;
+  return id ? {id, ...named[id], ...context(id), discovery:Object.hasOwn(introductions,id)} : null;
+}
+
+export function postponeTide(campaign, id, swap = false) {
+  const tide = campaign.tide;
+  if (!tide || tide.run || !Object.hasOwn(named,id)) return;
+  tide.shifted = tide.shifted.filter(entry => entry !== id);
+  tide.shifted.push(id);
+  if (!swap) {
+    tide.after = tide.beats + 2;
+    tide.auto = null;
+  }
+}
+
+export function visitTide(campaign, id) {
+  const tide = campaign.tide ?? restoreTide(campaign);
+  if (!tide || !Object.hasOwn(named,id) || tide.run) return;
+  if (!tide.seen.includes(id)) tide.seen.push(id);
+  tide.offered = tide.offered.filter(entry => entry !== id).concat(id);
+  tide.recent = [];
+  tide.auto = null;
+  tide.lastSignal = '';
+  tide.shifted = [];
+  tide.after = tide.beats + 2;
+  if (Object.hasOwn(rounds,id)) tide.run = {id, step:'pick', ally:null, board:null, reward:false};
+}
+
+export function tideArena(run) {
+  return run?.step === 'cross' ? rounds[run.id].opening ?? 'tideCross' : rounds[run?.id]?.next;
+}
+
+export function tideRecommended(id, ally) {
+  if (id === 'tideBeacon') return ['vine', null, 'brace', 'mirror', ally === 'frost' ? 'frost' : 'venom', null];
+  if (id === 'tideMirror') return ally === 'frost' ? ['vine', null, 'frost', 'twig', null, 'brace', null, null] :
+    [null, null, 'venom', 'ember', 'vine', 'brace', null, null];
+  if (id === 'tideWeir') return ally === 'frost' ? ['vine', null, null, 'frost', 'twig', 'brace'] :
+    ['venom','ember',null,'twig','brace',null];
+  return ally === 'frost' ? [null,'frost','twig','mirror','vine',null] :
+    ['venom','ember',null,'mirror','vine',null];
+}
+
+export function tideBrief(id, ally) {
+  if (id === 'tideCross') return TIDE_COMPANIONS[ally].text;
+  if (id === 'tideBeacon') return '守到第七息。回澜盾摆第三格，挡下直击来反震；护身镜摆第四格，接住第五息的浪。';
+  if (id === 'tideMirror') return ally === 'frost' ? '凝霜针摆第三格，第四息截双浪，剑同息碎冰。第六息举回澜盾。' :
+    '第三格上毒，第四格点燃，在第五息洗露之前做完。第六息举回澜盾。';
+  return ally === 'frost' ? '第四格凝霜针避开洗露，第五息封重击，剑同时碎冰。七息内开堰。' :
+    '第一格上毒、第二格点火。第五格举回澜盾反震，陆蒲会顺势夺回渡灯。';
+}
+
+export function tideMemory(campaign) {
+  const name = TIDE_COMPANIONS[campaign.tide?.memory]?.name;
+  if (!name) return '';
+  if (isUpper(campaign)) return name + '从天水捎来一盏灯：「那夜你来过，今朝换我来接你。」';
+  return campaign.journey ? name + '把先前留下的渡灯系在舟头，照着你往下一程走。' : '';
+}
+
+Object.assign(ARENAS, ELEMENT_DUELS, TIDE_ARENAS);
+
+export function tideFormation(run, ageMonths = 0, id = tideArena(run)) {
+  const formation = newCampaign('tide');
+  const loan = TIDE_COMPANIONS[run.ally];
+  const recommended = tideRecommended(id,run.ally);
+  Object.assign(formation, {
+    progression:false, months:ageMonths, path:run.ally === 'ember' ? 'poison' : 'sword', formationSlots:4,
+    board:recommended, inventory:Object.fromEntries(loan.items.map(item => [item,1])), tideAlly:run.ally, tideJoined:run.linked === true,
+  });
+  if (Array.isArray(run.board) && !boardError(run.board,formation)) formation.board = run.board.slice();
+  return formation;
+}
+
+export function settleTide(campaign, ledger, battle) {
+  const run = ledger?.run;
+  if (!run || battle.practice || battle.settled || battle.phase === 'playing' ||
+      !['cross','second'].includes(run.step) || battle.id !== tideArena(run) || battle.tideAlly !== run.ally) return '';
+  battle.settled = true;
+  if (battle.phase !== 'win') return '渡灯还在。换一格再来，或先回原行程。';
+  const linked = battle.events.some(event => event.power === 'tide');
+  if (run.step === 'cross') {
+    run.linked = linked;
+    run.step = 'rest';
+    run.board = null;
+    return linked ? '故人已登舟。下一局合招更强。' : '渡船已靠岸。下一局还能与故人合招。';
+  }
+  run.step = 'done';
+  run.board = null;
+  run.linked = run.linked || linked;
+  if (run.linked) ledger.memory = run.ally;
+  ledger.completed++;
+  if (!campaign) return '两局已通。渡口等你再来。';
+  if (run.reward) return '';
+  run.reward = true;
+  const items = (run.linked ? run.ally === 'ember' ? ['venom','ember','brace'] : ['frost','brace'] : []).filter(id => !campaign.inventory[id]);
+  items.forEach(id => addRelic(campaign,id));
+  const coins = run.id === 'surge' || run.id === 'return' ? 5 : 3;
+  campaign.stones += coins;
+  const powder = run.linked ? 2 : 1;
+  sand(campaign,powder);
+  const name = TIDE_COMPANIONS[run.ally].name;
+  chronicle(campaign, '潮信·' + ARENAS[battle.id].name + '，' + (run.linked ? '与' + name + '一同' : '') + '带回渡灯。');
+  return '带回 ' + coins + ' 灵石、' + powder + ' 铭砂' + (items.length ? '、' + items.map(id => ITEMS[id].name).join('与') : '') + '。';
+}
+
+function tideIntervention(battle, slot) {
+  if (!battle.tideAlly || battle.you.hp <= 0 || battle.events.some(event => event.power === 'tide')) return;
+  const events = battle.events.filter(event => event.turn === battle.turn);
+  const you = events.filter(event => event.side === 'you');
+  const sealed = events.some(event => event.type === 'frostStop' && event.side === 'foe');
+  const shattered = you.some(event => event.type === 'frostBreak');
+  const lit = you.some(event => event.type === 'burnMark');
+  const reflected = you.some(event => event.type === 'recoil');
+  const beacon = battle.id === 'tideBeacon';
+  const weir = battle.id === 'tideWeir';
+  const frost = battle.tideAlly === 'frost';
+  const onTime = beacon ? battle.turn === 3 && reflected :
+    weir && !frost ? battle.turn === 5 && reflected && battle.events.some(event => event.type === 'burnMark' && event.side === 'you' && event.turn <= 2) :
+    frost ? battle.turn === (battle.id === 'tideCross' ? 3 : weir ? 5 : 4) && sealed && shattered :
+    battle.turn === (battle.id === 'tideMirror' ? 4 : 2) && lit;
+  if (!onTime) return;
+  const name = TIDE_COMPANIONS[battle.tideAlly].name;
+  const amount = (beacon ? frost ? 26 : 20 : battle.id === 'tideCross' ? 30 : 48) + (battle.tideJoined ? 8 : 0);
+  if (beacon && !frost) {
+    const healing = Math.min(16,battle.you.maxHp - battle.you.hp);
+    battle.you.hp += healing;
+    log(battle,'heal','you','陆蒲敷药 · 气血 +' + healing + '。',{item:'brace',slot,amount:healing});
+  }
+  log(battle, 'realm', 'you', name + (beacon ? '护灯，接上反震 · 护体 +' : '接住你的奇招 · 追击 ') + amount + '。', {
+    power:'tide', item:beacon ? 'brace' : frost ? 'frost' : 'ember', timing:beacon ? 'ward' : 'strike', slot, amount,
+  });
+  if (beacon) addWard(battle,battle.you,amount,slot);
+  else if (battle.foe.hp > 0) {
+    const hits = [];
+    strike(battle,hits,'you',{amount, slot, item:frost ? 'frost' : 'ember', effect:'tide', direct:true});
+    applyHits(battle,hits);
+  }
+}
 
 export const SCHOOL_PRESETS = {
   sword: { name: '剑修', board: ['twig', null, 'mirror', null, 'vine', null] },
@@ -638,7 +935,7 @@ export function startBattle(id, campaign, practice = false) {
   const playerStartQi = arena.ordinary || sky?.aid === 'breath' ? 4 : 2;
   const foeStartQi = arena.ordinary || sky || id === 'lantern' || ['spirit', 'void', 'marsh', 'stars'].includes(arena.style) ? 4 : 2;
   return {
-    id, rules: elementalRules ? CURRENT_BATTLE_RULES : poisonRules ? 10 : treasure ? 9 : currentRules ? 8 : newRules ? 7 : realm || ARENAS[id]?.style || campaign.board.some(item => NEW_RELICS.includes(item))
+    id, ...(campaign.tideAlly && TIDE_ARENAS[id] ? { tideAlly:campaign.tideAlly, tideJoined:campaign.tideJoined === true } : {}), rules: elementalRules ? CURRENT_BATTLE_RULES : poisonRules ? 10 : treasure ? 9 : currentRules ? 8 : newRules ? 7 : realm || ARENAS[id]?.style || campaign.board.some(item => NEW_RELICS.includes(item))
       ? 6 : growth ? 5 : campaign.progression ? 4 : 2,
     ...(lineage ? { lineage } : {}),
     ...(sky ? { sky, objective: skyObjective(sky.kind) } : {}),
@@ -1300,7 +1597,7 @@ function applyHits(battle, hits) {
 function judge(battle) {
   if (battle.you.hp <= 0 && battle.foe.hp <= 0 && !keepsWatch(battle)) [battle.phase, battle.reason] = ['draw', 'double'];
   else if (battle.you.hp <= 0) [battle.phase, battle.reason] = ['loss', 'fallen'];
-  else if (battle.foe.hp <= 0 && !keepsWatch(battle)) [battle.phase, battle.reason] = ['win', 'defeat'];
+  else if (battle.foe.hp <= 0 && !keepsWatch(battle) && battle.id !== 'tideBeacon') [battle.phase, battle.reason] = ['win','defeat'];
   else if (battle.crop !== null && battle.crop <= 0) [battle.phase, battle.reason] = ['loss', 'crop'];
   return battle.phase !== 'playing';
 }
@@ -1425,6 +1722,7 @@ function resolveBeat(battle) {
     for (const hit of rebounds) log(battle, 'recoil', hit.side, '回澜借重击反震 ' + hit.amount + '。', { item: hit.item, slot: hit.slot, amount: hit.amount });
     applyHits(battle, rebounds);
   }
+  tideIntervention(battle,slots.you);
   if (judge(battle)) return battle;
   actEcho(battle, 'strike');
   if (judge(battle)) return battle;
@@ -1490,6 +1788,11 @@ function resolveBeat(battle) {
     if (judge(battle)) return battle;
   }
   if (battle.turn === limit) {
+    if (battle.tideAlly) {
+      const safe = battle.id === 'tideBeacon' && battle.you.hp >= 30;
+      [battle.phase, battle.reason] = safe ? ['win','tide-hold'] : ['loss','tide-missed'];
+      return battle;
+    }
     if (battle.sky?.kind === 'wind' || battle.sky?.kind === 'gate') {
       [battle.phase, battle.reason] = ['loss', 'objective-time'];
       return battle;
@@ -2357,6 +2660,7 @@ export function makeChoice(campaign, event, option) {
 }
 
 export function canBattle(campaign, id, practice = false) {
+  if (Object.hasOwn(TIDE_ARENAS,id)) return false;
   if (Object.hasOwn(SCHOOL_DUELS, id) || Object.hasOwn(ELEMENT_DUELS, id)) return false;
   if (Object.hasOwn(POISON_ARENAS, id)) return Boolean(growthAvailable(campaign) && campaign.growth?.poisonKit);
   if ((!Object.hasOwn(ARENAS, id) && id !== 'guard') || Object.hasOwn(TRIALS, id) || (campaign.conclusion && !campaign.journey)) return false;
@@ -2376,6 +2680,7 @@ export function canBattle(campaign, id, practice = false) {
 }
 
 export function settleBattle(campaign, battle) {
+  if (Object.hasOwn(TIDE_ARENAS,battle.id)) return '';
   if (Object.hasOwn(POISON_ARENAS, battle.id) && !canBattle(campaign, battle.id)) return '';
   if (battle.practice || battle.id === 'treasureDuel' || Object.hasOwn(TRIALS, battle.id) || battle.phase === 'playing' ||
       (campaign.progression && isOpening(battle.id))) return '';

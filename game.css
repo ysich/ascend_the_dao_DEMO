@@ -846,3 +846,18 @@ button.party-unit:hover, .party-unit[data-acting] { background:var(--tonal); }
   #game[data-formation-exercise] .short-wheel .slot strong { font-size: 13px; }
   #game[data-formation-battle][data-view="result"] .stage { min-height: 195px; }
 }
+
+/* Ferry invitations and borrowed formations. */
+.tide-peek { margin-top: 14px; padding: 10px 12px; background: var(--tonal); border-radius: 7px; }
+.tide-peek h3 { margin: 3px 0; font: 700 18px/1.2 var(--display); color: var(--text); }
+.tide-peek p { margin: 3px 0 7px; font-size: 13px; }
+.tide-peek .actions-row { margin-top: 4px; gap: 4px; }
+.tide-peek:has(> .quiet) { background: transparent; padding: 0; }
+.tide-next { margin: 6px 0 2px; font-size: 13px; }
+.tide-start { margin: 4px 0; }
+@media (max-width: 760px) {
+  #game[data-view="tide"] .stage,
+  #game[data-view="prep"]:has(.tide-start) .stage { min-height: 166px; }
+  #game[data-view="world"] .game-grid:has(.tide-peek) .stage { min-height: 170px; }
+  #game[data-view="world"] .side:has(.tide-peek) > .side-footer { margin-top: 0; }
+}

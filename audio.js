@@ -234,7 +234,14 @@ export function createSound() {
     }
     if (strike.lethal) tone(65, time(.36), .11, 'sine', .53);
   }
-  return { chest,
+  function tideVictory() {
+    rush(920,.42,.10,'lowpass');
+    tone(392,.40,.075,'sine',1.13);
+    tone(587,.51,.055,'triangle');
+    tone(784,.64,.048,'sine',1.04);
+  }
+
+  return { chest, tideVictory,
     play, cue, silence, muted: () => muted,
     setPaused(value) {
       effectsPaused = value;

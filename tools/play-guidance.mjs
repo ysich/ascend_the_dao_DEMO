@@ -372,9 +372,11 @@ async function oldChronicle() {
     await old.click('prep','toad');
     console.log('Old primary', 'seedling prep', await measure(old,'start'));
     await old.shot('旧-320-守苗预备');
+    await old.click('preset','clear');
     await old.fight('loss');
     await old.shot('旧-320-满血守苗失败');
     const original = await old.save();
+    const months = JSON.parse(original).campaign.months;
     await game.page.evaluate((key,data) => localStorage.setItem(key,data),key,original);
     await viewport(game,320,640);
     await game.page.reload();
@@ -387,7 +389,7 @@ async function oldChronicle() {
     await soloFinish(game);
     const live = await stored(game);
     assert.equal(live.battle.crop,2);
-    assert.equal(live.campaign.months,3);
+    assert.equal(live.campaign.months,months);
     assert.equal(live.campaign.battleCount.toad,2);
     assert.equal(live.campaign.done.toad,true);
     assert.deepEqual(live.campaign.choice,JSON.parse(original).campaign.choice);

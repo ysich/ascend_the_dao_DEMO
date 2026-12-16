@@ -1186,6 +1186,12 @@ function castEffect(ctx, event, progress, fromX, toX, ground, unitPositions) {
       const x = event.timing === 'guard' ? fromX + 98 : mix(fromX + 82, toX - 98, clamp(progress / CONTACT));
       person(ctx, x, ground - 9, 1.15, 1, 'wind', 0, 0);
       strokeArc(ctx, x, ground - 89, 51, 64, 0, TAU, '#c4eee1', 3);
+    } else if (event.power === 'tide') {
+      const x = event.timing === 'ward' ? fromX + 40 : mix(fromX + 64,toX - 48,clamp(progress / CONTACT));
+      const color = event.item === 'ember' ? '#ffd391' : '#caf0df';
+      person(ctx,fromX + 52,ground + 19,1.05,1,'wind',0,0);
+      strokeArc(ctx,x,ground - 54,42 + progress * 56,23 + progress * 24,.22,TAU-.26,color,4);
+      strokeArc(ctx,x + 14,ground - 84,61 + progress * 43,38 + progress * 28,.45,TAU-.38,color,2);
     } else if (event.power === 'bond') {
       oval(ctx, fromX, ground - 118, 15, 15, '#ffdda1');
       strokeArc(ctx, fromX, ground - 118, 29 + progress * 35, 29 + progress * 35, 0, TAU, '#f9d888', 4);
@@ -2011,6 +2017,13 @@ export function createScenery(canvas, getFrame) {
         ctx.globalAlpha = .72;
         person(ctx, center.x + 94, front + 11, 1.1, -1, 'wind', 0, time);
         ctx.globalAlpha = 1;
+      }
+    }
+    if (state.tideVictory) {
+      const lift = reducedMotion.matches ? 0 : (1 - state.ceremony) * 24;
+      skyLantern(ctx,left + 82,front - 22 + lift,1.14,true);
+      for (let ring = 0; ring < 3; ring++) {
+        strokeArc(ctx,left + 82,front + 34,56 + ring * 31,9 + ring * 6,0,TAU,'#ecdda89a',2);
       }
     }
     if (state.opening) {
