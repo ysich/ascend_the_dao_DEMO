@@ -4,7 +4,7 @@ import {
   partyRecap, partyRoster, partyRoutes, partySize, partySnapshot, recordPartyWishes, replayParty,
   startParty, stepParty, tidyPartyPlan,
 } from './party.js?v=tide-1';
-import { paintPartyActor, paintPartyContact } from './art.js?v=tide-1';
+import { paintPartyActor, paintPartyContact } from './art.js?v=chronicle-1';
 
 const openingText = '阿芦把篙横过船头。「药谷这一路，两个人能替彼此看住背后。」';
 const rhythms = Object.entries(COMPANIONS);
@@ -38,7 +38,7 @@ export function createPartyUI({ stage, side, dock, button, sound, announce, pers
     write();
     render();
   };
-  const deep = { board:'周天细调', custom:'自选敌阵', lore:'战簿与心愿' };
+  const deep = { board:'周天细调', custom:'自选敌阵', lore:'战簿与心愿', targets:'同队换点名 · 查看回露对照' };
   const detail = (id,body) => '<details class="party-detail" data-party-details="' + id + '"' +
     (openDetails.includes(id) ? ' open' : '') + '><summary>' + deep[id] + '</summary>' + body + '</details>';
 
@@ -129,6 +129,8 @@ export function createPartyUI({ stage, side, dock, button, sound, announce, pers
       const loss = fight.phase !== 'loss' ? '' : count === 0 ? '同舟诸位皆已倒地。' :
         '十二息已尽 · ' + enemies.map(unit=>unit.name + '余' + unit.hp + '血').join('、') + '。';
       const help = !replaying && tutor();
+      const bank = fight.plan.arena === 'bank';
+      const healed = bank ? fight.events.filter(row => row.actor === 'medic' && row.type === 'heal' && row.impacts.some(hit => hit.healed > 0)).length : 0;
       const forward = !help ? '' : fight.phase === 'loss' ?
         main('recommend','按推荐调整',{kind:'primary',arrow:true}) :
         next === 'bank' ? main('arena-next','换许照水去回露埠',{id:'bank',kind:'primary',arrow:true}) :
@@ -139,6 +141,8 @@ export function createPartyUI({ stage, side, dock, button, sound, announce, pers
       side.innerHTML = '<div class="section-type">战后 · ' + count + '/' + partyCount(fight) + ' 人仍在阵</div><h2>' + (fight.phase === 'win' ? '同舟过阵' : '此阵未过') +
         '</h2>' + (help ? '<p class="party-next">' + (recap[0] || recapHint()) + '</p><div class="party-buttons">' + forward + '</div>' : '') +
         (loss ? '<p class="party-outcome">' + loss + '</p>' : '') + (rewardText ? '<p class="party-earned">' + rewardText + '</p>' : '') +
+        (bank ? '<p class="party-note">回露埠 · 采露师本场有效治疗 ' + healed + ' 次。' +
+          (healed ? '可以保留同队，试试阻止回露。' : '她没能抬起任何队友的气血。') + '</p>' : '') +
         (wishes.length ? '<div class="party-earned">' + wishes.map(id=>'<p>同舟心愿 · ' + PARTY_WISHES[id][1] + '</p>').join('') +
           (record.wishes.length === rhythms.length ? '<p>第六枚印记落下，船头又亮了一盏灯。阿芦说，那一盏给还没上船的人。</p>' : '') + '</div>' : '') +
         '<ol class="party-recap">' + (help ? recap.slice(1) : recap).map(row=>'<li>' + row + '</li>').join('') + '</ol><p class="party-next">' + recapHint() + '</p>' +
@@ -166,13 +170,22 @@ export function createPartyUI({ stage, side, dock, button, sound, announce, pers
         '</select></label>').join('') + '</div>' : '<p class="party-note">' + openingText + '</p>') +
       (arenas.length > 1 ? '<label>周天<select data-party-setting="kit">' + Object.keys(PARTY_KITS).map(id=>pick('kit',id,PARTY_KITS[id].name,draft.kit)).join('') +
         (lesson ? '' : pick('kit','own',trial ? '自摆周天' : '年谱周天',draft.kit)) + '</select></label>' : '');
+    const focusComparison = draft.arena === 'bank' && !help ? detail('targets','<ul class="party-recap">' + partyEnemies(draft).map(id => {
+      const plan = { ...draft, focus:id };
+      const sample = startParty(plan,count,partySnapshot(null,plan,current));
+      while (sample.phase === 'playing') stepParty(sample);
+      const heals = sample.events.filter(row => row.actor === 'medic' && row.type === 'heal' && row.impacts.some(hit => hit.healed > 0));
+      const target = sample.units.find(unit => unit.id === id)?.name ?? id;
+      return '<li>' + target + ' · ' + (sample.phase === 'win' ? '胜' : '败') + ' · 第 ' + sample.turn + ' 息 · 回露 ' + heals.length + ' 次' +
+        (heals.length ? '，首次在第 ' + heals[0].turn + ' 息' : '') + '</li>';
+    }).join('') + '</ul>') : '';
     side.innerHTML = '<div class="party-setup"><div class="party-start">' + main('start','开阵',{kind:'primary',arrow:true}) +
       '<small>' + (help ? count + ' 对 ' + count + ' · 一息是一轮，先打点名的敌人。' :
         '点敌人改目标。十二息内击倒全敌，己方至少留一人。') + '</small></div>' +
       (help ? '<p class="party-note">' + help.cue + '</p>' +
         (prepared ? '' : main('recommend','用推荐阵',{kind:'tag-button'})) +
         '<details class="party-detail party-setup-options" data-party-details="setup"' + (openDetails.includes('setup') ? ' open' : '') +
-        '><summary>自己换人、换阵</summary>' + settings + '</details>' : settings) +
+        '><summary>自己换人、换阵</summary>' + settings + '</details>' : settings) + focusComparison +
       (!trial ? main('guidance',record.guidance === false ? '开启结伴引路' : '切回自由布阵',{kind:'quiet'}) : '') + '</div>';
   }
 

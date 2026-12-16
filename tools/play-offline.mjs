@@ -322,7 +322,7 @@ try {
   await click('copy-replay');
   const copied = await page.evaluate(() => window.copiedReplay);
   assert.match(copied, /shanzhong-replay-v1/);
-  assert.equal(JSON.parse(copied).battle.rules, 4);
+  assert.equal(JSON.parse(copied).battle.rules, 5);
   assert.equal(JSON.parse(copied).battle.you.spiritSlot, 7);
   await click('menu');
   await click('paste-replay');

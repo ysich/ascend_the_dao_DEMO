@@ -133,13 +133,18 @@ function pine(ctx, x, y, scale, lean, random, ink = '#183432') {
   ctx.restore();
 }
 
-function boat(ctx, x, y, scale, sail = true) {
+function boat(ctx, x, y, scale, sail = true, captain = 'alu', patched = false) {
   ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale);
   path(ctx, 'M-88 -6Q-48 2 5 -2L74 -11 93 -24 82 -3 58 11Q8 19 -60 13L-75 10Z', '#20372f', '#bab282', 1.8);
   path(ctx, 'M-73 4Q-7 14 72 0 M-62 10Q2 19 58 7 M-34 -3L-30 13 M34 -6L39 11', null, '#81815e', 2);
-  path(ctx, 'M-7 -10Q-17 -34 -8 -53L-13 -60 1 -61 5 -51 5 -17 16 -7Z', '#293b34');
-  path(ctx, 'M-26 -55L1 -73 25 -54Q4 -49 -26 -55Z', '#40443a');
-  path(ctx, 'M67 2L93 -72', null, '#3c4c3e', 2.5);
+  if (patched) {
+    path(ctx, 'M-54 4L-35 7 -34 13 -55 11Z M14 3L31 2 29 10 13 11Z', '#b89c66', '#716248', 1.5);
+  }
+  if (captain !== 'empty') {
+    path(ctx, 'M-7 -10Q-17 -34 -8 -53L-13 -60 1 -61 5 -51 5 -17 16 -7Z', captain === 'ating' ? '#604d38' : '#293b34');
+    path(ctx, 'M-26 -55L1 -73 25 -54Q4 -49 -26 -55Z', '#40443a');
+    path(ctx, 'M67 2L93 -72', null, '#3c4c3e', 2.5);
+  }
   if (sail) {
     path(ctx, 'M32 -4L29 -112 33 -117 36 -4Z', '#424a38');
     path(ctx, 'M29 -105Q0 -92 -29 -75Q-38 -58 -32 -39Q-5 -51 32 -50Z', '#9a9a73', '#d1c595', 1);
@@ -361,7 +366,7 @@ function trialStone(ctx) {
   }
 }
 
-function scenery(ctx, mode, evening, reflection, gateOpen) {
+function scenery(ctx, mode, evening, reflection, gateOpen, era) {
   if (Object.hasOwn(heavenlyScenes, mode)) { heavenlyLandscape(ctx, mode, gateOpen); return; }
   if (Object.hasOwn(frontierScenes, mode)) {
     frontierLandscape(ctx, mode);
@@ -426,9 +431,25 @@ function scenery(ctx, mode, evening, reflection, gateOpen) {
     ctx.fillRect(x, y, length, .4 + random() * 1.5);
   }
   if (!valley) {
-    boat(ctx, 1038, 421, .63, true);
+    boat(ctx, era?.captain === 'empty' ? 944 : 1038, 421, .63, era?.captain !== 'empty', era?.captain, era?.repaired);
     boat(ctx, 620, 425, .29, true);
     boat(ctx, 458, 440, .24, false);
+    if (era && era.shore !== 'landing') {
+      const lived = era.shore === 'market' || era.shore === 'sect';
+      path(ctx, 'M698 423L768 416 857 432 746 437Z', '#566c54');
+      for (let x = 716; x < 840; x += 26) {
+        if (lived) {
+          const roof = 398 + x % 9;
+          path(ctx, `M${x} 423V${roof}h19v${423-roof}Z`, '#93825b');
+          path(ctx, `M${x-5} ${roof+2}l14 -12 15 12Z`, era.shore === 'sect' ? '#634f38' : '#405346');
+        } else path(ctx, `M${x} 421v-21h6v20`, '#5d6556', '#8b9070', 1.2);
+      }
+      for (let n = 0; n < (lived ? 10 : 28); n++) {
+        const x = 842 + n * 4;
+        const y = 442 + n % 5;
+        path(ctx, `M${x} ${y}q-4 -9 -6 -15m6 15q3 -8 6 -12`,null,'#6f8055',1.6);
+      }
+    }
   }
   path(ctx, 'M0 532L84 505 161 527 235 513 326 544 394 529 485 549 577 536 674 552 768 526 825 543 958 518 1045 523 1200 472V650H0Z', '#3b5848');
   path(ctx, 'M0 566L108 536 174 561 277 539 352 567 484 556 551 572 677 557 751 571 824 558 927 534 1023 542 1121 509 1200 526V650H0Z', gradient(ctx, 525, H, [[0, '#746e51'], [.46, '#4a5746'], [1, '#1b332f']]));
@@ -1874,9 +1895,10 @@ export function createScenery(canvas, getFrame) {
     last = now;
     const gateOpen = mode === 'heavenGate' && (Boolean(state.promotion) ||
       battle?.id === 'openGate' && battle.turn > 0 && [3, 6, 8].includes((battle.turn - 1) % 8 + 1));
-    const next = mode + evening + gateOpen;
+    const era = state.ferryEra;
+    const next = mode + evening + gateOpen + (era ? era.shore + era.repaired + era.captain : '');
     if (next !== key) {
-      scenery(painted, mode, evening, reflection, gateOpen);
+      scenery(painted, mode, evening, reflection, gateOpen, era);
       key = next;
     }
     const ctx = context;

@@ -9,8 +9,10 @@ const verdict = state => [state.phase, state.beat, state.playerHp, state.enemyHp
 
 async function duel(game, expected) {
   const prep = await game.state();
-  const forecast = await game.text('[data-tactic-forecast] summary');
-  assert.match(forecast, new RegExp(expected[1] + ' 息' + (expected[0] === 'win' ? '胜' : '败')));
+  assert.equal(await game.page.$eval('[data-tactic-forecast]',node => node.open),false);
+  await game.page.click('[data-tactic-forecast] summary');
+  const forecast = await game.text('[data-tactic-forecast] p');
+  assert.match(forecast, new RegExp(expected[1] + ' 息 · ' + (expected[0] === 'win' ? '胜' : '败')));
   assert.deepEqual(verdict(await game.fight(expected[0])), expected);
   console.log(prep.encounter, JSON.stringify({ board: prep.board, measured: expected, forecast }));
 }

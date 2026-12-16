@@ -61,7 +61,7 @@ async function withAndWithout(game) {
   await game.shot(prefix + '06-白狐共斗实战', true);
   const replay = await copyReplay(game);
   assert.equal(replay.battle.rules, 9);
-  assert.deepEqual(replay.battle.treasure, {relics:['swordKnot'],pet:'fox',rank:0});
+  assert.deepEqual(replay.battle.treasure, {relics:['swordKnot'],pet:'fox',rank:0,sets:true});
   await game.click('treasure-back');
   await game.click('treasure-kit');
   await game.click('treasure-equip','0.none','#modal ');

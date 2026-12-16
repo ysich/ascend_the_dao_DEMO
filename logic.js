@@ -173,6 +173,8 @@ export const ARENAS = {
   ...SKY_ARENAS,
   treasureDuel: { name:'白芦试宝', foe:'守匣纸傀', place:'雁回渡', hp:96, max:12, danger:[3, 6],
     board:[null, null, 'cut', null, null, 'cut'], notes:['第三、六息落纸刀，可把护身镜提前。剑穗和白狐要在吐纳后接剑。'], reward:'试阵不耗资源' },
+  shoalRelay: { name:'粥棚接灯', foe:'守灶纸傀', place:'雁回渡', hp:100, max:12, danger:[6, 8],
+    board:[null, null, null, null, null, 'cut', null, 'cut'], notes:['先让青瘴壶染毒，再用卷焰灯点燃。趁火未灭用凝霜针，让螺灯接毒。', '读盘上余气。寒针耗 1 气，把太密的法器挪开。'], reward:'主动接毒即可续话，击倒纸傀是额外挑战' },
 };
 export const OPENING = {
   lesson: { ...ARENAS.lesson, hp: 42, max: 4, danger: [3, 3], board: [null, null, 'reeds', null],
@@ -757,7 +759,7 @@ export function presetsFor(campaign, arena) {
       kilnFrost: { name: '先破镜 · 第四息封招', board: fill(null, 'twig', 'frost', campaign.inventory.thunder ? 'thunder' : null) },
     } : {}),
     ...poison,
-    sword: { name: '青藤直取', board: fill(null, 'twig', null, 'vine') },
+    sword: { name: '青藤直取', board: arena === 'toad' ? fill('twig', null, 'vine', null) : fill(null, 'twig', null, 'vine') },
     swarm: { name: '蜂鼓守苗', board: fill('hive', null, 'drum', null) },
     talisman: { name: '符修起手', board: fill('paper', null, 'hive', 'twig') },
     thunder: { name: '雷修起手', board: fill('coil', null, 'bolt', 'twig') },
@@ -813,12 +815,32 @@ export function predict(campaign, id) {
       foe: battle.events.find(entry => entry.turn === battle.turn && entry.side === 'foe' && ['cast','dry','skip','sealed','frostStop'].includes(entry.type)) };
     (i < battle.you.board.length ? first : next).push(row);
   }
-  if (arenaFor(id, campaign).ordinary || battle.rules >= 11) while (battle.phase === 'playing') stepBattle(battle);
+  while (battle.phase === 'playing') stepBattle(battle);
   return { first, next, result: { phase: battle.phase, turn: battle.turn, hp: battle.you.hp, foe: battle.foe.hp },
     ...(battle.rules >= 10 ? { tactics: battle.events.filter(event =>
       ['poisonMark', 'poisonBurst', 'poisonEmpty', 'poisonBloom', 'poisonTick', 'cleanse', 'recoil', 'block'].includes(event.type) ||
       ELEMENT_EVENTS.includes(event.type) || event.type === 'dry' && [...POISON_RELICS, ...ELEMENT_RELICS].includes(event.item)) } : {}),
   };
+}
+
+export function oneSlotRemedy(formation, arena) {
+  const candidates = [];
+  const { board } = formation;
+  for (let slot = 0; slot < board.length; slot++) {
+    for (const item of [null, ...RELICS.filter(id => formation.inventory[id] && !board.includes(id) && ITEMS[id].span !== 2)]) {
+      if (item === board[slot]) continue;
+      const next = board.with(slot, item);
+      if (boardError(next, formation)) continue;
+      const trial = runBattle(arena, { ...formation, board:next });
+      if (trial.phase !== 'win') continue;
+      const cast = trial.events.find(event => event.side === 'you' && event.slot === slot && event.type === (item ? 'cast' : 'qi'));
+      if (!cast) continue;
+      candidates.push({ slot, item, turn:cast.turn, cost:item ? -cast.amount : 0,
+        empty:board[slot] === null, loses:trial.you.maxHp - trial.you.hp, end:trial.turn });
+    }
+  }
+  return candidates.sort((a,b) => Number(b.empty) - Number(a.empty) || a.loses - b.loses ||
+    a.end - b.end || a.cost - b.cost || a.turn - b.turn)[0] ?? null;
 }
 
 export const battleSlot = (battle, side = 'you') => (battle.turn - 1) % battle[side].board.length;
@@ -850,7 +872,7 @@ export function restoreBattleGrowth(snapshot, path) {
 }
 
 function snapshotGrowth(campaign) {
-  if (!growthAvailable(campaign) || !campaign.growth?.ready) return null;
+  if (!growthAvailable(campaign) || !campaign.growth) return null;
   const gear = Object.fromEntries(campaign.board.filter(Boolean).map(id => [id, relicGrowth(campaign, id).affixes.slice()]));
   const { level, branch } = pathStudy(campaign, campaign.path);
   return { gear, level, branch };
@@ -1457,7 +1479,7 @@ function elementalContact(battle, hit, target) {
     if (target.burn) {
       const ember = target.burn.ember;
       delete target.burn;
-      if (ember) rekindlePoison(battle,slot);
+      if (ember) rekindlePoison(battle,slot,true);
       log(battle, 'burnGone', side, '寒针先熄火毒，这一针未封招。', { ...detail, status: battleStatus(target, turn) });
       return;
     }
@@ -1676,7 +1698,7 @@ function actEcho(battle, timing) {
   const echo = battle.rules >= 6 && battle.realm?.echo;
   if (battle.rules >= 8 && battle.realm?.union || !echo || echo.kind !== timing || battle.turn !== echo.slot + 1) return;
   const team = battle.you;
-  const data = { power: 'echo', slot: echo.slot, item: 'echo' };
+  const data = { power: 'echo', slot: echo.slot, item: 'echo', qi:team.qi };
   if (!team.qi) {
     log(battle, 'realm', 'you', '分身未起：本息正身行气后，已无 1 气可用。', { ...data, missed: true });
     return;
@@ -2259,7 +2281,7 @@ export const STUDIES = {
 export const KEEPSAKES = {
   snailLamp: { name:'归涂螺灯', path:'poison', tier:'rare',
     text:'本局第一次点成火毒时，螺灯藏下这缕火。其后三息，若活着的对手被寒针熄火，或残火自然烧尽，添一层新毒。',
-    plan:'先用青瘴叠毒，再点卷焰灯。寒针可以提前交棒给新毒。', gear:['venom','ember'] },
+    plan:'先用青瘴叠毒，再点卷焰灯。六格起可用寒针主动熄火接毒，并添本息护体。', gear:['venom','ember'] },
   iceLedger: { name:'照冤冰牒', path:'sword', tier:'rare',
     text:'本局第一次用剑碎霜时，记下裂纹。下一息若对手仍活着，冰牒震碎余霜，散对手一气。',
     plan:'让凝霜针打中本体，接一柄剑。散气能截断下一件高耗法器。', gear:['frost'] },
@@ -2403,7 +2425,7 @@ const SECRET_TRIAL_MONTH_LIMIT = 47;
 const matchesSecretChoice = (records, condition) => !condition || records[condition[0]]?.choice === condition[1];
 const secretChoicesFor = (event, records) => event.choices.filter(choice => !choice.needs || matchesSecretChoice(records,choice.needs))
   .filter(choice => !choice.missing || !matchesSecretChoice(records,choice.missing));
-const freshSecrets = () => ({ steps:0, pending:null, records:{}, holds:{}, equipped:null });
+const freshSecrets = () => ({ steps:0, pending:null, since:0, pinned:false, records:{}, holds:{}, archive:{}, equipped:null });
 const secretsAvailable = campaign => campaign.board.length >= 4 &&
   Boolean(campaign.done.toad || campaign.foundation || campaign.journey || (campaign.done.guard && campaign.months >= 120));
 
@@ -2430,6 +2452,7 @@ export function restoreSecrets(campaign) {
     if (hold) state.holds[event.id] = hold;
     if (!choice) {
       if (event.id === old?.pending) state.pending = event.id;
+      else if (old?.archive?.[event.id] === true) state.archive[event.id] = true;
       break;
     }
     state.records[event.id] = {
@@ -2437,8 +2460,30 @@ export function restoreSecrets(campaign) {
       ...(choice.reward ? {reward:choice.reward} : {}),
     };
   }
+  state.since = Number.isInteger(old?.since) && old.since >= 0 && old.since <= state.steps ? old.since : Math.max(0, state.steps - 1);
+  state.pinned = Boolean(state.pending && old?.pinned === true);
   campaign.secrets = state;
   if (keepsakeIds(campaign).includes(old?.equipped)) state.equipped = old.equipped;
+}
+
+export function secretArchive(campaign) {
+  return Object.keys(campaign.secrets?.archive ?? {}).map(id => ({ id, title:secretEntries.get(id).title }));
+}
+
+function archiveSecret(state) {
+  if (state.pending) state.archive[state.pending] = true;
+  state.pending = null;
+  state.pinned = false;
+}
+
+export function visitSecret(campaign, id) {
+  const state = campaign.secrets;
+  if (!state?.archive[id] || state.pinned || !secretsAvailable(campaign)) return false;
+  archiveSecret(state);
+  delete state.archive[id];
+  state.pending = id;
+  state.since = state.steps;
+  return true;
 }
 
 export function secretEvent(campaign) {
@@ -2471,10 +2516,13 @@ function encounterStep(campaign, route, hash) {
   if (!secretsAvailable(campaign)) return null;
   const state = campaign.secrets ??= freshSecrets();
   state.steps = Math.min(1_000_000, state.steps + 1);
-  if (state.pending) return null;
+  const preview = secretTrialChronicles.has(campaign);
+  if (state.pending) {
+    if (preview || state.pinned || state.steps - state.since < 2) return null;
+    archiveSecret(state);
+  }
   const seed = campaign.growth?.seed ?? 'old-ferry';
   const cycle = hash(seed + '/encounter-month') % 2 + 2;
-  const preview = secretTrialChronicles.has(campaign);
   const pool = [];
   for (const group of secretGroups) {
     const snailTrail = group === secretStories[0];
@@ -2482,7 +2530,7 @@ function encounterStep(campaign, route, hash) {
     const next = group.findIndex(event => !state.records[event.id]);
     if (next < 0) continue;
     const event = group[next];
-    if (!matchesSecretChoice(state.records,event.after) || !secretEligible(campaign,event) || (state.holds[event.id] ?? 0) > state.steps) continue;
+    if (state.archive[event.id] || !matchesSecretChoice(state.records,event.after) || !secretEligible(campaign,event) || (state.holds[event.id] ?? 0) > state.steps) continue;
     const previous = next ? state.records[group[next - 1].id] : null;
     const travelled = previous ? state.steps - previous.step : state.steps;
     const due = preview || campaign.months - (previous?.month ?? 0) >= (event.gap ?? 0);
@@ -2500,7 +2548,10 @@ function encounterStep(campaign, route, hash) {
   }
   pool.sort((a,b) => b.priority - a.priority);
   const event = pool[0]?.event;
-  if (event) state.pending = event.id;
+  if (event) {
+    state.pending = event.id;
+    state.since = state.steps;
+  }
   return event;
 }
 
@@ -2508,14 +2559,25 @@ function takeSecret(campaign, id, option) {
   const event = secretEvent(campaign);
   if (event?.id !== id) return null;
   const state = campaign.secrets;
+  if (option === 'pin' || option === 'unpin') {
+    state.pinned = option === 'pin';
+    state.since = state.steps;
+    return { note:state.pinned ? '已钉住这桩奇缘。' : '已解钉，再走两程可在待访里找到。', quiet:true };
+  }
+  if (option === 'archive') {
+    archiveSecret(state);
+    return { note:'已留记号，可从年谱待访回来。' };
+  }
   if (option === 'defer') {
     state.holds[id] = state.steps + 3;
     state.pending = null;
+    state.pinned = false;
     return { note:'你在路口留了个记号，隔几程再来。' };
   }
   const choice = event.choices.find(entry => entry.id === option && entry.affordable);
   if (!choice) return null;
   state.pending = null;
+  state.pinned = false;
   delete state.holds[id];
   if (choice.revisit) {
     delete state.records[choice.revisit];
@@ -2654,6 +2716,23 @@ export function restoreGrowth(campaign) {
   if (growth.poisonKit) for (const id of Object.keys(POISON_ARENAS)) if (old?.won?.[id] === true) growth.won[id] = true;
   if (['talisman', 'thunder'].includes(old?.gift)) growth.gift = old.gift;
   campaign.growth = growth;
+  if (growthAvailable(campaign) && old?.studyLedger !== 1 && !growth.ready) {
+    const credited = [];
+    for (const path of Object.keys(STUDIES)) {
+      const years = campaign.mastery[path];
+      if (!Number.isFinite(years) || years <= 0) continue;
+      const months = Math.floor(years * 12 + 1e-6);
+      const progress = pathStudy(campaign, path);
+      const points = Math.min(8, Math.floor(months / 12));
+      if (points > progress.points) {
+        growth.study[path] = { ...growth.study[path], points, branch:progress.branch };
+        credited.push(STUDIES[path].name + '补记 ' + (points - progress.points) + ' 心得');
+      }
+      growth.trained[path] = Math.max(growth.trained[path], months % 12);
+    }
+    if (credited.length) chronicle(campaign, '旧年谱核对已修年岁：' + credited.join('、') + '。');
+  }
+  growth.studyLedger = 1;
   if (growthAvailable(campaign) && !growth.ready && !growth.pending) growth.pending = 'first';
   return campaign;
 }
@@ -2670,7 +2749,10 @@ function teach(campaign, path, points) {
   if (!learned) return '';
   campaign.growth.study[path] = { points: progress.points + learned, branch: progress.branch };
   const message = STUDIES[path].name + '心得 +' + learned;
-  if (studyLevel(progress.points + learned) > progress.level) chronicle(campaign, message + '，进了一阶。');
+  const stages = ['','初识','分途，可自行择一分支','通玄，所选分支加强'];
+  for (let level = progress.level + 1; level <= studyLevel(progress.points + learned); level++) {
+    chronicle(campaign, STUDIES[path].name + ' · ' + STUDY_LEVELS[level] + ' 心得，' + stages[level] + '。');
+  }
   return message;
 }
 
@@ -2750,9 +2832,13 @@ function eventGear(campaign, event, option) {
 
 export function encounterNow(campaign) {
   if (!growthAvailable(campaign)) return null;
-  const event = TRAIL_BY_ID[campaign.growth?.pending];
+  const growth = campaign.growth;
+  const echoDue = growth?.pledgeMonth != null && age(campaign) >= 36 && campaign.months - growth.pledgeMonth >= 36 && !growth.seen.echo;
+  const event = TRAIL_BY_ID[echoDue ? 'echo' : growth?.pending];
   if (!event) return null;
-  return { ...event, choices: [...event.choices, { id: 'leave', name: '谢过离开', sand: 1 }].map(option => ({
+  const text = age(campaign) >= 66 && event.id === 'first' ? (campaign.boatBond ? '阿汀取出祖母封存的砺石和苇丝。' :
+    '阿芦在渡桩留下一只木屉。砺石底下压着一束苇丝，旧信请你任选一件。') + '你还能借它磨剑，或替渡灯织一道护蜂绳。' : event.text;
+  return { ...event, text, choices: [...event.choices, { id: 'leave', name: '谢过离开', sand: 1 }].map(option => ({
     ...option, result: eventGear(campaign, event, option),
     affordable: campaign.stones >= (option.stones ?? 0) && campaign.favor >= (option.favor ?? 0),
   })) };
@@ -2789,6 +2875,7 @@ function considerSecret(campaign, route) {
 export function resolveSecret(campaign, id, choice) {
   const selected = takeSecret(campaign,id,choice);
   if (!selected) return null;
+  if (selected.quiet) return selected;
   if (selected.sand) sand(campaign,selected.sand);
   if (selected.reward) {
     const item = KEEPSAKES[selected.reward];
@@ -2805,7 +2892,7 @@ export function resolveEncounter(campaign, id, choice) {
   const growth = campaign.growth;
   growth.seen[id] = choice;
   growth.last = id;
-  growth.pending = null;
+  if (growth.pending === id) growth.pending = null;
   growth.ready = true;
   if (id === 'first') growth.foundAt = campaign.months;
   if (option.pledge) growth.pledgeMonth = campaign.months;
@@ -2855,12 +2942,37 @@ export function newCampaign(seed = "reference") {
     path: 'sword', tending: null, mastery: { sword: 0, swarm: 0, stone: 0 }, nurture: { hive: 0, vine: 0, stone: 0 },
     progression: true, spiritSlot: null, inventory: { twig: 1 }, board: ['twig', null],
     rivalBond: 0, boatBond: 0, rivalSawBell: false, response: null, tactic: 'guard', lastResult: null,
-    lateRun: false, conclusion: null, scouts: {}, growth: freshGrowth(String(seed)),
+    lateRun: false, conclusion: null, scouts: {}, growth: { ...freshGrowth(String(seed)), studyLedger:1 },
   };
 }
 
 export function age(campaign) {
   return 16 + Math.floor(campaign.months / 12);
+}
+
+export function ferryEra(campaign) {
+  const year = age(campaign);
+  const repaired = campaign.choice.boat === 'repair';
+  const captain = year < 66 ? 'alu' : campaign.boatBond ? 'ating' : 'empty';
+  if (year < 36) return { captain, repaired, shore:'landing', text:'矮苇边一座渡棚，阿芦认水也认人。' };
+  if (year < 66) return { captain, repaired, shore:'market', text:repaired ? '新木补在旧船肋上，药棚从苇边扩到石阶。' : '苇滩没到旧船边，赶集的人在新药棚候渡。' };
+  const boat = captain === 'ating' ? '阿汀接了桨' + (repaired ? '，还能看见你钉的船板。' : '，把旧桨安在新舟。') : '旧船空系芦荡，阿芦的来信留在渡桩。';
+  if (year < 100) return { captain, repaired, shore:'market', text:boat };
+  const sect = campaign.frontier?.sect && SECTS[campaign.frontier.sect]?.name;
+  return { captain, repaired, shore:sect ? 'sect' : 'ruin', text:boat + (sect ? sect + '沿石阶设了巡药亭。' : '集棚已散，旧山门石柱间又生出一片芦苇。') };
+}
+
+function payCropService(campaign) {
+  const service = campaign.choice.cropService;
+  if (!service || !campaign.choice.market || campaign.choice.cropPaid) return;
+  campaign.choice.cropPaid = true;
+  if (service === 'nursery') {
+    campaign.favor += 2;
+    chronicle(campaign, '陆蒲将护苗法写进药方，药棚补记两份贡献，可用来换主药。');
+  } else {
+    campaign.stones += 2;
+    chronicle(campaign, '渡口商客照旧账付清蟾蜕赶集钱：两枚灵石。');
+  }
 }
 
 export function addRelic(campaign, id) {
@@ -2924,7 +3036,7 @@ export function advanceTime(campaign, months, training = true) {
   if (oldNurture < 30 && campaign.nurture.hive >= 30) news.push('蜂后温养满三十年，多育出一只灵蜂。');
   if (oldAge < 66 && age(campaign) >= 66) news.push(campaign.boatBond ? '阿芦已将掌舵交给后辈，给你留了同一只船。' : '阿芦已离开渡口，旧船留在芦苇荡。');
   for (const line of news) chronicle(campaign, line);
-  if (training && months && growthAvailable(campaign) && campaign.growth?.ready) {
+  if (training && months && growthAvailable(campaign) && campaign.growth) {
     const total = (campaign.growth.trained[campaign.path] ?? 0) + months;
     campaign.growth.trained[campaign.path] = total % 12;
     const study = teach(campaign, campaign.path, Math.floor(total / 12));
@@ -2997,6 +3109,7 @@ export function makeChoice(campaign, event, option) {
       break;
   }
   chronicle(campaign, CHOICES[event].options.find(entry => entry.id === option).name + '。');
+  if (event === 'market') payCropService(campaign);
   if (event === 'kiln') expandBoard(campaign, 6);
   if (event === 'essence' && growthAvailable(campaign) && campaign.growth && !campaign.growth.ready) {
     campaign.growth.pending = 'first';
@@ -3009,6 +3122,7 @@ export function canBattle(campaign, id, practice = false) {
   if (Object.hasOwn(SCHOOL_DUELS, id) || Object.hasOwn(ELEMENT_DUELS, id)) return false;
   if (Object.hasOwn(POISON_ARENAS, id)) return Boolean(growthAvailable(campaign) && campaign.growth?.poisonKit);
   if ((!Object.hasOwn(ARENAS, id) && id !== 'guard') || Object.hasOwn(TRIALS, id) || (campaign.conclusion && !campaign.journey)) return false;
+  if (id === 'shoalRelay') return practice && keepsakeIds(campaign).includes('snailLamp');
   if (id === 'treasureDuel') return practice && treasureAvailable(campaign);
   if (Object.hasOwn(SKY_ARENAS, id)) return canSkyBattle(campaign, id, practice);
   if (Object.hasOwn(RIFT_ARENAS, id)) return Boolean(riftTicket(campaign, id)) || (practice && Boolean(campaign.seen[id]));
@@ -3027,7 +3141,7 @@ export function canBattle(campaign, id, practice = false) {
 export function settleBattle(campaign, battle) {
   if (Object.hasOwn(TIDE_ARENAS,battle.id)) return '';
   if (Object.hasOwn(POISON_ARENAS, battle.id) && !canBattle(campaign, battle.id)) return '';
-  if (battle.practice || battle.id === 'treasureDuel' || Object.hasOwn(TRIALS, battle.id) || battle.phase === 'playing' ||
+  if (battle.practice || ['treasureDuel','shoalRelay'].includes(battle.id) || Object.hasOwn(TRIALS, battle.id) || battle.phase === 'playing' ||
       (campaign.progression && isOpening(battle.id))) return '';
   if (battle.settled) return '';
   const id = battle.id;
@@ -3105,6 +3219,12 @@ export function settleBattle(campaign, battle) {
     campaign.stones += { crane: 6, toad: 4, kiln: 6, rival: 8 }[id] || 0;
     campaign.favor += id === 'rival' ? 0 : 2;
     if (id === 'crane' && !campaign.medicine) campaign.medicine = '鹤妖谷亲采';
+    if (id === 'toad') {
+      const service = battle.reason === 'guarded' ? 'nursery' : 'harvest';
+      campaign.choice.cropService = service;
+      chronicle(campaign, service === 'nursery' ? '药童把防扑的护苗阵写进药方，二十六岁到小会领取。' : '断下的蟾蜕有商客求购，二十六岁到小会取赶集钱。');
+      payCropService(campaign);
+    }
     if (id === 'kiln') addRelic(campaign, 'flag');
     if (id === 'rival') campaign.rivalBond++;
     const growth = ['toad', 'kiln'].includes(id) ? expandBoard(campaign, 6) : '';
@@ -3143,7 +3263,7 @@ export function travel(campaign, route) {
   advanceTime(campaign, river ? 3 : 6, false);
   campaign.stones += (river ? 2 : 4) + extra;
   campaign.favor += river ? 1 : 2;
-  chronicle(campaign, river ? (extra ? '阿芦载你走旧水路，带回额外两石。' : '沿芦岸采药，稳稳回到渡口。') : '入山循废窑旧路，替陆蒲找齐材料。');
+  chronicle(campaign, river ? (extra ? (age(campaign) < 66 ? '阿芦载你' : '渡船后人照旧舟契载你') + '走旧水路，带回额外两石。' : '沿芦岸采药，稳稳回到渡口。') : '入山循废窑旧路，替陆蒲找齐材料。');
   considerEncounter(campaign, route, from);
   considerSecret(campaign,route);
   return river ? '得' + (2 + extra) + '石与一份贡献。' : '得四石与两份贡献。';
@@ -3260,7 +3380,7 @@ export function continueJourney(campaign) {
   campaign.journey = { rank: campaign.foundation ? 'foundation' : 'recover', bond: null, mode: 'breath', echo: null,
     goldRoute: null, nascentRoute: null };
   chronicle(campaign, campaign.foundation ? '循师父刻在水印里的字，向沉碑峡续行。' :
-    '阿汀截回了信，把灯递给你。仍可回洞府补齐道基，旧年谱留存。');
+    (campaign.boatBond ? '阿汀截回了信，把灯递给你。' : '一封旧信随空船靠岸，信中指了补修道基的路。') + '仍可回洞府补齐道基，旧年谱留存。');
   return true;
 }
 
@@ -3268,9 +3388,10 @@ export function journeyStep(campaign) {
   const journey = campaign.journey;
   if (!journey) return null;
   if (journey.rank === 'recover') return { title: '续灯筑基', place: '雁回洞府', style: 'gold',
-    text: '阿汀带回了信。缺药可替陆蒲采药，缺修为可闭关；六格周天也可在守苗或废窑之约开启。' };
+    text: (campaign.boatBond ? '阿汀带回了信。' : '空渡桩上的灯照出师父的旧信。') + '缺药可替药棚采药，缺修为可闭关；六格周天也可在守苗或废窑之约开启。' };
   if (!journey.goldRoute) return { route: 'gold', title: '沉碑下的半篇丹诀', place: '沉碑峡', style: 'gold',
-    text: '阿汀在旧船桨上找到了师父的刻记。两条路都能拓全丹诀，所历年岁与带回的法器各异。' };
+    text: (campaign.boatBond ? '阿汀在旧船桨上找到了师父的刻记。' : '空船搁浅后，退水露出了师父刻在桨腹的字。') +
+      '两条路都能拓全丹诀，所历年岁与带回的法器各异。' };
   if (!campaign.done.steles) return { arena: 'steles', title: '一粒金丹照寒峡', place: '沉碑峡', style: 'gold',
     text: '水伯以沉碑封住峡眼。破阵方能结丹。失利只需调息一季，可免费推演，或换阵再上。' };
   if (!campaign.done.pass) return { arena: 'pass', title: '在断云桥试丹', place: '断云桥', style: 'gold',
@@ -3298,7 +3419,9 @@ export function walkJourney(campaign, road) {
   for (const item of route.items) if (!campaign.inventory[item]) addRelic(campaign, item);
   campaign.stones += route.stones;
   sand(campaign, route.sand);
-  chronicle(campaign, route.text);
+  const emptyFerry = !campaign.boatBond && road === 'river';
+  chronicle(campaign, emptyFerry && step.route === 'gold' ? '新药棚翻出空船里一张水图。枯水季循图拓碑，见师父刻下的半篇丹诀。' :
+    emptyFerry && step.route === 'nascent' ? '旧渡换了三回岸。槁船朽进泥中，老桨却给渔人立成渡灯，你循灯看见师父少时的倒影。' : route.text);
   return true;
 }
 
@@ -4074,8 +4197,37 @@ export function newTreasureTrial() {
   campaign.board = [null, 'vine', null, 'mirror'];
   campaign.tending = null;
   campaign.inventory = { vine:1, twig:1, mirror:1, hive:1, drum:1 };
+  campaign.growth.study = {};
   restoreTreasure(campaign);
   return campaign;
+}
+
+export const TREASURE_SETS = {
+  fish: { name:'双鱼穿帘', pieces:['inkTwin','paperCurtain'], text:'先织帘，再落符雨。牵开前卫，并截断敌人的蓄势。' },
+};
+
+const treasureRelicNeeds = {
+  swordShard:['mirror'], swarmBell:['hive','bell'], honeyPot:['hive','drum'], stonePlate:['stone'],
+  inkTwin:['paper'], paperCurtain:['paper'], thunderNeedle:['bolt'],
+};
+
+export function treasureRehearsal(formation, id, tier, arena = 'treasureDuel') {
+  const placed = formation.treasure.equipped.slice();
+  const partner = TREASURE_SETS.fish.pieces.find(piece => piece !== id);
+  const other = TREASURE_SETS.fish.pieces.includes(id) && placed[0] === partner && treasureSlots(formation) > 1 ? 1 : 0;
+  if (!placed.includes(id)) placed[other] = id;
+  const pet = formation.treasure.active ?? (tier === 'welcome' ? 'fox' : null);
+  const simulated = { ...formation, treasure:{ ...formation.treasure, equipped:placed,
+    owned:{ ...formation.treasure.owned, [id]:tier }, active:pet } };
+  const battle = runBattle(arena,simulated);
+  const base = runBattle(arena,formation);
+  const event = battle.events.find(row => row.treasureId === id);
+  const requirements = treasureRelicNeeds[id] ?? [];
+  const missing = requirements.filter(relic => !formation.inventory[relic]);
+  const packing = requirements.filter(relic => formation.inventory[relic] && !formation.board.includes(relic));
+  const gain = event?.timing === 'qi' && battle.events.find(row => row.side === 'you' && row.type === 'cast' && row.turn === event.turn + 1 &&
+    base.events.some(old => old.side === 'you' && old.turn === row.turn && old.item === row.item && old.type === 'dry'));
+  return { battle, base, event, missing, packing, gain, slot:placed.indexOf(id) };
 }
 
 export function newSecretTrial() {
@@ -4090,12 +4242,24 @@ export function newSecretTrial() {
   return campaign;
 }
 
+export function newRelayLoan(campaign) {
+  const loan = newTreasureTrial();
+  loan.secrets = structuredClone(campaign.secrets);
+  loan.secrets.equipped = 'snailLamp';
+  loan.board = Array(6).fill(null);
+  loan.inventory = { venom:1, ember:1, frost:1, mirror:1 };
+  return loan;
+}
+
+export const relayContact = battle => battle.events.find(event => event.treasureId === 'snailLamp' && event.timing === 'relay');
+
 export function restoreBattleTreasure(snapshot) {
   if (!snapshot) return null;
   const relics = Array.isArray(snapshot.relics) ? [...new Set(snapshot.relics.filter(id => Object.hasOwn(TREASURES,id)))].slice(0,2) : [];
   const pet = Object.hasOwn(PETS,snapshot.pet) ? snapshot.pet : null;
   const keepsake = Object.hasOwn(KEEPSAKES,snapshot.keepsake) ? snapshot.keepsake : null;
   return relics.length || pet || keepsake ? { relics, pet, rank:pet ? bounded(snapshot.rank, 2) : 0,
+    ...(snapshot.sets === true ? { sets:true } : {}), ...(snapshot.relay === true && keepsake === 'snailLamp' ? { relay:true } : {}),
     ...(keepsake ? {keepsake} : {}) } : null;
 }
 
@@ -4104,7 +4268,8 @@ function treasureSnapshot(campaign) {
   const equipped = campaign.secrets?.equipped;
   return restoreBattleTreasure({
     relics:state?.equipped.slice(0, treasureSlots(campaign)).filter(id => state.owned[id]),
-    pet:state?.active, rank:state?.pets[state?.active], keepsake:keepsakeIds(campaign).includes(equipped) ? equipped : null,
+    pet:state?.active, rank:state?.pets[state?.active], sets:true, relay:campaign.board.length >= 6,
+    keepsake:keepsakeIds(campaign).includes(equipped) ? equipped : null,
   });
 }
 
@@ -4114,10 +4279,13 @@ function keepsakeEffect(battle, slot, timing, amount, text) {
     { power:'trinket', treasureId, slot, timing, amount });
 }
 
-function rekindlePoison(battle, slot) {
+function rekindlePoison(battle, slot, activeRelay = false) {
   if (battle.you.hp <= 0 || battle.foe.hp <= 0) return;
   poisonTarget(battle,'you',slot,'venom',1);
-  keepsakeEffect(battle,slot,'poison',1,'余烬回落，补一层毒。');
+  if (activeRelay && battle.treasure.relay) {
+    pulseWard(battle.you, 12, slot);
+    keepsakeEffect(battle,slot,'relay',1,'灯芯亮起：寒针熄火接毒，补一层毒，本息护体 +12。');
+  } else keepsakeEffect(battle,slot,'poison',1,'余烬回落，补一层毒。');
 }
 
 function trinket(battle, id) {
@@ -4173,13 +4341,25 @@ function treasureDuring(battle, hits, slot) {
     you.volts = Math.min(3, (you.volts ?? 0) + 1);
     treasureMove(battle, 'swarmBell', slot, 'strike', 22, hits, '牵来一道雷纹。');
   }
-  if (trinket(battle, 'honeyPot') && cast('drum')) treasureMove(battle, 'honeyPot', slot, 'qi', Math.min(2, 4 - you.qi));
+  if (trinket(battle, 'honeyPot') && cast('drum') && (!treasure.sets || active(you,'bee',turn).length)) {
+    const amount = Math.min(2,4 - you.qi);
+    if (amount || !treasure.sets) treasureMove(battle, 'honeyPot', slot, 'qi', amount);
+  }
   if (trinket(battle, 'stonePlate') && hits.some(hit => hit.side === 'foe' &&
       hit.intercept && you.units.some(unit => unit.id === hit.target && unit.kind === 'stone'))) {
     treasureMove(battle, 'stonePlate', slot, 'ward', 20);
   }
   if (trinket(battle, 'inkTwin') && hits.some(hit => hit.side === 'you' && hit.item === 'paper')) {
     treasureMove(battle, 'inkTwin', slot, 'strike', 18, hits);
+    if (treasure.sets && you.treasureUsed?.paperCurtain) {
+      const guards = active(battle.foe, 'guard', turn);
+      const interrupted = battle.foe.intent?.due > turn && !battle.foe.intent.broken;
+      for (const guard of guards) guard.openUntil = turn + 1;
+      if (interrupted) battle.foe.intent.broken = true;
+      const effects = [guards.length ? '牵开前卫至下一息' : '', interrupted ? '截断' + ITEMS[battle.foe.intent.item].name : ''].filter(Boolean);
+      if (effects.length) log(battle, 'realm', 'you', '双鱼穿帘 · ' + effects.join('，') + '。',
+        { power:'trinket', treasureId:'inkTwin', slot, timing:'set' });
+    }
   }
   if (trinket(battle, 'thunderNeedle') && cast('bolt') && you.treasureVolts >= 2) treasureMove(battle, 'thunderNeedle', slot, 'ward', 23);
   const { pet, rank } = treasure;

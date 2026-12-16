@@ -861,3 +861,96 @@ button.party-unit:hover, .party-unit[data-acting] { background:var(--tonal); }
   #game[data-view="world"] .game-grid:has(.tide-peek) .stage { min-height: 170px; }
   #game[data-view="world"] .side:has(.tide-peek) > .side-footer { margin-top: 0; }
 }
+
+.prep-quick { display: none; }
+.beacon-line { position: absolute; inset: -2px auto -2px var(--threshold); width: 2px; background: var(--gold); }
+.beacon-gauge { display: flex; align-items: center; gap: 3px; color: var(--gold); line-height: 1.2; }
+.beacon-gauge .icon svg { width: 13px; height: 13px; }
+.health[data-lamp="low"] .beacon-gauge { color: var(--red); }
+.cache-ceremony:has([data-rarity="rare"]) .cache-light { fill: var(--gold); }
+.cache-ceremony.revealed:has([data-rarity="rare"]) .cache-light { opacity: .48; }
+.dialog-header { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
+.dialog-header h2 { min-width: 0; overflow-wrap: anywhere; }
+.dialog-header button { flex: none; }
+
+@media (max-width: 760px), (max-height: 510px) and (pointer: coarse) {
+  html { min-width: 0; scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  body { min-height: 100dvh; }
+  .mast { padding: calc(5px + env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 5px max(10px,env(safe-area-inset-left)); }
+  .header-actions button, :is(#side,#dock,#modal,#battle-guide) button, #stage-ui .opening button, select { min-height: 44px; }
+  .header-actions button { min-width: 44px; }
+  #game { padding-inline: max(9px,env(safe-area-inset-left)) max(9px,env(safe-area-inset-right)); padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+  #game:has(.prep-quick) { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+  #game[data-view="title"] .stage { min-height: min(550px,calc(100svh - 105px)); display: grid; }
+  #game[data-view="title"] #stage-ui { display: grid; height: auto; }
+  .opening { position: relative; inset: auto; min-width: 0; padding: 18px 17px max(15px,4svh); }
+  .opening h1 { font-size: clamp(49px,12vw,76px); margin-block: 8px; }
+  .opening .actions-row { margin-top: 12px; }
+  .opening-mark { display: none; }
+  .opening-extras summary, .prep-intel summary, .formation-details summary, .growth-recap summary,
+  .party-detail summary, .world-side-activities summary { min-height: 44px; align-content: center; padding-block: 6px; }
+  .stage .stage-meta { top: 7px; left: 8px; }
+  .side { padding: 11px; }
+  #game[data-view="world"] .stage { min-height: clamp(142px,26svh,206px); }
+  #game[data-view="world"] .side .timeline { order: 3; }
+  #game[data-view="world"] .side .side-footer { margin-top: 0; }
+  #game[data-view="prep"]:not([data-formation-exercise]) .stage { min-height: clamp(112px,22svh,177px); }
+  #game[data-view="prep"] .side > .wheel { order: 0; }
+  #game[data-view="prep"] .side > :is(.trial-presets,.formation-link,.prep-intel,.realm-tools,.treasure-entry,.site-notice,[data-action="full-recommend"]) { order: 1; }
+  #game[data-view="prep"] .side > .side-footer { order: 0; }
+  .side .tag-button, .dock .tag-button, .growth-notice .quiet { white-space: normal; }
+  .prep-quick {
+    display: flex; align-items: center; gap: 7px; position: fixed; z-index: 4;
+    inset: auto 0 0; padding: 7px max(10px,env(safe-area-inset-right)) calc(7px + env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
+    background: var(--panel); box-shadow: 0 -1px var(--rim);
+  }
+  .prep-quick .primary { flex: 1; white-space: nowrap; }
+  .prep-quick label { display: flex; gap: 5px; align-items: center; color: var(--jade); font-size: 12px; }
+  .prep-quick select { color: var(--text); background: var(--tonal); border-radius: 5px; padding-inline: 5px; }
+  .wheel { width: 100%; grid-auto-rows: minmax(52px,auto); }
+  .wheel .slot { min-height: 54px; touch-action: pan-y pinch-zoom; }
+  .wheel .slot strong, .wheel .slot small { white-space: normal; overflow-wrap: anywhere; }
+  .prep-note .quiet { min-width: 44px; min-height: 44px; }
+  .relic { touch-action: pan-y pinch-zoom; }
+  .growth-notice { flex-wrap: wrap; }
+  .growth-notice > div { flex: 1 1 145px; }
+  .stage-caption { overflow-wrap: anywhere; }
+  #game:is([data-view="battle"],[data-view="result"]) .stage { min-height: clamp(216px,42svh,306px); }
+  #game:is([data-view="battle"],[data-view="result"]) .stage > canvas { object-fit: cover; }
+  .battle-controls { justify-content: space-between; }
+  .battle-controls :is(.secondary,.tag-button) { flex: 1 0 auto; min-height: 44px; }
+  .party-buttons button { min-height: 44px; }
+  .battle-links { top: 82px; }
+  .battle-caption { padding-top: 12px; }
+  dialog:not(#battle-guide), dialog.treasure-dialog, #battle-guide {
+    width: min(550px,calc(100% - max(12px,env(safe-area-inset-left)) - max(12px,env(safe-area-inset-right))));
+    max-height: calc(100dvh - max(14px,env(safe-area-inset-bottom)) - max(14px,env(safe-area-inset-top)));
+    overscroll-behavior: contain;
+  }
+  dialog:not(#battle-guide) { padding: 0 12px 12px; scroll-padding-block: 57px 10px; }
+  .dialog-header { position: sticky; top: 0; z-index: 2; align-items: center; padding-block: 5px; background: var(--panel); }
+  .dialog-header h2 { font-size: 20px; margin: 0; }
+  .dialog-header button { min-width: 44px; }
+  .treasure-gallery { grid-template-columns: minmax(0,1fr); }
+  .treasure-gallery .treasure-card { display: grid; grid-template-columns: minmax(56px,.35fr) minmax(0,1fr); align-items: center; }
+  .treasure-card-body > p, .option small { font-size: 13px; }
+  .cache-stage { max-height: 112px; }
+  .party-unit, .party-unit[data-team="foe"] { grid-template-columns: minmax(0,1fr); align-content: end; min-height: 76px; }
+  .party-figure { position: absolute; inset: 0 auto 14px 6px; width: 46px; min-height: 0; }
+  .party-unit[data-team="foe"] .party-figure { inset-inline: auto 6px; }
+  .party-figure canvas { width: 92px; }
+  .party-unit-info { display: grid; padding-inline-start: 42px; }
+  .party-unit[data-team="foe"] .party-unit-info { padding-inline: 0 42px; }
+  .party-name b { white-space: normal; }
+  .party-status { font-size: 10px; }
+}
+
+@media (orientation: landscape) and (max-height: 510px) and (pointer: coarse) {
+  #game:not([data-view="title"]) .game-grid { grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-items: start; }
+  .mast { flex-wrap: nowrap; }
+  .top-resources { flex: 0 1 auto; order: 0; padding: 0; }
+  #game[data-view="title"] .stage { min-height: 240px; }
+  .opening h1 span { display: inline; }
+  .opening h1 { font-size: clamp(37px,8vw,54px); }
+  #game[data-view="party"] .stage { min-height: 330px; }
+}
