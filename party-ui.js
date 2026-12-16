@@ -3,8 +3,8 @@ import {
   claimPartyWin, firstPartyPlan, newPartyTrial, partyBoard, partyCount, partyEnemies, partyEventText, partyIntents,
   partyRecap, partyRoster, partyRoutes, partySize, partySnapshot, recordPartyWishes, replayParty,
   startParty, stepParty, tidyPartyPlan,
-} from './party.js?v=guide-1';
-import { paintPartyActor, paintPartyContact } from './art.js?v=guide-1';
+} from './party.js?v=guide-2';
+import { paintPartyActor, paintPartyContact } from './art.js?v=guide-2';
 
 const openingText = '阿芦把篙横过船头。「药谷这一路，两个人能替彼此看住背后。」';
 const rhythms = Object.entries(COMPANIONS);

@@ -51,7 +51,14 @@ test('recommended drills and all eighteen early routes win through the foundatio
       advanceTime(current,240-current.months);
       assert.equal(makeChoice(current,'kiln',kiln),'');
       apply(current,'kiln');
-      assert.equal(runBattle('kiln',current).phase,'win',[essence,market,kiln].join('/'));
+      for (const slot of [null,0,1,2,3,4,5]) {
+        current.spiritSlot = slot;
+        const furnace = runBattle('kiln',current);
+        assert.equal(furnace.phase,'win',[essence,market,kiln,slot].join('/'));
+        assert.equal(furnace.you.hp,furnace.you.maxHp);
+        assert.ok(!furnace.events.some(event => event.side === 'you' && event.type === 'dry'));
+      }
+      current.spiritSlot = null;
       advanceTime(current,360-current.months);
       apply(current,'crane');
       const crane = finish(startBattle('crane',current));

@@ -393,8 +393,8 @@ const FIRST_FORMATIONS = {
     cue: '竹哨第三息打来，同一格亮镜就挡得住。' },
   toad: { board: [null, 'hive', null, 'drum'], label: '摆蜂鼓护苗阵',
     cue: '空格攒气养蜂，两次石蟾扑来都有蜂替药苗挡。' },
-  kiln: { board: [null, 'stone', null, null, 'hive', null], label: '摆石傀护身阵',
-    cue: '石傀先站稳替你接重刀，灵蜂随后绕过护镜。' },
+  kiln: { board: [null, 'stone', null, null, null, 'hive'], label: '摆石傀护身阵',
+    cue: '石傀先站稳替你接重刀，留足气到第六格再放蜂。' },
   crane: { board: ['vine', null, null, null, 'hive', null], label: '摆风后放蜂阵',
     cue: '青藤剑先削血，第五格才放蜂，避开第四息的风。' },
   rival: { board: ['hive', null, 'mirror', null, 'twig', null, null, null], label: '摆蜂镜接剑阵',
@@ -402,8 +402,9 @@ const FIRST_FORMATIONS = {
 };
 
 export function firstFormation(campaign, id) {
+  if (!Object.hasOwn(FIRST_FORMATIONS, id)) return null;
   const plan = FIRST_FORMATIONS[id];
-  if (!plan || plan.board.length > campaign.board.length || (isOpening(id) && plan.board.length !== campaign.board.length)) return null;
+  if (plan.board.length > campaign.board.length || (isOpening(id) && plan.board.length !== campaign.board.length)) return null;
   const board = [...plan.board, ...Array(campaign.board.length - plan.board.length).fill(null)];
   if (boardError(board, campaign)) return null;
   return { ...plan, board };

@@ -17,12 +17,12 @@ import {
   restoreBattleTreasure, restoreTreasure, trainPet, treasureAvailable, treasureCost, treasureSlots,
   POISON_ARENAS, SCHOOL_DUELS, SCHOOL_PRESETS, newSchoolTrial, claimPoisonKit, battleStatus,
   ELEMENT_DUELS, ELEMENT_PRESETS, ELEMENT_EVENTS, claimElementKit, grantPartyReward,
-} from './logic.js?v=guide-1';
-import { cacheArt, createScenery, encounterArt, treasureArt } from './art.js?v=guide-1';
+} from './logic.js?v=guide-2';
+import { cacheArt, createScenery, encounterArt, treasureArt } from './art.js?v=guide-2';
 import { createSound } from './audio.js';
 import { CONTACT, healthAt, scoreBeat } from './playback.js';
-import { partyAvailable, restoreParty } from './party.js?v=guide-1';
-import { createPartyUI } from './party-ui.js?v=guide-1';
+import { partyAvailable, restoreParty } from './party.js?v=guide-2';
+import { createPartyUI } from './party-ui.js?v=guide-2';
 
 const $ = selector => document.querySelector(selector);
 const root = $('#game');
