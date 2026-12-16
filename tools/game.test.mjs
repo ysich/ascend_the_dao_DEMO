@@ -13,6 +13,7 @@ import {
   planAscent, TRIBULATIONS, tribulationAids,
   CACHES, PETS, TREASURES, befriendPet, claimCache, equipPet, equipTreasure, exchangeTreasure,
   newTreasureTrial, openCache, restoreBattleTreasure, restoreTreasure, trainPet, treasureSlots,
+  claimPoisonKit, newSchoolTrial, SCHOOL_PRESETS, POISON_RELICS,
 } from '../logic.js';
 
 import { CONTACT, contactPhase, healthAt, scoreBeat } from '../playback.js';
@@ -1594,4 +1595,160 @@ test('a ward and break attach to their incoming strike without duplicating damag
   assert.equal(healthAt(score, 'you', 3, 0, score.strikes[1].at).hp, 3);
   assert.equal(healthAt(score, 'you', 3, 0, score.strikes[2].at).hp, 0);
   assert.equal(healthAt(score, 'foe', 50, 50, score.strikes[2].at).hp, 50);
+});
+
+function schoolFormation(preset, board = SCHOOL_PRESETS[preset].board) {
+  const formation = newSchoolTrial();
+  const chosen = SCHOOL_PRESETS[preset];
+  formation.path = chosen.path ?? preset;
+  formation.growth.study.poison.branch = chosen.branch ?? null;
+  formation.board = [...board];
+  return formation;
+}
+
+test('six school formations are editable, and two one-slot contrasts reverse the outcome', () => {
+  const cases = [
+    ['schoolMoss', 'hold', ['win', 4, 12, 0]],
+    ['schoolMoss', 'holdLate', ['loss', 4, 0, 88]],
+    ['schoolWash', 'burst', ['win', 3, 66, 0]],
+    ['schoolWash', 'burstLate', ['loss', 15, 0, 9]],
+    ['schoolWash', 'hold', ['win', 10, 20, 0]],
+    ['schoolMoss', 'recoil', ['win', 8, 28, 0]],
+    ['schoolMoss', 'recoilWash', ['win', 12, 28, 0]],
+  ];
+  for (const [id, preset, expected] of cases) {
+    const campaign = schoolFormation(preset);
+    const result = runBattle(id, campaign);
+    assert.deepEqual([result.phase, result.turn, result.you.hp, result.foe.hp], expected, preset);
+    assert.equal(boardError(campaign.board, campaign), '');
+  }
+  for (const school of ['sword', 'swarm', 'stone', 'talisman', 'thunder']) {
+    assert.equal(runBattle('schoolWash', schoolFormation(school)).phase, 'win', school);
+  }
+});
+
+test('ordinary poison ticks are internal, capped at four layers, and lethal only after two lead beats', () => {
+  const battle = startBattle('schoolMoss', schoolFormation('hold'), true);
+  for (let turn = 1; turn <= 4; turn++) {
+    stepBattle(battle);
+    if (turn === 1) assert.equal(battle.foe.poison.layers, 3);
+    if (turn === 2) assert.equal(battle.foe.poison.due, 4);
+    if (turn < 4) assert.equal(battle.phase, 'playing');
+  }
+  const hits = battle.events.filter(event => event.type === 'hit' && event.side === 'you' && event.effect.startsWith('poison'));
+  assert.deepEqual(hits.map(event => [event.turn, event.effect, event.lost]), [[3, 'poisonTick', 12], [4, 'poisonBloom', 88]]);
+  assert.equal(battle.foe.poison, undefined);
+  assert.ok(battle.history[1].after.foe.poison.due);
+  assert.equal(battle.history[1].after.you.shieldUntil, 3);
+  assert.ok(battle.events.some(event => event.type === 'block' && event.side === 'you' && event.turn === 3 && event.amount === 12));
+});
+
+test('cleanse removes an existing countdown before ignition but cannot stop fresh poison applied later that beat', () => {
+  const early = runBattle('schoolWash', schoolFormation('burst'));
+  const late = runBattle('schoolWash', schoolFormation('burstLate'));
+  assert.equal(early.events.find(event => event.type === 'poisonBurst').layers, 4);
+  assert.ok(!early.events.some(event => event.type === 'poisonBloom'));
+  assert.ok(late.events.some(event => event.type === 'cleanse' && event.side === 'foe' && event.turn === 4 && event.removed === 4));
+  assert.ok(late.events.some(event => event.type === 'poisonEmpty' && event.turn === 4));
+  const fresh = schoolFormation('hold', [null, null, null, 'venom', null, null]);
+  const battle = startBattle('schoolWash', fresh);
+  for (let i = 0; i < 4; i++) stepBattle(battle);
+  assert.equal(battle.foe.poison.layers, 3);
+  assert.equal(battle.history[3].after.foe.shield, 8);
+  assert.equal(battle.events.find(event => event.type === 'cleanse' && event.turn === 4).removed, 0);
+});
+
+test('rebound needs a real heavy body block in the planned slot and has an actual damage contact', () => {
+  const ready = runBattle('schoolMoss', schoolFormation('recoil'));
+  const early = runBattle('schoolMoss', schoolFormation('recoil', ['stone', null, 'brace', null, 'vine', null]));
+  const used = ready.events.find(event => event.type === 'recoil');
+  assert.deepEqual([used.turn, used.amount], [4, 32]);
+  assert.ok(ready.events.some(event => event.type === 'block' && event.turn === 4 && event.amount === 18));
+  assert.ok(!early.events.some(event => event.type === 'recoil' && event.turn <= 4));
+  assert.ok(runBattle('schoolMoss', schoolFormation('recoilWash')).events.some(event => event.type === 'cleanse' && event.side === 'you' && event.removed === 2));
+  const contacts = scoreBeat(ready.events.filter(event => event.turn === 4), true).strikes;
+  const contact = contacts.find(strike => strike.hits[0]?.effect === 'recoil');
+  assert.ok(contact.at > contacts.find(strike => strike.wards.length).at);
+  assert.equal(contact.amount, 32);
+});
+
+test('single poison clock expires and simultaneous fatal internal ticks draw', () => {
+  const formation = schoolFormation('hold', [null, null, null, null, null, null]);
+  const battle = startBattle('schoolWash', formation);
+  battle.foe.board.fill(null);
+  battle.you.poison = { layers: 1, until: 3, due: null, marked: 0, slot: 0 };
+  battle.you.shield = 20;
+  battle.you.shieldUntil = 9;
+  for (let turn = 1; turn <= 4; turn++) stepBattle(battle);
+  assert.equal(battle.you.hp, 81);
+  assert.equal(battle.you.shield, 20);
+  assert.equal(battle.you.poison, undefined);
+  for (const team of [battle.you, battle.foe]) {
+    team.poison = { layers: 4, until: 9, due: 5, marked: 3, slot: 0 };
+  }
+  stepBattle(battle);
+  assert.deepEqual([battle.phase, battle.reason], ['draw', 'double']);
+});
+
+test('boss venom is capped and cannot bypass a phase threshold or a protected goal', () => {
+  const formation = schoolFormation('hold', [null, null, null, null, null, 'venom']);
+  for (const [id, hp, expected] of [['furnace', 80, 68], ['toad', 30, 1], ['cloudBolt', 30, 1], ['openGate', 30, 21]]) {
+    const battle = startBattle(id, formation);
+    battle.foe.hp = hp;
+    battle.foe.board.fill(null);
+    battle.foe.poison = { layers: 4, until: 5, due: 1, marked: 0, slot: 0 };
+    stepBattle(battle);
+    assert.equal(battle.foe.hp, expected, id);
+    assert.equal(battle.phase, 'playing', id);
+    if (id === 'furnace') assert.equal(battle.foe.enraged, true);
+  }
+});
+
+test('the poisoned preview, mid-fight JSON restore and original replay retain the same timed contacts', () => {
+  for (const [id, loadout] of [['schoolWash', 'burstLate'], ['schoolMoss', 'recoilWash']]) {
+    const formation = schoolFormation(loadout);
+    const original = runBattle(id, formation);
+    const preview = predict(formation, id);
+    assert.equal(preview.first.length + preview.next.length, Math.min(12, original.turn));
+    assert.ok(preview.tactics.every(event => original.events.some(row => JSON.stringify(row) === JSON.stringify(event))));
+    const partial = startBattle(id, formation);
+    for (let turn = 1; turn <= 3; turn++) stepBattle(partial);
+    for (const battle of [JSON.parse(JSON.stringify(partial)), replayBattle(original)]) {
+      finish(battle);
+      assert.deepEqual(battle.events, original.events);
+      assert.deepEqual(battle.history, original.history);
+    }
+    for (const row of original.history) {
+      const score = scoreBeat(original.events.filter(event => event.turn === row.turn), true);
+      assert.ok(score.cues.every((cue, i) => !i || cue.at >= score.cues[i - 1].at));
+      assert.ok(score.cues.every(cue => cue.at * 880 / 4 < 220));
+      const after = original.history[row.turn]?.hpBefore ?? original.you.hp;
+      assert.equal(healthAt(score, 'you', row.hpBefore, after, 1).hp, after);
+    }
+  }
+});
+
+test('poison lesson is claimed once in four-slot and completed chronicles, with switchable branches', () => {
+  const fresh = newCampaign('poison');
+  assert.equal(claimPoisonKit(fresh), false);
+  advanceOpening(fresh, 'lesson');
+  advanceOpening(fresh, 'guard');
+  makeChoice(fresh, 'essence', 'gift');
+  for (let campaign of [fresh, firstEnding()]) {
+    assert.ok(claimPoisonKit(campaign));
+    assert.equal(claimPoisonKit(campaign), false);
+    assert.equal(pathStudy(campaign, 'poison').points, 2);
+    assert.ok(POISON_RELICS.every(id => campaign.inventory[id]));
+    assert.ok(canBattle(campaign, 'moss'));
+    assert.equal(canBattle(campaign, 'schoolMoss'), false);
+    assert.ok(selectStudy(campaign, 'poison'));
+    campaign = restoreGrowth(JSON.parse(JSON.stringify(campaign)));
+    campaign.growth.ready = true;
+    campaign.growth.study.poison.points = 8;
+    for (const branch of ['linger', 'ignite']) assert.ok(selectStudy(campaign, 'poison', branch));
+    assert.equal(pathStudy(campaign, 'poison').branch, 'ignite');
+    assert.ok(previewRefine(campaign, 'venom'));
+    assert.ok(previewRefine(campaign, 'brace'));
+    assert.equal(claimPoisonKit(campaign), false);
+  }
 });

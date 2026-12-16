@@ -110,8 +110,10 @@ export function createSound() {
         tone(534, time(.25), .055, 'sine', 1.23);
         tone(812, time(.17), .033, 'triangle', .99);
       } else if (has('sigil')) {
-        rush(1250, time(.16), .073);
-        tone(350, time(.21), .032, 'triangle', 1.39);
+        rush(1080, time(.22), .095);
+        tone(316, time(.21), .058, 'sine', 1.23);
+      } else if (has('recoilReady')) {
+        tone(191, time(.17), .075, 'triangle', .68);
       } else if (has('volts') || has('charge') || has('intent')) {
         tone(has('volts') ? 82 : 126, time(.25), .064, 'triangle', 1.47);
       } else if (has('recall') || has('return') || has('summon')) {
@@ -130,18 +132,24 @@ export function createSound() {
     const pet = strike.assist?.treasureId;
     const block = strike.wards.find(event => event.type === 'block');
     const shatter = strike.wards.some(event => event.type === 'shatter');
-    const thunder = ['lightning', 'skyBolt', 'quake'].includes(effect) || pet === 'swarmBell';
-    const stone = effect === 'stone' || effect === 'hammer';
+    const thunder = ['lightning', 'skyBolt'].includes(effect) || pet === 'swarmBell';
+    const stone = ['stone', 'hammer', 'quake'].includes(effect);
     if (cue.kind === 'windup') {
       if (effect === 'pet') rush(pet === 'hawk' ? 2140 : 1060, time(.14), .108);
       else if (thunder) tone(58, time(.17), .071, 'triangle', 2.2);
+      else if (effect === 'poisonBurst') tone(141, time(.22), .11, 'sine', 2.02);
+      else if (effect === 'sigil') rush(1280, time(.19), .1);
+      else if (effect === 'bee' || effect === 'split') tone(175, time(.12), .044, 'sawtooth', 2.5);
       else if (stone || strike.event?.type === 'crop') rush(460, time(.14), .12, 'lowpass');
       else if (effect === 'sword' || effect === 'needle' || effect === 'trinket') {
         rush(effect === 'trinket' ? 2260 : 1510, time(.105), .108);
       }
       return;
     }
-    if (block) {
+    if (block?.text.startsWith('回澜盾')) {
+      tone(165, time(.18), .15, 'square', .58);
+      rush(870, time(.15), .14);
+    } else if (block) {
       tone(block.precise ? 1420 : 960, time(.15), .10, 'sine', .89);
       tone(2137, time(.10), .055, 'triangle', .78);
       rush(3150, time(.064), .10);
@@ -157,22 +165,44 @@ export function createSound() {
       tone(388, time(.25), .066, 'sine', 1.5);
       tone(578, time(.22), .042, 'triangle', 1.25);
     }
-    if (!strike.amount) return;
-    if (thunder) {
+    if (strike.event?.type === 'poisonMark') {
+      tone(203, time(.24), .095, 'sine', .52);
+      rush(690, time(.31), .107, 'lowpass');
+    } else if (strike.event?.type === 'cleanse') {
+      tone(607, time(.23), .097, 'sine', 1.37);
+      tone(881, time(.16), .048, 'triangle', 1.09);
+    }
+    if (!strike.amount && !['poisonBurst','poisonBloom'].includes(effect)) return;
+    if (effect === 'poisonBurst' || effect === 'poisonBloom') {
+      tone(119, time(.29), .125, 'sine', .36);
+      tone(221, time(.16), .072, 'triangle', .59);
+      rush(715, time(.24), .15, 'lowpass');
+    } else if (effect === 'poisonTick' || effect === 'thorn') {
+      tone(effect === 'thorn' ? 409 : 219, time(.14), .083, 'sine', .57);
+      rush(895, time(.12), .08);
+    } else if (effect === 'recoil') {
+      tone(256, time(.2), .12, 'triangle', 1.93);
+      tone(117, time(.22), .079, 'square', .44);
+    } else if (effect === 'sigil') {
+      tone(312, time(.2), .093, 'sine', .64);
+      tone(710, time(.145), .053, 'triangle', 1.44);
+      rush(1800, time(.1), .088);
+    } else if (thunder) {
       rush(2470, time(.17), .18);
       tone(86, time(.30), .17, 'triangle', .40);
       tone(163, time(.18), .062, 'sine', .58);
+    } else if (effect === 'bee' || effect === 'split') {
+      tone(432 + 31 * strike.hits.length, time(.104), .077, 'triangle', 1.45);
+      tone(224, time(.077), .038, 'sawtooth', .87);
     } else if (stone || strike.heavy) {
       tone(stone ? 102 : 123, time(.27), block ? .095 : .16, 'triangle', .43);
       rush(stone ? 355 : 1920, time(.15), .155, stone ? 'lowpass' : 'bandpass');
     } else if (effect === 'pet') {
       rush(1640, time(.095), .135);
       tone(pet === 'hawk' ? 782 : 305, time(.14), .11, 'triangle', .67);
-    } else if (effect === 'trinket' || effect === 'sigil') {
+    } else if (effect === 'trinket') {
       rush(2525, time(.073), .096);
       tone(682, time(.14), .075, 'triangle', .72);
-    } else if (effect === 'bee' || effect === 'split') {
-      tone(286 + 29 * strike.hits.length, time(.105), .083, 'triangle', .76);
     } else {
       tone(163, time(.132), block ? .070 : .123, 'triangle', .48);
       tone(1170, time(.082), .059, 'triangle', .61);

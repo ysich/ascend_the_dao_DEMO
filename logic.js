@@ -1,6 +1,6 @@
 // The browser and OpenGame's deterministic runner share this rule module.
 export const meta = { minPlayers: 1, maxPlayers: 1, tickRate: 1 };
-export const CURRENT_BATTLE_RULES = 9;
+export const CURRENT_BATTLE_RULES = 10;
 export const MAX_MONTHS = 24000;
 export const ITEMS = {
   hive: { name: '蜂房', mark: '巢', kind: 'swarm', cost: 2, text: '唤出两只灵蜂。蜂后养满三十年则为三只，每只每息叮刺五点。' },
@@ -34,11 +34,17 @@ export const ITEMS = {
   rift: { name: '沉碑潮', cost: 2, text: '先蓄势，落下一道 42 点重浪，可由石傀拦下。' },
   seam: { name: '照隙刃', cost: 2, text: '直取本体 38 点。' },
   flood: { name: '叠水印', cost: 2, text: '击出 46 点水压，石傀可拦。' },
+  venom: { name: '青瘴壶', kind: 'poison', cost: 1, text: '为敌方本体添 2 层毒，上限 4。染毒后续 6 息，每层每息失 3 血。' },
+  thorn: { name: '蚀锋钗', kind: 'poison', cost: 1, text: '飞针直取本体，伤 15。引路香标记另加 6 伤；真正伤到染毒本体再添 2 层。' },
+  fuse: { name: '绛雾引', kind: 'poison', cost: 2, text: '耗掉敌人全部毒层与倒数，每层立刻打 14 伤，可被护体挡下。' },
+  cleanse: { name: '洗露盏', kind: 'guard', cost: 1, text: '先于攻击清掉己方毒层、余息与发作倒数，当息护体 8。之后仍可再中毒。' },
+  brace: { name: '回澜盾', kind: 'guard', cost: 1, text: '本息护体 18。首个直接重击实挡至少 14，且双方都活着，回震实挡量的两倍，最多 32。' },
   hollow: { name: '空蝉啸', cost: 2, text: '先蓄势，越过前排造成 34 点伤害。' },
 };
+export const POISON_RELICS = ['venom', 'thorn', 'fuse', 'cleanse', 'brace'];
 export const NEW_RELICS = ['paper', 'ink', 'coil', 'bolt', 'cloak', 'pin', 'moon', 'jade'];
-export const RELICS = [...Object.keys(ITEMS).slice(0, 12), 'twig', ...NEW_RELICS];
-export const PATHS = { sword: '听潮剑诀', swarm: '养蜂经', stone: '叠山阵法', talisman: '悬河符谱', thunder: '听雷篇' };
+export const RELICS = [...Object.keys(ITEMS).slice(0, 12), 'twig', ...NEW_RELICS, ...POISON_RELICS];
+export const PATHS = { sword: '听潮剑诀', swarm: '养蜂经', stone: '叠山阵法', talisman: '悬河符谱', thunder: '听雷篇', poison: '青瘴经' };
 export const LATE_ARENAS = {
   steles: { name: '松碑问丹', foe: '负碑水伯', place: '沉碑峡', hp: 124, max: 16, danger: [4, 7],
     board: [null, 'mirror', null, 'rift', null, null, 'rift', null], style: 'gold',
@@ -235,6 +241,51 @@ export const TRIALS = {
 };
 Object.assign(ARENAS, TRIALS);
 
+const schoolDuel = (name, foe, hp, board, danger, notes) => ({
+  name, foe, hp, board, danger, notes, max: 18, place: '洗药汀', ordinary: true,
+  reward: '首胜得 5 灵石 · 毒修参悟',
+});
+export const POISON_ARENAS = {
+  moss: schoolDuel('苔关借力', '苔衣石客', 115, ['venom', null, 'flood', 'seam', null, null], [1, 4],
+    ['每周第 1 格施毒，第 3 格重压 46，第 4 格直击 46。空吐纳后才有气重复重击。', '适合守毒、洗露和盾反。护身镜可顶住其中一击，石傀接重压，回澜盾要压在直击当息。']),
+  reedWash: schoolDuel('洗药问脉', '白苇药师', 78, [null, null, 'cut', 'cleanse', null, 'hollow'], [3, 6],
+    ['每周第 4 格先洗毒再结算攻势，同时得 8 护体。第 3 格断水可拦，第 6 格蝉啸直击。', '适合试剑、蜂、傀、符、雷。毒修可在第 3 格引爆，或等洗露过后再上毒。']),
+};
+export const SCHOOL_DUELS = {
+  schoolMoss: { ...POISON_ARENAS.moss, reward: '试招不写年谱',
+    notes: ['第 1 格施毒，第 3 格重压 46，第 4 格直击 50。空吐纳后才有气重复重击。', POISON_ARENAS.moss.notes[1]] },
+  schoolWash: { ...POISON_ARENAS.reedWash, reward: '试招不写年谱' },
+};
+Object.assign(ARENAS, POISON_ARENAS, SCHOOL_DUELS);
+
+export const SCHOOL_PRESETS = {
+  sword: { name: '剑修', board: ['twig', null, 'mirror', null, 'vine', null] },
+  swarm: { name: '虫修', board: ['hive', null, 'bell', null, 'drum', null] },
+  stone: { name: '傀儡', board: ['stone', null, 'lamp', null, 'flag', null] },
+  talisman: { name: '符修', board: ['paper', null, 'ink', null, 'cloak', null] },
+  thunder: { name: '雷修', board: ['coil', null, 'bolt', null, 'mirror', null] },
+  hold: { name: '毒修 · 守发作', board: ['venom', 'thorn', null, 'mirror', null, null], path: 'poison', branch: 'linger' },
+  burst: { name: '毒修 · 抢引爆', board: ['venom', 'thorn', 'fuse', null, null, 'cleanse'], path: 'poison', branch: 'ignite' },
+  recoil: { name: '守势 · 卡重击', board: ['stone', null, null, 'brace', 'vine', null], path: 'stone' },
+  holdLate: { name: '镜迟一格', board: ['venom', 'thorn', null, null, 'mirror', null], path: 'poison', branch: 'linger' },
+  burstLate: { name: '引爆迟一格', board: ['venom', 'thorn', null, 'fuse', null, 'cleanse'], path: 'poison', branch: 'ignite' },
+  recoilWash: { name: '洗露接反震', board: ['stone', null, 'cleanse', 'brace', null, 'twig'], path: 'stone' },
+};
+
+export function newSchoolTrial() {
+  const campaign = newTrial();
+  campaign.board = SCHOOL_PRESETS.hold.board.slice();
+  campaign.path = 'poison';
+  campaign.progression = true;
+  campaign.choice = { essence: 'gift' };
+  campaign.growth = {
+    ready: true, gear: {}, study: Object.fromEntries(Object.keys(STUDIES).map(path => [path, { points: 4, branch: null }])),
+  };
+  campaign.growth.study.poison.branch = 'linger';
+  return campaign;
+}
+
+
 export const TRIAL_PRESETS = {
   sword: { name: '剑修', board: ['mirror', null, null, 'tide', null, 'vine', null, 'thunder'] },
   swarm: { name: '虫修', board: ['hive', null, 'bell', null, 'drum', null, 'thunder', null] },
@@ -312,9 +363,15 @@ export function boardError(board, campaign) {
 }
 
 export function presetsFor(campaign) {
-  if (!campaign.progression) return PRESETS;
   const length = campaign.board.length;
   const fill = (...cells) => cells.concat(Array(length - cells.length).fill(null));
+  const poison = campaign.growth?.poisonKit ? {
+    hold: { name: '守毒候发', board: length === 4 ? fill('venom', 'thorn', 'mirror', null) :
+      fill('venom', 'thorn', 'mirror', null, ...(campaign.foundation ? ['cleanse'] : [])) },
+    burst: { name: '蚀锋催瘴', board: fill('venom', 'thorn', 'fuse', null, ...(campaign.foundation ? ['mirror'] : [])) },
+    recoil: { name: '回澜接重击', board: fill('twig', null, 'brace', 'mirror') },
+  } : {};
+  if (!campaign.progression) return { ...PRESETS, ...poison };
   if (length === 2) return {
     trial: { name: '先出剑', board: fill('twig', null) },
     breathe: { name: '先吐纳', board: fill(null, 'twig') },
@@ -324,12 +381,14 @@ export function presetsFor(campaign) {
     early: { name: '第一息举镜', board: fill('mirror', null, 'twig') },
   };
   if (length === 4) return {
+    ...poison,
     sword: { name: '青藤直取', board: fill(null, 'twig', null, 'vine') },
     swarm: { name: '蜂鼓守苗', board: fill('hive', null, 'drum', null) },
     talisman: { name: '符修起手', board: fill('paper', null, 'hive', 'twig') },
     thunder: { name: '雷修起手', board: fill('coil', null, 'bolt', 'twig') },
   };
   if (length === 6) return {
+    ...poison,
     sword: { name: '轻重双剑', board: fill('vine', null, 'twig', null, campaign.inventory.thunder ? 'thunder' : null, null) },
     swarm: { name: '归巢追击', board: fill('hive', null, 'bell', null, 'drum', null) },
     stone: { name: '石傀守前', board: fill('stone', null, null, 'vine', null, null) },
@@ -339,6 +398,7 @@ export function presetsFor(campaign) {
   return {
     counter: { name: '石傀接剑', board: [null, null, 'twig', null, 'mirror', 'stone', null, 'vine'] },
     ...PRESETS,
+    ...poison,
     ...Object.fromEntries(Object.entries(JOURNEY_PRESETS).map(([id, preset]) => ['late-' + id, preset])),
   };
 }
@@ -376,7 +436,12 @@ export function predict(campaign, id) {
       foe: battle.events.find(entry => entry.turn === battle.turn && entry.side === 'foe' && ['cast','dry','skip','sealed'].includes(entry.type)) };
     (i < battle.you.board.length ? first : next).push(row);
   }
-  return { first, next };
+  if (arenaFor(id, campaign).ordinary) while (battle.phase === 'playing') stepBattle(battle);
+  return { first, next, result: { phase: battle.phase, turn: battle.turn, hp: battle.you.hp, foe: battle.foe.hp },
+    ...(battle.rules >= 10 ? { tactics: battle.events.filter(event =>
+      ['poisonMark', 'poisonBurst', 'poisonEmpty', 'poisonBloom', 'poisonTick', 'cleanse', 'recoil', 'block'].includes(event.type) ||
+      event.type === 'dry' && POISON_RELICS.includes(event.item)) } : {}),
+  };
 }
 
 export const battleSlot = (battle, side = 'you') => (battle.turn - 1) % battle[side].board.length;
@@ -443,6 +508,7 @@ function growthEffect(battle, source, key, name, target, amount, metric, slot, o
   if (once) (battle.you.insights ??= {})[key] = true;
   const texts = {
     damage: '对' + target + '伤害 +' + amount,
+    layers: target + '添毒 ' + amount + ' 层',
     health: target + '气血上限 +' + amount,
     heal: target + '恢复 ' + amount + ' 气血',
     qi: target + '回 ' + amount + ' 气',
@@ -503,11 +569,13 @@ export function startBattle(id, campaign, practice = false) {
   const lineage = isOpening(id) ? null : activeLineage(campaign);
   const sky = SKY_ARENAS[id] ? skySnapshot(campaign, id) : null;
   const treasure = isOpening(id) ? null : treasureSnapshot(campaign);
+  const poisonRules = arena.ordinary || [...campaign.board, ...board].some(item => POISON_RELICS.includes(item));
   const currentRules = sky || hasRealm(realm, 'union');
   const newRules = lineage || terrain || realm?.field || realm?.imprint || ['spirit', 'void'].includes(arena.style);
-  const foeStartQi = sky || id === 'lantern' || ['spirit', 'void', 'marsh', 'stars'].includes(arena.style) ? 4 : 2;
+  const playerStartQi = arena.ordinary || sky?.aid === 'breath' ? 4 : 2;
+  const foeStartQi = arena.ordinary || sky || id === 'lantern' || ['spirit', 'void', 'marsh', 'stars'].includes(arena.style) ? 4 : 2;
   return {
-    id, rules: treasure ? CURRENT_BATTLE_RULES : currentRules ? 8 : newRules ? 7 : realm || ARENAS[id]?.style || campaign.board.some(item => NEW_RELICS.includes(item))
+    id, rules: poisonRules ? CURRENT_BATTLE_RULES : treasure ? 9 : currentRules ? 8 : newRules ? 7 : realm || ARENAS[id]?.style || campaign.board.some(item => NEW_RELICS.includes(item))
       ? 6 : growth ? 5 : campaign.progression ? 4 : 2,
     ...(lineage ? { lineage } : {}),
     ...(sky ? { sky, objective: skyObjective(sky.kind) } : {}),
@@ -516,15 +584,15 @@ export function startBattle(id, campaign, practice = false) {
     ...(realm ? { realm } : {}),
     ...(foeStartQi !== 2 ? { foeStartQi } : {}),
     ...(growth ? { growth, progression: Boolean(campaign.progression) } : {}), turn: 0, phase: 'playing', reason: '',
-    practice: practice || Object.hasOwn(TRIALS, id), events: [], history: [], ward,
+    practice: practice || Object.hasOwn(TRIALS, id) || Object.hasOwn(SCHOOL_DUELS, id), events: [], history: [], ward,
     limit: arena.max, guardHp: arena.guardHp, crop: id === 'toad' ? 2 : null, nextUnit: arena.guardHp ? 2 : 1,
     swarmSize: campaign.nurture.hive >= 30 ? 3 : 2,
     path: campaign.path, mastery: campaign.mastery[campaign.path] ?? 0, response: campaign.foundation && campaign.response,
     stoneLife: Math.min(10, Math.floor(campaign.nurture.stone / 3)),
     swordEdge: Math.min(6, Math.floor(campaign.nurture.vine / 5)),
-    tactic: campaign.tactic, you: { ...sideState(baseHp, campaign.board, canAttune(campaign) ? campaign.spiritSlot : null), qi: sky?.aid === 'breath' ? 4 : 2 },
+    tactic: campaign.tactic, you: { ...sideState(baseHp, campaign.board, canAttune(campaign) ? campaign.spiritSlot : null), qi: playerStartQi },
     foe: battleFoe(arena.hp, board, arena.guardHp, foeStartQi),
-    ...(sky?.aid === 'breath' ? { playerStartQi: 4 } : {}),
+    ...(playerStartQi !== 2 ? { playerStartQi } : {}),
   };
 }
 
@@ -555,6 +623,7 @@ function prepareBeat(battle, side, slot) {
   const team = battle[side];
   if (team.shieldUntil < battle.turn) team.shield = 0;
   if (battle.rules >= 7) team.pulseWard = 0;
+  if (team.recoil) delete team.recoil;
   for (const unit of team.units) {
     if (unit.hp > 0 && unit.kind === 'bee' && unit.returnAt === battle.turn) {
       log(battle, 'return', side, '巢盖轻颤，灵蜂重返战场！', { unit: unit.id });
@@ -645,13 +714,27 @@ function addVolts(battle, side, amount, id, slot) {
   log(battle, 'volts', side, ITEMS[id].name + '收雷，现有' + team.volts + '道雷纹。', { item: id, slot, amount: team.volts });
 }
 
-const SUPPORT = ['seal', 'mirror', 'lamp', 'incense', 'bell', 'hive', 'stone', 'paper', 'ink', 'coil', 'cloak', 'jade'];
+const SUPPORT = ['seal', 'mirror', 'lamp', 'incense', 'bell', 'hive', 'stone', 'paper', 'ink', 'coil', 'cloak', 'jade', 'cleanse', 'brace'];
 
 function support(battle, side, id, slot) {
   if (!pay(battle, side, id, slot)) return;
   const team = battle[side];
   const enemy = battle[other(side)];
   switch (id) {
+    case 'cleanse': {
+      const removed = team.poison?.layers ?? 0;
+      delete team.poison;
+      const amount = 8;
+      team.pulseWard += amount;
+      team.pulseSlot = slot;
+      log(battle, 'cleanse', side, (removed ? '洗掉 ' + removed + ' 层毒，撤去倒数。' : '洗露在身，无毒可解。') + '本息护体 +' + amount + '。', { item: id, slot, removed, poison: null });
+      break;
+    }
+    case 'brace': {
+      team.recoil = { slot, amount: 18 };
+      log(battle, 'recoilReady', side, '回澜盾立起，本息护体 18；实挡重击至少 14 才能反震。', { item: id, slot });
+      break;
+    }
     case 'paper':
       if (!team.sigil) {
         team.sigil = { due: battle.turn + 2, slot, bonus: 0 };
@@ -771,6 +854,24 @@ function magic(battle, hits, side, id, slot) {
   const enemy = battle[other(side)];
   const hit = (amount, effect, direct = true, target, traits) => strike(battle, hits, side, { amount, effect, direct, target, item: id, slot, ...traits });
   switch (id) {
+    case 'venom':
+      poisonTarget(battle, side, slot, id, 2 + studyEffect(battle, side, 'poison', null, '敌本体', 1, 'layers', slot));
+      break;
+    case 'thorn':
+      hit(15 + (enemy.markUntil >= battle.turn ? 6 : 0), 'thorn', true);
+      break;
+    case 'fuse': {
+      const layer = enemy.poison?.layers ?? 0;
+      if (!layer) {
+        log(battle, 'poisonEmpty', side, '绛雾引找不到毒，耗气落空。', { item: id, slot });
+        break;
+      }
+      delete enemy.poison;
+      const bonus = studyEffect(battle, side, 'poison', 'ignite', '敌本体', battle.growth?.level === 3 ? 12 : 7, 'damage', slot);
+      log(battle, 'poisonBurst', side, '绛雾引耗尽 ' + layer + ' 层毒与倒数，本息炸开。', { item: id, slot, layers: layer, poison: null });
+      hit(poisonLimit(battle, side, layer * 14 + bonus), 'poisonBurst');
+      break;
+    }
     case 'twig':
     case 'vine':
     case 'tide':
@@ -821,7 +922,7 @@ function magic(battle, hits, side, id, slot) {
       break;
     }
     case 'seam':
-      hit(battle.id === 'starsLord' ? 34 : 38, 'lightning');
+      hit(({ starsLord:34, moss:46, schoolMoss:50 })[battle.id] ?? 38, 'lightning');
       break;
     case 'flood':
       hit(46, 'hammer', false);
@@ -903,16 +1004,72 @@ function magic(battle, hits, side, id, slot) {
   return false;
 }
 
+function poisonLimit(battle, side, amount) {
+  if (side === 'foe' || ARENAS[battle.id].ordinary) return amount;
+  const enemy = battle.foe;
+  const phaseFloor = ['furnace', 'rival'].includes(battle.id) && !enemy.enraged && enemy.hp > enemy.maxHp / 2
+    ? Math.floor(enemy.maxHp / 2) : ARENAS[battle.id].objective || battle.crop !== null || battle.id === 'crane' ? 1 : 0;
+  return Math.max(0, Math.min(amount, 40, enemy.hp - phaseFloor));
+}
+
+function poisonTarget(battle, side, slot, item, added) {
+  const target = battle[other(side)];
+  if (!target.hp) return;
+  const previous = target.poison;
+  const layers = Math.min(4, (previous?.layers ?? 0) + added);
+  const due = previous?.due ?? (layers === 4 ? battle.turn + 2 : null);
+  target.poison = { layers, until: battle.turn + 6, due, slot, marked: battle.turn };
+  log(battle, 'poisonMark', side, '本体染毒 ' + layers + '/4 层。' +
+    (due ? '第' + due + '息末发作。' : '下息起每息失 ' + (layers * 3) + ' 血。'),
+  { item, slot, target: 'body', layers, due, poison: battleStatus(target, battle.turn).poison });
+  if (due && !previous?.due) {
+    const ward = studyEffect(battle, side, 'poison', 'linger', '自己', battle.growth?.level === 3 ? 20 : 12, 'ward', slot);
+    if (ward) addWard(battle, battle[side], ward, slot);
+  }
+}
+
+export function battleStatus(team, turn) {
+  const poison = team.poison;
+  return {
+    shield: team.shield + (team.pulseWard ?? 0) + (team.recoil?.amount ?? 0),
+    shieldUntil: Math.max(team.shield ? team.shieldUntil : 0, team.pulseWard || team.recoil?.amount ? turn : 0),
+    poison: poison ? { layers: poison.layers, next: poison.layers * 3, ends: poison.until, due: poison.due } : null,
+  };
+}
+
+function settlePoison(battle) {
+  const hits = [];
+  for (const side of ['you', 'foe']) {
+    const target = battle[other(side)];
+    const poison = target.poison;
+    if (!poison || !target.hp || poison.marked === battle.turn && poison.due !== battle.turn) continue;
+    const bloom = poison.due !== null && poison.due <= battle.turn;
+    const fatal = bloom && (side === 'foe' || ARENAS[battle.id].ordinary);
+    const amount = poisonLimit(battle, side, bloom ? (fatal ? target.hp : 40) : poison.layers * 3);
+    const effect = bloom ? 'poisonBloom' : 'poisonTick';
+    if (bloom || poison.until <= battle.turn) delete target.poison;
+    log(battle, effect, side, (bloom ? fatal ? '满毒发作，绝脉。' : amount ? '满毒发作，首领承受重创。' : '满毒发作，关隘仍在。' :
+      poison.layers + ' 层毒蚀' + (poison.until <= battle.turn ? '，毒迹消散。' : '。')) + '气血 −' + amount + '。',
+    { item: 'venom', slot: poison.slot, layers: poison.layers, amount, poison: battleStatus(target, battle.turn).poison });
+    hits.push({ side, amount, effect, item: 'venom', slot: poison.slot, target: 'body', internal: true });
+  }
+  applyHits(battle, hits);
+}
+
+const recoilThreat = hit => ['hammer', 'lightning'].includes(hit.effect) && hit.amount >= 34;
+
 function applyHits(battle, hits) {
   for (const hit of hits) {
     const targetSide = other(hit.side);
     const defending = battle[targetSide];
     const attacking = battle[hit.side];
+    const wardBefore = battle.rules >= 10 ? battleStatus(defending, battle.turn) : null;
     let amount = hit.amount;
     if (battle.sky?.kind === 'gate' && hit.side === 'you' && hit.target === 'body' &&
         !ARENAS[battle.id].danger.includes(battleSlot(battle) + 1)) amount = Math.floor(amount / 3);
     let lost;
     let defeated;
+    let reflect = 0;
     if (hit.target === 'body') {
       const focus = attacking.edge;
       if (battle.rules && hit.sword && focus?.turn < battle.turn && focus.turn >= battle.turn - 2 &&
@@ -927,7 +1084,18 @@ function applyHits(battle, hits) {
         hit.folded = true;
         delete attacking.edge;
       }
-      const pulse = Math.min(amount, defending.pulseWard ?? 0);
+      const guard = defending.recoil;
+      const intercepted = hit.internal ? 0 : Math.min(amount, guard?.amount ?? 0);
+      if (intercepted) {
+        guard.amount -= intercepted;
+        amount -= intercepted;
+        log(battle, 'block', targetSide, '回澜盾实挡 ' + intercepted + '。', { item: hit.item, sourceSlot: guard.slot, amount: intercepted, full: amount === 0 });
+        if (!guard.used && intercepted >= 14 && recoilThreat(hit)) {
+          guard.used = true;
+          reflect = Math.min(32, intercepted * 2);
+        }
+      }
+      const pulse = hit.internal ? 0 : Math.min(amount, defending.pulseWard ?? 0);
       if (pulse) {
         defending.pulseWard -= pulse;
         amount -= pulse;
@@ -935,7 +1103,7 @@ function applyHits(battle, hits) {
           amount: pulse, item: hit.item, full: amount === 0, sourceSlot: defending.pulseSlot,
         });
       }
-      const blocked = Math.min(amount, defending.shield);
+      const blocked = hit.internal ? 0 : Math.min(amount, defending.shield);
       defending.shield -= blocked;
       amount -= blocked;
       if (blocked) {
@@ -970,7 +1138,11 @@ function applyHits(battle, hits) {
       unit.hp -= lost;
       if (battle.rules && hit.intercept && unit.kind === 'stone' && unit.hp > 0) unit.heldAt = battle.turn;
     }
-    log(battle, 'hit', hit.side, (hit.target === 'body' ? '本体' : '随从') + '受伤' + amount + '点。', { ...hit, amount, lost, defeated });
+    log(battle, 'hit', hit.side, (hit.target === 'body' ? '本体' : '随从') + '受伤' + (battle.rules >= 10 ? lost : amount) + '点。', { ...hit, amount, lost, defeated, ...(wardBefore ? { wardBefore, wardAfter: battleStatus(defending, battle.turn) } : {}) });
+    if (hit.effect === 'thorn' && lost && defending.poison) poisonTarget(battle, hit.side, hit.slot, 'thorn', 2);
+    if (reflect && defending.hp && attacking.hp) {
+      (battle.rebounds ??= []).push({ side: targetSide, target: 'body', item: 'brace', effect: 'recoil', slot: defending.recoil.slot, amount: reflect });
+    }
   }
 }
 
@@ -985,6 +1157,9 @@ function judge(battle) {
 function announceIntent(battle, slot) {
   if (!battle.rules) return;
   const item = battle.foe.board[nextSlot(slot, battle.foe.board)];
+  if (battle.rules >= 10 && ['cleanse', 'venom'].includes(item) && battle.foe.qi >= ITEMS[item].cost) {
+    log(battle, 'intent', 'foe', ITEMS[item].name + '备妥，下息' + (item === 'cleanse' ? '先净化。' : '施毒。'), { item });
+  }
   if (['cut', 'surge', 'rift', 'hollow', 'seam', 'flood'].includes(item) && battle.foe.qi >= ITEMS[item].cost) {
     battle.foe.intent = { item, due: battle.turn + 1 };
     log(battle, 'intent', 'foe', ITEMS[item].name + '蓄势，下息发动。', { item });
@@ -1093,6 +1268,12 @@ function resolveBeat(battle) {
     }
   }
   applyHits(battle, hits);
+  if (battle.rebounds) {
+    const rebounds = battle.rebounds.filter(hit => battle[hit.side].hp > 0 && battle[other(hit.side)].hp > 0);
+    delete battle.rebounds;
+    for (const hit of rebounds) log(battle, 'recoil', hit.side, '回澜借重击反震 ' + hit.amount + '。', { item: hit.item, slot: hit.slot, amount: hit.amount });
+    applyHits(battle, rebounds);
+  }
   if (judge(battle)) return battle;
   actEcho(battle, 'strike');
   if (judge(battle)) return battle;
@@ -1144,6 +1325,10 @@ function resolveBeat(battle) {
     treasureAfter(battle, slots.you);
     if (judge(battle)) return battle;
   }
+  if (battle.rules >= 10) {
+    settlePoison(battle);
+    if (judge(battle)) return battle;
+  }
   if (keepsWatch(battle) && settleWatch(battle, slots.you)) return battle;
   checkFurnace(battle);
   const limit = battle.limit ?? ARENAS[battle.id].max;
@@ -1175,8 +1360,10 @@ export function stepBattle(battle) {
   battle.turn++;
   const hpBefore = battle.you.hp;
   const enemyHpBefore = battle.foe.hp;
+  const before = battle.rules >= 10 ? { you: battleStatus(battle.you, battle.turn - 1), foe: battleStatus(battle.foe, battle.turn - 1) } : null;
   resolveBeat(battle);
-  (battle.history ??= []).push({ turn: battle.turn, qi: battle.you.qi, enemyQi: battle.foe.qi, hpBefore, enemyHpBefore });
+  (battle.history ??= []).push({ turn: battle.turn, qi: battle.you.qi, enemyQi: battle.foe.qi, hpBefore, enemyHpBefore,
+    ...(before ? { before, after: { you: battleStatus(battle.you, battle.turn), foe: battleStatus(battle.foe, battle.turn) } } : {}) });
   return battle;
 }
 
@@ -1221,6 +1408,9 @@ export function battleMoment(battle, turn = battle.turn) {
   if (gulp) return rows.some(event => event.type === 'intercept' && event.unit === gulp.target) ?
     { text: '石傀截击 · 药苗保住', tone: 'good' } : { text: '石蟾扑蜂 · 药苗保住', tone: 'good' };
   if (battle.reason === 'guarded' && turn === battle.turn) return { text: '守苗成功 · 保住 ' + battle.crop + ' 株', tone: 'strong' };
+  const tactics = rows.findLast(event => ['poisonBloom', 'poisonBurst', 'recoil', 'poisonMark', 'cleanse'].includes(event.type));
+  if (tactics && !['guard', 'lesson'].includes(battle.id)) return { text: (tactics.type === 'cleanse' ? (tactics.side === 'you' ? '我方 · ' : '敌方 · ') :
+    (tactics.side === 'you' ? '我方 → 敌方 · ' : '敌方 → 我方 · ')) + tactics.text, tone: tactics.side === 'you' ? 'good' : 'danger' };
   const block = rows.find(event => event.type === 'block' && event.side === 'you');
   if (block && foeItem === 'reeds') {
     const precise = block.precise ?? (block.amount === 21 && rows.some(event => event.type === 'cast' && event.side === 'you' && event.item === 'mirror'));
@@ -1280,6 +1470,30 @@ export function battleReview(battle, formation) {
       battle.reason === 'objective-time' ? '十六息已尽，对手仍有 ' + battle.foe.hp + ' 气血。' :
       won ? '已完成本局目标，余 ' + battle.you.hp + ' 气血。' : '本体倒下，劫象尚未结束。';
     return report(pivotal?.turn ?? turn, text, (pivotal ? pivotal.text + ' ' : '') + arena.notes[1]);
+  }
+  if (battle.rules >= 10) {
+    const finalHit = battle.events.find(event => event.type === 'hit' && event.target === 'body' && event.defeated && event.turn === turn);
+    const washed = battle.events.find(event => event.type === 'cleanse' && event.side === 'foe' && event.removed);
+    const poisonFinish = finalHit?.effect.startsWith('poison');
+    if (poisonFinish && battle.reason === 'double') return report(turn, beat(turn) + '双方同息倒下，判平。');
+    if (poisonFinish && won) {
+      const dryWash = battle.events.find(event => event.side === 'foe' && event.type === 'dry' && event.item === 'cleanse');
+      const detail = dryWash ? beat(dryWash.turn) + '敌方少 ' + dryWash.missing + ' 气，未能再次净化。' : '';
+      return report(turn, detail + beat(turn) + (finalHit.effect === 'poisonBloom' ? '满毒发作，击倒对手。' :
+      finalHit.effect === 'poisonBurst' ? '绛雾引抢先引爆，击倒对手。' : '毒蚀击倒对手。') + '你剩 ' + battle.you.hp + ' 气血。', '', finalHit.slot);
+    }
+    if (!won && washed) return report(washed.turn, beat(washed.turn) + '对手先洗去 ' + washed.removed + ' 层毒，发作倒数中断。',
+      '把绛雾引放到净化前一格，留 2 气。也可等洗露过后重新叠毒。', board.indexOf('fuse') < 0 ? (washed.turn - 2) % board.length : board.indexOf('fuse'));
+    if (!won && poisonFinish) return report(turn, beat(turn) + '敌毒耗尽你的气血。',
+      '把洗露盏移到发作当息或之前，先洗掉层数与倒数。', (turn - 1) % board.length);
+    const rebound = you.find(event => event.type === 'recoil');
+    if (won && rebound) return report(rebound.turn, beat(rebound.turn) + '卡住重击。' + rebound.text, '', rebound.slot);
+    if (!won && finalHit) {
+      const shield = board.indexOf('mirror');
+      return report(turn, beat(turn) + ITEMS[finalHit.item]?.name + '击倒了你，敌余 ' + battle.foe.hp + ' 血。' +
+        (battle.foe.poison?.due === turn ? '本息先倒下，敌毒来不及发作。' : ''),
+        '查看敌情，让护身镜覆盖两次重击。回澜盾要压在直击当息。', shield >= 0 ? shield : (turn - 1) % board.length);
+    }
   }
   if (Object.hasOwn(LATE_ARENAS, battle.id) || Object.hasOwn(SKY_ARENAS, battle.id)) {
     const finisher = finish && (ITEMS[finish.item]?.name ?? (finish.effect === 'echo' ? '分身' : finish.effect === 'bee' ? '灵蜂' : '阵中随从'));
@@ -1459,14 +1673,22 @@ export const AFFIXES = {
   clear: { name: '澄照', text: '每战首次架镜，护体 +5。', items: ['mirror'] },
   dew: { name: '存露', text: '聚灵盏首次以最后一气点亮，回气再 +1，仍受 4 气上限限制。', items: ['lamp'] },
   wick: { name: '青灯', text: '每战首次点亮聚灵盏，为自己加 3 护体，护到下一息。', items: ['lamp'] },
-  reserve: { name: '留息', text: '耗尽灵气发动此器时，回 1 气。每战一次。', items: ['twig', 'vine', 'tide', 'hive', 'bell', 'drum', 'incense', 'stone', 'flag', 'mirror', ...NEW_RELICS] },
+  reserve: { name: '留息', text: '耗尽灵气发动此器时，回 1 气。每战一次。', items: ['twig', 'vine', 'tide', 'hive', 'bell', 'drum', 'incense', 'stone', 'flag', 'mirror', ...NEW_RELICS, ...POISON_RELICS] },
   rain: { name: '叠墨', text: '每战第一次悬河符落雨时，符伤 +6。', items: ['paper'] },
   spark: { name: '余电', text: '每战首次用鸣钧簪收雷或用劈云锥释出雷纹，雷伤 +6。', items: ['bolt', 'pin'] },
-  glaze: { name: '拂霜', text: '每战首次发动此器，获得 5 点护体，护到下一息。', items: ['ink', 'coil', 'cloak', 'jade'] },
+  glaze: { name: '拂霜', text: '每战首次发动此器，获得 5 点护体，护到下一息。', items: ['ink', 'coil', 'cloak', 'jade', 'cleanse'] },
   heal: { name: '回春', text: '气血过半损伤后首次发动此器，自己回 6 血。', items: RELICS.filter(id => !ITEMS[id].single) },
 };
 
 export const STUDIES = {
+  poison: {
+    name: '毒修', evidence: '以蚀毒、发作或引爆伤到敌人',
+    passive: ['初识 · 入脉', '每战首壶青瘴多添 1 层毒。'],
+    branches: {
+      linger: ['驻息', '每战首次叠满四层，获得 12 点护体，护到下一息。通玄后 +20。'],
+      ignite: ['催发', '每战第一次引爆有毒目标，炸伤 +7。通玄后 +12。'],
+    },
+  },
   sword: {
     name: '剑修', evidence: '用飞剑伤到敌方本体',
     passive: ['初识 · 起锋', '每战第一剑伤害 +3。'],
@@ -1622,6 +1844,8 @@ export function restoreGrowth(campaign) {
     growth.trained[path] = bounded(old?.trained?.[path], 720);
   }
   for (const id of ['toad', 'kiln', 'crane', 'rival', ...Object.keys(LATE_ARENAS)]) if (old?.won?.[id] === true) growth.won[id] = true;
+  if (old?.poisonKit === true) growth.poisonKit = true;
+  if (growth.poisonKit) for (const id of Object.keys(POISON_ARENAS)) if (old?.won?.[id] === true) growth.won[id] = true;
   if (['talisman', 'thunder'].includes(old?.gift)) growth.gift = old.gift;
   campaign.growth = growth;
   if (growthAvailable(campaign) && !growth.ready && !growth.pending) growth.pending = 'first';
@@ -1645,7 +1869,7 @@ function teach(campaign, path, points) {
 }
 
 export function selectStudy(campaign, path, branch = null) {
-  if (!growthAvailable(campaign) || !Object.hasOwn(STUDIES, path)) return false;
+  if (!growthAvailable(campaign) || !Object.hasOwn(STUDIES, path) || (path === 'poison' && !campaign.growth?.poisonKit)) return false;
   if (branch === null) {
     if (campaign.path !== path) chronicle(campaign, '改修' + STUDIES[path].name + '，旧心得仍在。');
     campaign.path = path;
@@ -1942,6 +2166,8 @@ export function makeChoice(campaign, event, option) {
 }
 
 export function canBattle(campaign, id, practice = false) {
+  if (Object.hasOwn(SCHOOL_DUELS, id)) return false;
+  if (Object.hasOwn(POISON_ARENAS, id)) return Boolean(growthAvailable(campaign) && campaign.growth?.poisonKit);
   if ((!Object.hasOwn(ARENAS, id) && id !== 'guard') || Object.hasOwn(TRIALS, id) || (campaign.conclusion && !campaign.journey)) return false;
   if (id === 'treasureDuel') return practice && treasureAvailable(campaign);
   if (Object.hasOwn(SKY_ARENAS, id)) return canSkyBattle(campaign, id, practice);
@@ -1959,6 +2185,7 @@ export function canBattle(campaign, id, practice = false) {
 }
 
 export function settleBattle(campaign, battle) {
+  if (Object.hasOwn(POISON_ARENAS, battle.id) && !canBattle(campaign, battle.id)) return '';
   if (battle.practice || battle.id === 'treasureDuel' || Object.hasOwn(TRIALS, battle.id) || battle.phase === 'playing' ||
       (campaign.progression && isOpening(battle.id))) return '';
   if (battle.settled) return '';
@@ -1991,7 +2218,8 @@ export function settleBattle(campaign, battle) {
   creditSect(campaign, 'duel', id);
   if (['finalTide', 'finalSky'].includes(id)) recordFinal(campaign, battle);
   let study = '';
-  if (battle.growth && !campaign.growth.won[id] && !campaign.done[id]) {
+  const poisonDuel = Object.hasOwn(POISON_ARENAS, id);
+  if (battle.growth && !campaign.growth.won[id] && (!campaign.done[id] || poisonDuel)) {
     const actions = battle.events.filter(event => event.side === 'you');
     const trained = {
       sword: actions.some(event => event.type === 'hit' && event.sword && event.target === 'body' && event.lost > 0),
@@ -1999,18 +2227,24 @@ export function settleBattle(campaign, battle) {
       stone: actions.some(event => event.type === 'intercept') ||
         actions.some(event => event.type === 'hit' && event.item === 'flag' && event.lost > 0),
       talisman: actions.some(event => event.type === 'hit' && event.item === 'paper' && event.lost > 0),
+      poison: actions.some(event => event.type === 'hit' && event.effect.startsWith('poison') && event.lost > 0),
       thunder: actions.some(event => event.type === 'hit' && ['bolt', 'pin'].includes(event.item) && event.lost > 0),
     };
-    campaign.growth.won[id] = true;
-    if (trained[battle.path]) {
-      study = teach(campaign, battle.path, 2);
+    if (!poisonDuel || trained.poison) campaign.growth.won[id] = true;
+    if (poisonDuel ? trained.poison : trained[battle.path]) {
+      study = teach(campaign, poisonDuel ? 'poison' : battle.path, poisonDuel ? 3 : 2);
       if (study) chronicle(campaign, '实战参悟：' + study + '。');
     }
-    if (!Object.hasOwn(LATE_ARENAS, id)) sand(campaign, 1);
+    if (!campaign.done[id] && !Object.hasOwn(LATE_ARENAS, id)) sand(campaign, 1);
   }
   if (!campaign.done[id]) {
     campaign.done[id] = true;
     const box = grantCache(campaign, LATE_ARENAS[id]?.style === 'spirit' || LATE_ARENAS[id]?.style === 'void' ? 'sky' : 'reed');
+    if (Object.hasOwn(POISON_ARENAS, id)) {
+      campaign.stones += 5;
+      chronicle(campaign, ARENAS[id].name + '得胜。');
+      return '首胜得 5 灵石。' + (study ? study + '。' : '');
+    }
     if (Object.hasOwn(LATE_ARENAS, id)) return settleJourney(campaign, id, study) + box;
     campaign.stones += { crane: 6, toad: 4, kiln: 6, rival: 8 }[id] || 0;
     campaign.favor += id === 'rival' ? 0 : 2;
@@ -2023,7 +2257,7 @@ export function settleBattle(campaign, battle) {
       (battle.growth ? ' 铭砂 +1。' : '') + (study ? ' ' + study + '。' : '') + box;
   }
   campaign.stones += 1;
-  return '复战得一枚灵石。';
+  return '复战得一枚灵石。' + (study ? ' ' + study + '。' : '');
 }
 
 export function buyRelic(campaign, id) {
@@ -2092,6 +2326,15 @@ export function conclude(campaign) {
   };
   chronicle(campaign, '甲子潮起，' + campaign.conclusion.title + '。');
   return campaign.conclusion;
+}
+
+export function claimPoisonKit(campaign) {
+  if (!growthAvailable(campaign) || campaign.growth.poisonKit) return false;
+  campaign.growth.poisonKit = true;
+  for (const id of POISON_RELICS) addRelic(campaign, id);
+  teach(campaign, 'poison', 2);
+  chronicle(campaign, '陆蒲在洗药汀授你青瘴经，赠试器五件。');
+  return true;
 }
 
 const STARTER_KITS = { talisman: ['paper', 'ink'], thunder: ['coil', 'bolt'] };

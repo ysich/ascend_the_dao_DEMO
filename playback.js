@@ -10,15 +10,20 @@ const swarm = hit => ['bee', 'split'].includes(hit?.effect);
 const healing = event => event.timing === 'heal' || event.metric === 'heal';
 const wardResult = event => event.type === 'block' || event.type === 'shatter';
 
-export function scoreBeat(events) {
+export function scoreBeat(events, separateSwarm = false) {
   const contacts = [];
   const support = [];
   const assists = [];
   let wards = [];
+  const milestones = [];
   const append = contact => contacts.push({ wards: [], hits: [], ...contact });
   for (const event of events) {
     if (event.type === 'realm' && event.timing === 'strike' && !event.missed) {
       assists.push(event);
+    } else if (event.type === 'poisonMark' && event.item === 'thorn') {
+      if (contacts.at(-1)?.hits[0]?.effect === 'thorn') contacts.at(-1).milestone = event;
+    } else if (['poisonBurst', 'poisonBloom', 'poisonTick', 'recoil'].includes(event.type)) {
+      milestones.push(event);
     } else if (wardResult(event)) {
       wards.push(event);
     } else if (event.type === 'hit') {
@@ -27,15 +32,17 @@ export function scoreBeat(events) {
       wards = wards.filter(row => !absorbed.includes(row));
       const assistIndex = assists.findIndex(row => row.side === event.side && row.power === event.effect);
       const assist = assistIndex < 0 ? undefined : assists.splice(assistIndex, 1)[0];
-      if (damage(event) <= 0 && !absorbed.length) continue;
+      const note = milestones.findIndex(row => row.type === event.effect && row.side === event.side);
+      const milestone = note < 0 ? undefined : milestones.splice(note, 1)[0];
+      if (damage(event) <= 0 && !absorbed.length && !milestone) continue;
       const previous = contacts.at(-1);
-      if (swarm(event) && swarm(previous?.hits[0]) && !absorbed.length && !previous.wards.length &&
+      if (!separateSwarm && swarm(event) && swarm(previous?.hits[0]) && !absorbed.length && !previous.wards.length &&
           previous.hits[0].side === event.side && previous.hits[0].target === event.target) {
         previous.hits.push(event);
       } else {
-        append({ hits: [event], wards: absorbed, assist });
+        append({ hits: [event], wards: absorbed, assist, milestone });
       }
-    } else if (event.type === 'crop' || event.type === 'pressure' || healing(event)) {
+    } else if (['crop', 'pressure', 'poisonMark', 'cleanse'].includes(event.type) || healing(event)) {
       append({ event });
     } else {
       if (event.type === 'phase' && wards.length) {
@@ -47,8 +54,8 @@ export function scoreBeat(events) {
   }
   if (wards.length) append({ wards });
 
-  const spacing = Math.min(.205, .44 / Math.max(1, contacts.length - 1));
-  const first = contacts.length > 1 ? .295 : CONTACT;
+  const spacing = Math.min(.205, (contacts[0]?.event?.type === 'cleanse' ? .555 : .44) / Math.max(1, contacts.length - 1));
+  const first = contacts[0]?.event?.type === 'cleanse' ? .18 : contacts.length > 1 ? .295 : CONTACT;
   const strikes = contacts.map((contact, index) => {
     const hit = contact.hits[0];
     const at = first + spacing * index;
@@ -77,8 +84,10 @@ export function contactPhase(strike, progress, reduced = false) {
   if (progress < strike.at) return reduced ? 0 : CONTACT * (progress - strike.start) / (strike.at - strike.start);
   if (reduced) return progress - strike.at < .2 ? .42 : 1;
   // Hold only this contact pose. The beat timer never waits for an individual strike.
-  const hold = strike.heavy || strike.hits[0]?.effect === 'pet' ? .058 : 0;
-  return Math.min(1, CONTACT + (1 - CONTACT) * Math.max(0, progress - strike.at - hold) / .24);
+  const effect = strike.hits[0]?.effect ?? strike.event?.type;
+  const lingering = ['lightning', 'stone', 'quake', 'sigil', 'poisonMark', 'poisonBurst', 'poisonBloom', 'recoil', 'cleanse'].includes(effect);
+  const hold = lingering ? .07 : strike.heavy || effect === 'pet' ? .058 : 0;
+  return Math.min(1, CONTACT + (1 - CONTACT) * Math.max(0, progress - strike.at - hold) / (lingering ? .47 : .24));
 }
 
 export function healthAt(score, side, before, after, progress) {

@@ -740,7 +740,7 @@ function journeyEnemy(ctx, mode, x, y, pose) {
   ctx.restore();
 }
 
-function person(ctx, x, y, scale, flip, variant, pose, time, recoil = 0) {
+function person(ctx, x, y, scale, flip, variant, pose, time, recoil = 0, gesture = null) {
   const rival = variant === 'rival';
   const wind = variant === 'wind';
   const silk = wind ? ['#9fbab1','#537e80','#2b4c4c'] : rival ?
@@ -803,7 +803,8 @@ function person(ctx, x, y, scale, flip, variant, pose, time, recoil = 0) {
 
   ctx.rotate(tilt);
   const shoulder = rival ? 15 : 10;
-  const arm = -.39 - windup * 1.78 + step * .31 + recoil * .86;
+  const armIdle = -.39 - windup * 1.78 + step * .31 + recoil * .86;
+  const arm = gesture ? mix(armIdle, gesture.angle, gesture.amount) : armIdle;
   const wrist = { x: shoulder + Math.cos(arm) * 47, y: -35 + Math.sin(arm) * 47 };
   const bladeAngle = arm - .39 + step * .53 - windup * .22;
   const swordLength = rival ? 86 : 80;
@@ -846,7 +847,19 @@ function person(ctx, x, y, scale, flip, variant, pose, time, recoil = 0) {
   ctx.restore();
 
   ctx.save(); ctx.translate(wrist.x, wrist.y); ctx.rotate(bladeAngle);
-  if (wind) {
+  if (gesture?.amount > .27) {
+    if (gesture.kind === 'paper') {
+      path(ctx, 'M3-16 23-17 25 12 6 12Z M8-9 18-10M10-5 16-7 13 8', '#e6c288', '#a54434', 2.1);
+    } else if (gesture.kind === 'venom') {
+      path(ctx, 'M10-17H21L19-7Q33 9 19 15 3 14 8 3L14-7Z M10 5 22 6', '#44705b', '#243b34', 2.4);
+    } else if (gesture.kind === 'thunder') {
+      path(ctx, 'M1 1 11-7 14-3 25-9 20 2 29 2 15 11Z', '#b8e4df', '#486f82', 2);
+    } else if (gesture.kind === 'summon') {
+      path(ctx, 'M2-4 12-7 20-16 23-12 16-4 24-6 26 0 14 8 5 5Z', '#d6a485', '#685142', 1.8);
+    } else {
+      path(ctx, 'M1-7 15-10 21-3 18 6 9 9 1 3Z', '#937a59', '#433c30', 2.1);
+    }
+  } else if (wind) {
     ctx.rotate(-.97);
     path(ctx, 'M-13 0H73M20-1Q47-32 72-23Q61 0 20 4Z', '#b9ceac', '#42635a', 2.2);
     path(ctx, 'M22 1 68-21M36-6 39-17M49-12 54-23', null, '#648f82', 1.2);
@@ -884,7 +897,10 @@ function person(ctx, x, y, scale, flip, variant, pose, time, recoil = 0) {
   }
   ctx.restore();
   ctx.restore();
-  return tip;
+  return gesture?.amount > .27 ? {
+    x: x + flip * scale * (hip + wrist.x * Math.cos(tilt) - wrist.y * Math.sin(tilt)),
+    y: y + scale * (-70 + sink + wrist.y * Math.cos(tilt) + wrist.x * Math.sin(tilt)),
+  } : tip;
 }
 
 function crane(ctx, x, y, scale, time, gust, leave) {
@@ -935,7 +951,13 @@ function golem(ctx, x, y, flip, pose) {
   ctx.save();ctx.translate(x, y);ctx.scale(flip, 1);
   oval(ctx, 0, 2, 42, 7, 'rgba(22,41,32,.56)');
   path(ctx, 'M-30 -31L-33 -4 -17 3 -7 -18 7 -17 16 1 34 -2 29 -36 23 -66 11 -80 -13 -73 -31 -57Z', '#7b886d', '#293d34', 2.5);
-  path(ctx, 'M-53 -61L-32 -77 -19 -63 -24 -41 -47 -39 -58 -46Z M18 -67L36 -75 57 -48 52 -33 33 -39 22 -54Z', '#65755e', '#344738', 3);
+  path(ctx, 'M-53 -61L-32 -77 -19 -63 -24 -41 -47 -39 -58 -46Z', '#65755e', '#344738', 3);
+  ctx.save();
+  ctx.translate(22, -65);
+  ctx.rotate(pose < 0 ? pose * 2.6 : pose * .96);
+  path(ctx, 'M-5-3 15-12 34 3 46 28 35 41 11 33 4 19Z M10 18 28 16 35 34', '#65755e', '#344738', 3);
+  path(ctx, 'M8 1 22 4 29 18', null, '#b4af88', 2);
+  ctx.restore();
   ctx.save();ctx.translate(6 * pose, 0);
   path(ctx, 'M-15 -83L-7 -103 20 -103 29 -89 21 -73 1 -71Z', '#a2a383', '#3f5344', 2);
   path(ctx, 'M1 -87L23 -88 M-15 -50L3 -61 14 -54 7 -42 -2 -43 -7 -27', null, '#d9c980', 3);
@@ -1403,6 +1425,11 @@ function bladeTravel(ctx, from, target, phase, folded, needle, follow) {
     'M-141 21Q-77-58-19-23Q-5-13 0 0Q-45-28-141 21Z',
     follow ? '#b9dacc' : folded ? '#b5e9cb' : '#e6c584');
   path(ctx, follow ? 'M-87 24Q-51 11 0 0' : 'M-126 14Q-40-51 0 0', null, '#fff0c5', 2.5);
+  if (!follow) {
+    path(ctx, 'M-186 35Q-106-65-22-25L8 0Q-61-31-186 35Z', '#446653c9', '#253e3e', 5);
+    path(ctx, 'M-173 31Q-103-56-21-22L1-1Q-60-33-173 31Z', '#ebdf9dbb', '#f3f0c2', 2.8);
+    path(ctx, 'M-94 8-15-7 10 0-15 10Z', '#e8e7bf', '#55726a', 2.8);
+  }
   path(ctx, 'M-49 5Q-15-5 0 0L-18 5Z', '#fff6dc');
   ctx.restore();
 }
@@ -1437,13 +1464,162 @@ function lightningContact(ctx, origin, target, phase) {
     ctx.restore();
     return;
   }
-  const fade = impact(phase);
+  const fade = Math.max(0, 1 - (phase - CONTACT) / .44);
   if (!fade) return;
   ctx.save(); ctx.translate(target.x, target.y); ctx.globalAlpha = fade;
   const bolt = 'M38-195 16-145 32-144-6-92 12-100-16-45 0-52 0 0';
-  path(ctx, bolt, null, '#619aa8', 14 * fade + 2);
-  path(ctx, bolt, null, '#e1f6e0', 4.5 * fade + 1);
-  path(ctx, 'M16-145-21-131-9-108-36-87M12-100 50-116 65-101M-16-45-56-29-65-11', null, '#b9e8db', 2);
+  path(ctx, bolt, null, '#2b627a', 25 * fade + 5);
+  path(ctx, bolt, null, '#ace4eb', 6 * fade + 2);
+  const fork = 'M16-145-51-126-33-113-84-92M12-100 69-123 94-99 129-107M-16-45-70-31-86-9';
+  path(ctx, fork, null, '#376a88', 8);
+  path(ctx, fork, null, '#9fdde4', 3.2);
+  ctx.restore();
+}
+
+function inkStamp(ctx, x, y, angle, scale, written) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.scale(scale, scale);
+  path(ctx, 'M-23-32 17-36 23-24 19 27 8 34-21 29Z', '#e8c48b', '#8e2e27', 2);
+  path(ctx, 'M-16-26 12-29 16-20 13 21 7 27-15 23Z', null, '#bd593e', 1.6);
+  if (written > .2) path(ctx, 'M-9-14 11-18M-3-16-7 4 12-3M2-8 7 9-7 16', null, '#9c261e', 3.8);
+  if (written > .65) path(ctx, 'M-13 9-4 6 2 19 11 14', null, '#bf372d', 2.6);
+  ctx.restore();
+}
+
+function talismanArt(ctx, origin, target, phase, falls) {
+  if (phase <= 0 || phase >= 1) return;
+  const t = clamp(phase / CONTACT);
+  const decay = phase < CONTACT ? Math.min(1, t * 3) : impact(phase);
+  const direction = Math.sign(target.x - origin.x) || 1;
+  ctx.save();
+  ctx.globalAlpha = decay;
+  for (let i = 0; i < 3; i++) {
+    const move = clamp((t - i * .16) / (1 - i * .16));
+    if (falls) {
+      const x = target.x + (i - 1) * (55 - move * 41);
+      const y = target.y - (161 + i * 17) * (1 - move ** 2);
+      path(ctx, 'M' + x + ' ' + (y - 54) + 'Q' + (x - 12 * direction) + ' ' + (y - 23) + ' ' + x + ' ' + y,
+        null, '#b7352a', 6 - i);
+      inkStamp(ctx, x, y, (i - 1) * .17, .83, 1);
+    } else {
+      const x = origin.x + direction * (62 + 57 * i);
+      const y = origin.y - 111 + Math.abs(i - 1) * 29;
+      if (move > 0) inkStamp(ctx, x, y, (i - 1) * .22, .88 + .14 * move, move);
+    }
+  }
+  if (falls && phase >= CONTACT) {
+    ctx.translate(target.x, target.y + 25);
+    path(ctx, 'M-74 0-39-30 41-31 74 0 38 34-43 33Z M-46 0 0-19 47 0 0 19Z', null, '#92291f', 6);
+    path(ctx, 'M-74 0-39-30 41-31 74 0 38 34-43 33Z', null, '#ed9e64', 2);
+  }
+  ctx.restore();
+}
+
+function stoneArt(ctx, source, target, ground, phase, quake, blocking) {
+  if (phase < CONTACT || phase >= .85) return;
+  const t = clamp((phase - CONTACT) / .47);
+  const direction = Math.sign(target.x - source.x) || 1;
+  ctx.save();
+  ctx.translate(blocking ? target.x : quake ? source.x + direction * 78 : target.x, ground);
+  ctx.scale(direction, 1);
+  ctx.globalAlpha = 1 - t;
+  if (blocking) {
+    path(ctx, 'M17 5-20-3-39-33-28-102-7-124 16-115 33-74 28-26Z', '#6f8068', '#233c33', 5);
+    path(ctx, 'M-29-53-5-73 21-67M-5-73 0-106M-5-73 5-34 29-27', null, '#c6bb84', 4);
+    for (let i = 0; i < 5; i++) {
+      oval(ctx, 30 + t * (20 + i * 14), -81 + 14 * i, 5, 3, '#e4cf99', i);
+    }
+  } else {
+    const reach = quake ? Math.abs(target.x - source.x) + 45 : 228;
+    const x = reach * (quake ? .98 : .36 + t * .62);
+    path(ctx, 'M-99 15-52-5-34-1-8-36 15-18 41-49 78-31 ' + x + ' -21M15-18 46 1 64-8M-52-5-61-28-103-31',
+      null, '#263c32', 12);
+    path(ctx, 'M-99 14-52-7-34-2-8-39 15-20 41-52 78-32 ' + x + ' -22', null, '#e0c48b', 5);
+    strokeArc(ctx, 0, -16, 78 + t * 38, 27 + t * 12, .08, 3.2, '#c5ad73', 5);
+    if (quake) {
+      ctx.translate(reach - 114, 0);
+      path(ctx, 'M-39 17 0-16 24-36 60-14 88-16 77 14 43 25 15 12Z M24-36 40 0 75 8 M40 0 29 24', '#797757', '#3a4733', 5);
+      path(ctx, 'M-12 12 21-24 41-7 75 7M41-7 48 14', null, '#e6c68d', 4);
+    }
+    for (let i = 0; i < 8; i++) {
+      const spread = t * (45 + i * 9);
+      const height = 24 + Math.sin(t * Math.PI) * (69 - i * 4);
+      ctx.save();
+      ctx.translate((i - 3.5) * 16 + spread * (i % 2 ? 1 : -.6), -height);
+      ctx.rotate(t * (i - 3));
+      path(ctx, 'M-13 6-9-9 8-15 16-3 7 13Z', i % 2 ? '#879375' : '#b2a475', '#41503b', 2);
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+function venomArt(ctx, origin, target, phase, effect, layers = 2) {
+  if (phase <= 0 || phase >= 1) return;
+  const t = clamp(phase / CONTACT);
+  const decay = phase < CONTACT ? Math.min(1, 2 * t) : Math.max(0, 1 - (phase - CONTACT) / .5);
+  const burst = effect === 'poisonBurst';
+  const bloom = effect === 'poisonBloom';
+  const clean = effect === 'cleanse';
+  const cast = effect === 'poisonMark';
+  const needle = effect === 'thorn';
+  ctx.save();
+  ctx.globalAlpha = decay;
+  for (let i = 0; i < (burst || bloom ? 9 : 5); i++) {
+    const delay = 1 - i * .045;
+    const travel = t ** (2 - delay);
+    const wave = (i - 2) * 18;
+    const angle = i * TAU / (burst || bloom ? 9 : 5);
+    const spread = Math.max(0, phase - CONTACT);
+    const radius = (burst || bloom) ? (phase < CONTACT ? 104 * (1 - t) + 18 : 22 + spread * 265) :
+      clean ? 17 + t * 55 : 26 + spread * 140;
+    const x = (cast || needle ? mix(origin.x, target.x, travel) : target.x) + Math.cos(angle) * radius;
+    const y = (cast || needle ? mix(origin.y, target.y, travel) - Math.sin(travel * Math.PI) * (82 + wave) : target.y) + Math.sin(angle) * radius * .71;
+    if (clean) {
+      strokeArc(ctx, x, y, 9 + i * 2, 16 + i * 2, 1.4, 5.2, '#c4efe2', 4);
+    } else {
+      oval(ctx, x, y, needle ? 28 : 28 + spread * 52, needle ? 5 : 15 + spread * 14, i % 2 ? '#642b65d9' : '#1e513dde', angle);
+      oval(ctx, x + 4, y - 5, needle ? 3 : 5 + i * .7, 5, i % 2 ? '#d28ac9' : '#a9c98c', angle);
+    }
+  }
+  if (phase >= CONTACT && !clean) {
+    ctx.translate(target.x, target.y + 15);
+    for (let i = 0; i < layers; i++) {
+      ctx.rotate(TAU / layers);
+      path(ctx, 'M0 0Q-31-19 0-61Q31-19 0 0Z', '#46274bc7', '#e099ca', 4);
+    }
+    strokeArc(ctx, 0, 0, 17, 17, .08, 6.13, '#b6d99f', 3);
+  }
+  ctx.restore();
+}
+
+function recoilArt(ctx, origin, target, phase) {
+  if (phase <= 0 || phase >= 1) return;
+  const t = clamp(phase / CONTACT);
+  const direction = Math.sign(target.x - origin.x) || 1;
+  const decay = phase < CONTACT ? .54 + .46 * t : impact(phase);
+  ctx.save();
+  ctx.translate(mix(origin.x, target.x, t), mix(origin.y, target.y, t));
+  ctx.scale(direction, 1);
+  ctx.globalAlpha = decay;
+  path(ctx, 'M-146-62-65-62 8 0-65 62-146 62-70 0Z M-110-30-37-30-2 0-37 30-110 30-73 0Z', '#b4874d6b', '#f3cd84', 5);
+  ctx.restore();
+}
+
+function chargeBraid(ctx, point, phase, direction) {
+  if (phase >= CONTACT || phase <= 0) return;
+  const t = phase / CONTACT;
+  ctx.save();
+  ctx.globalAlpha = .9 * t;
+  for (let i = 0; i < 3; i++) {
+    const angle = t * TAU * .77 + i * TAU / 3;
+    const x = point.x + direction * (48 + Math.cos(angle) * 37);
+    const y = point.y + Math.sin(angle) * 34 - 20;
+    path(ctx, 'M' + x + ' ' + y + 'l13-9-4 15 17-6', null, '#91d7e1', 4);
+    strokeArc(ctx, point.x + direction * 45, point.y - 19, 43 - i * 7, 31 - i * 4, angle - 1.1, angle - .23, '#437a8c', 3);
+  }
   ctx.restore();
 }
 
@@ -1583,6 +1759,21 @@ export function createScenery(canvas, getFrame) {
     ctx.translate(shake, 0);
     ctx.globalAlpha = opacity('you');
     const weapon = {};
+    const gestures = {};
+    if (!reducedMotion.matches) for (const side of ['you','foe']) {
+      const strike = nextStrike(side, ['sigil', 'lightning', 'thorn', 'poisonBurst', 'recoil']);
+      const support = events.find(event => event.side === side && ['summon', 'recall', 'return', 'volts', 'sigil', 'poisonMark', 'cleanse', 'recoilReady'].includes(event.type));
+      const active = strike?.hits[0]?.effect ?? support?.type;
+      const kind = ({ sigil:'paper', lightning:'thunder', volts:'thunder', thorn:'venom', poisonMark:'venom', poisonBurst:'venom',
+        cleanse:'venom', summon:'summon', recall:'summon', return:'summon', recoil:'guard', recoilReady:'guard' })[active];
+      const amount = strike ? actionArc(strike.phase) : actionArc(supportProgress);
+      if (kind && amount > .1) {
+        const effectPhase = strike?.phase ?? supportProgress;
+        const angle = ({ paper:-1.24, thunder:-1.81, venom:-.37, summon:-.79, guard:.05 })[kind] +
+          (effectPhase >= CONTACT ? .27 : -.19);
+        gestures[side] = { kind, angle, amount };
+      }
+    }
     const body = {
       you: { x:left + 19 * Math.max(0, poses.you) - 22 * struck.you, y:front - 108 },
       foe: { x:right - 17 * Math.max(0, poses.foe) + 21 * struck.foe, y:front - 103 },
@@ -1592,7 +1783,7 @@ export function createScenery(canvas, getFrame) {
     if (ascending) {
       for (let i = 0; i < 3; i++) strokeArc(ctx, left+22, front+13-i*21, 62+i*13, 14+i*6, 0, TAU,'#e5edc7ca',3);
     }
-    weapon.you = person(ctx,left,front+27-rise,state.opening?1.52:1.37,1,'you',poses.you,time,struck.you);
+    weapon.you = person(ctx,left,front+27-rise,state.opening?1.52:1.37,1,'you',poses.you,time,struck.you,gestures.you);
     ctx.globalAlpha = 1;
     if (state.promotion) {
       const gold = state.promotion === 'steles';
@@ -1622,14 +1813,15 @@ export function createScenery(canvas, getFrame) {
       crane(ctx, 1045, 304, .67, time, 0, 0);
     } else if (state.encounter) {
       ctx.globalAlpha = opacity('foe');
-      if (state.encounter === 'crane') crane(ctx, right + struck.foe * 21,front+10+struck.foe*8,1.36,time,gust,leave);
-      else if (state.encounter === 'reedscreen') weapon.foe = person(ctx,right,front+24,1.2,-1,'wind',poses.foe,time,struck.foe);
+      if (['moss', 'schoolMoss'].includes(state.encounter)) golem(ctx, right, front + 24, -1, poses.foe);
+      else if (state.encounter === 'crane') crane(ctx, right + struck.foe * 21,front+10+struck.foe*8,1.36,time,gust,leave);
+      else if (state.encounter === 'reedscreen') weapon.foe = person(ctx,right,front+24,1.2,-1,'wind',poses.foe,time,struck.foe,gestures.foe);
       else if (state.encounter === 'furnace') furnace(ctx,right + struck.foe * 12,front+27,poses.foe,charged ? 1 : 0,battle?.foe.enraged);
       else if (state.encounter === 'kiln') golem(ctx,right,front+20,-1,poses.foe);
       else if (Object.hasOwn(frontierScenes,state.journeyEnemy)) frontierEnemy(ctx,state.journeyEnemy,right + struck.foe*17,front+24,poses.foe);
       else if (Object.hasOwn(heavenlyScenes,mode)) heavenlyFoe(ctx,mode,right,front+24,poses.foe,time);
       else if (state.journeyEnemy) journeyEnemy(ctx, state.journeyEnemy, right + struck.foe * 17, front + 24, poses.foe);
-      else if (state.encounter !== 'toad') weapon.foe = person(ctx,right,front+24,1.31,-1,'rival',poses.foe,time,struck.foe);
+      else if (state.encounter !== 'toad') weapon.foe = person(ctx,right,front+24,1.31,-1,'rival',poses.foe,time,struck.foe,gestures.foe);
       ctx.globalAlpha = 1;
     } else if (!['home','fen','ridge','star','marsh','stars'].includes(mode)) {
       person(ctx, 902, front+22, .88, -1, 'rival', 0, time);
@@ -1645,6 +1837,16 @@ export function createScenery(canvas, getFrame) {
     if (battle) {
       if (battle.objective?.lamp != null) skyLantern(ctx, 569, front + 7, 1.25, battle.objective.lamp > 0);
       for (const side of ['you','foe']) {
+        const toxin = battle[side].poison;
+        if (toxin && (!strikes.some(strike => strike.event?.type === 'poisonMark' && strike.side !== side && progress < strike.at))) {
+          ctx.save();
+          ctx.translate(body[side].x, front + 25);
+          for (let i = 0; i < toxin.layers; i++) {
+            const x = 24 * (i - (toxin.layers - 1) * .5);
+            path(ctx, 'M' + x + ' -9q-9 8 0 15q9-7 0-15Z', '#612e58', '#9aca92', 2.8);
+          }
+          ctx.restore();
+        }
         const breaking = strikes.find(strike => strike.wards.some(row => row.type === 'shatter' && row.side === side));
         if (battle[side].shield || (breaking && progress < breaking.at)) {
           mirroredWard(ctx, body[side], side === 'you' ? -1 : 1);
@@ -1691,6 +1893,15 @@ export function createScenery(canvas, getFrame) {
             (hit?.effect === 'split' ? Math.sin(chase * Math.PI) * 53 : 0);
           unitPositions[unit.id]={x,y};
           ctx.globalAlpha = unit.hp > 0 || !dealt ? 1 : 1 - clamp((progress - dealt.at) * 3);
+          if ((perch || attack) && !reducedMotion.matches && (perch || phase < CONTACT)) {
+            ctx.save();
+            ctx.globalAlpha = Math.max(chase, perch) * .88;
+            const arc = index % 2 ? 27 : -28;
+            path(ctx, 'M' + (x - direction * (45 + index * 8)) + ' ' + (y + arc) + 'Q' +
+              (x - direction * 12) + ' ' + (y + arc * .8) + ' ' + x + ' ' + y, null, '#a7692e', 6);
+            strokeArc(ctx, x - direction * 16, y + arc * .22, 21, 11, .28, 4.6, '#f1cb73', 3.3);
+            ctx.restore();
+          }
           bee(ctx,x,y,time,index);
           ctx.globalAlpha=1;
         });
@@ -1740,7 +1951,15 @@ export function createScenery(canvas, getFrame) {
       for (const event of state.score?.support ?? []) {
         const facing = event.side === 'you' ? 1 : -1;
         const fromX = body[event.side]?.x ?? left;
-        castEffect(ctx, event, supportProgress, fromX, body[otherSide(event.side)].x, front + 23, unitPositions);
+        if (event.type === 'sigil' && event.amount === undefined) {
+          talismanArt(ctx, body[event.side], body[otherSide(event.side)], supportProgress, false);
+        } else if (event.type === 'volts') {
+          chargeBraid(ctx, body[event.side], Math.min(supportProgress * .74, .379), facing);
+        } else if (event.type === 'recoilReady' && supportProgress > .1 && supportProgress < .72) {
+          stoneArt(ctx, body[otherSide(event.side)], { x:fromX + facing * 47 }, front + 15, CONTACT + supportProgress * .32, false, true);
+        } else if (!['sigil'].includes(event.type)) {
+          castEffect(ctx, event, supportProgress, fromX, body[otherSide(event.side)].x, front + 23, unitPositions);
+        }
         if (supportProgress > .10 && supportProgress < .46 &&
             ((event.type === 'qi' && event.amount > 0) || event.type === 'dry' || event.type === 'sealed')) {
           ctx.save();
@@ -1772,15 +1991,17 @@ export function createScenery(canvas, getFrame) {
         const side = strike.side;
         const defender = otherSide(side);
         const direction = side === 'you' ? 1 : -1;
-        const target = hit ? targetFor(hit) : body[strike.wards.length ? defender : side];
+        const target = hit ? targetFor(hit) : body[strike.wards.length || strike.event?.type === 'poisonMark' ? defender : side];
         const from = (hit?.from != null ? unitPositions[hit.from] : weapon[side]) ?? body[side];
         const wall = { x:target.x - direction * 63, y:target.y + 3 };
         const touch = strike.wards.length ? wall : target;
-        const effect = hit?.effect;
+        const effect = hit?.effect ?? strike.event?.type;
         const type = strike.assist?.treasureId;
         const blade = effect === 'sword' || effect === 'needle' || ['swordKnot','swordShard','inkTwin'].includes(type);
         const thunder = ['lightning','skyBolt'].includes(effect) || type === 'swarmBell' || type === 'hawk';
         if (phase < 1) {
+          const interceptor = hit?.intercept && battle[defender].units.find(unit => unit.id === hit.target)?.kind === 'stone';
+          if (interceptor) stoneArt(ctx, body[side], touch, front + 14, phase, false, true);
           if (['echo','union','mandate','field','imprint','lineage'].includes(strike.assist?.power)) {
             castEffect(ctx, strike.assist, phase, body[side].x, target.x, target.y + 91, unitPositions);
           }
@@ -1789,7 +2010,41 @@ export function createScenery(canvas, getFrame) {
             const origin = follows && strike.index > 0 ? { x:touch.x - direction * 137, y:touch.y + 21 } : from;
             bladeTravel(ctx, origin, touch, phase, hit.folded, effect === 'needle', follows);
           } else if (thunder) {
+            if (effect !== 'skyBolt') chargeBraid(ctx, body[side], phase, direction);
             lightningContact(ctx, body[side], touch, phase);
+          } else if (effect === 'sigil') {
+            talismanArt(ctx, body[side], touch, phase, true);
+          } else if (effect === 'recoil') {
+            recoilArt(ctx, body[side], touch, phase);
+          } else if (['poisonMark', 'poisonTick', 'poisonBloom', 'poisonBurst', 'thorn', 'cleanse'].includes(effect)) {
+            venomArt(ctx, body[side], touch, phase, effect, strike.milestone?.layers ?? strike.event?.layers ?? 2);
+          } else if (['stone', 'quake', 'hammer'].includes(effect)) {
+            if (!interceptor) stoneArt(ctx, body[side], touch, front + 22, phase, effect === 'quake', false);
+            if (effect === 'stone' && phase < CONTACT) {
+              const t = phase / CONTACT;
+              ctx.save();
+              ctx.globalAlpha = t * .88;
+              for (let i = 0; i < 3; i++) {
+                const x = mix(from.x, touch.x, Math.max(0, t - i * .13));
+                const y = mix(from.y, touch.y + 64, t) - Math.sin(t * Math.PI) * (41 + i * 13);
+                ctx.save(); ctx.translate(x, y); ctx.rotate(t * 2 - i);
+                path(ctx, 'M-17 5-9-12 11-9 18 4 9 15Z', '#687d63', '#d7bd89', 3.3);
+                ctx.restore();
+              }
+              ctx.restore();
+            }
+          } else if (['bee', 'split'].includes(effect)) {
+            if (phase >= CONTACT && impact(phase)) {
+              ctx.save();
+              ctx.globalAlpha = impact(phase);
+              for (const row of strike.hits) {
+                const point = unitPositions[row.from] ?? touch;
+                path(ctx, 'M' + (point.x - 11) + ' ' + (point.y + 7) + 'l20-13-5 22Z', '#f2c25d', '#a47138', 2);
+                strokeArc(ctx, point.x, point.y, 22, 16, .4, 4.9, '#d99a42', 4.8);
+                strokeArc(ctx, point.x, point.y, 18, 14, .4, 4.9, '#f3e0a3', 2.2);
+              }
+              ctx.restore();
+            }
           } else if (effect === 'pet' && type === 'fox') {
             if (phase >= CONTACT && impact(phase)) {
               ctx.save(); ctx.translate(touch.x, touch.y); ctx.scale(direction, 1);
@@ -1803,7 +2058,9 @@ export function createScenery(canvas, getFrame) {
           }
 
           if (strike.wards.length) {
-            mirrorContact(ctx, wall, phase, direction, strike.wards.some(row => row.type === 'shatter'));
+            const braced = strike.wards.some(row => row.type === 'block' && row.text.startsWith('回澜盾'));
+            if (braced) stoneArt(ctx, body[side], wall, front + 14, phase, false, true);
+            else mirrorContact(ctx, wall, phase, direction, strike.wards.some(row => row.type === 'shatter'));
           }
           if (strike.amount && phase >= CONTACT && (blade || thunder || type === 'fox')) {
             if (!reducedMotion.matches) {
