@@ -777,3 +777,20 @@ button.party-unit:hover, .party-unit[data-acting] { background:var(--tonal); }
   .party-figure canvas { width:115px; }
 }
 .party-outcome { font-size:13px; color:var(--red) !important; }
+
+.first-action { margin-block: 4px 10px; }
+.first-action p { margin-block: 0 9px; color: var(--muted); }
+.lesson-advance { margin-block: 7px 10px; }
+.formation-details { margin-block: 8px; color: var(--muted); }
+.formation-details > summary { cursor: pointer; color: var(--jade); padding-block: 5px; }
+.party-setup-options[open] { display: grid; gap: 7px; }
+@media (max-width: 760px) {
+  #game[data-guided][data-view="world"] .stage { min-height: 194px; }
+  #game[data-guided][data-view="prep"] .stage { min-height: 181px; }
+  #game[data-guided][data-view="result"] .stage { min-height: 248px; }
+  #game[data-guided]:is([data-view="prep"], [data-view="result"]) .side > .section-type { margin-bottom: 0; }
+}
+@media (max-width: 640px) {
+  #game[data-view="party"] .game-grid:has([data-party-guided]) .stage { min-height: 298px; }
+  #game[data-view="party"] .game-grid:has([data-party-guided] [data-action="party-start"]) .stage { min-height: 282px; }
+}

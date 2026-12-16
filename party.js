@@ -84,6 +84,7 @@ export function restoreParty(current) {
   const fork = ['kiln','marsh'].includes(old?.fork) && wins[old.fork] ? old.fork : wins.kiln ? 'kiln' : wins.marsh ? 'marsh' : null;
   const bond = Array.isArray(old?.bond) ? unique(old.bond.filter(id => has(COMPANIONS,id))) : [];
   const record = { wins, clears, gateMates, bond, fork, wishes:Array.isArray(old?.wishes) ? unique(old.wishes.filter(id=>has(COMPANIONS,id))) : [], plan:blankPlan(), active:null };
+  if (old?.guidance === false) record.guidance = false;
   record.plan = tidyPartyPlan(old?.plan, record, current);
   for (const key of ['active','last']) {
     const saved = old?.[key];
@@ -99,6 +100,20 @@ export const newPartyTrial = () => ({
   record:{ wins:{}, clears:{}, gateMates:[], bond:[], wishes:[], fork:null },
   plan:{ ...blankPlan(), arena:'kiln', focus:'spark', kit:'tide' },
 });
+
+const FIRST_PARTY_PLANS = {
+  ferry: { kit:'sword', focus:'bell', mates:['alu'], cue:'点名蟾童先止毒，阿芦会替你挡刀。' },
+  bank: { kit:'sword', focus:'medic', mates:['xu'], cue:'带许照水先打采露师，让她来不及替人回血。' },
+  kiln: { kit:'sword', focus:'spark', mates:['xu','he'], cue:'点名引电徒，贺听雷与许照水接力，先拆重槌的帮手。' },
+  marsh: { kit:'sword', focus:'needle', mates:['alu','lu'], cue:'先打穿芦人，阿芦护队，陆蒲洗去毒火。' },
+};
+
+export function firstPartyPlan(arena, record, current) {
+  const setup = FIRST_PARTY_PLANS[arena];
+  if (!setup || !partyRoutes(record).includes(arena)) return null;
+  const { cue, ...plan } = setup;
+  return { cue, plan:tidyPartyPlan({ ...plan, arena }, record, current) };
+}
 export const partyEnemies = plan => plan.custom ?? PARTY_ARENAS[plan.arena].units;
 export const partySize = (record, plan, trial) => trial ? partyEnemies(plan).length : record.wins.bank && !['ferry','bank'].includes(plan.arena) ? 3 : 2;
 

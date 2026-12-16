@@ -1,7 +1,7 @@
 import {
   AFFIXES, ARENAS, CHOICES, CURRENT_BATTLE_RULES, GOODS, ITEMS, LINKS, MILESTONES, PATHS, QUALITY, RELICS, STUDIES, TRIALS, TRIAL_PRESETS,
   advanceOpening, advanceTime, age, arenaFor, arrange, attune, battleMoment, battleReview, battleSlot, battleSummary, boardCells, boardError, breakthrough, buyRelic, canAttune, canBattle, castCost,
-  conclude, exchangeMedicine, growthText, isOpening, makeChoice, newCampaign, newOpening, newTrial, nextYear, pendingChoice, playerTurnOutcomes, predict, presetsFor, recoveryAt,
+  conclude, exchangeMedicine, firstFormation, growthText, isOpening, makeChoice, newCampaign, newOpening, newTrial, nextYear, pendingChoice, playerTurnOutcomes, predict, presetsFor, recoveryAt,
   encounterNow, growthAvailable, growthRecap, newGrowthWalk, pathStudy, previewRefine, refineRelic, relicGrowth, resolveEncounter,
   replayBattle, restoreBattleGrowth, restoreGrowth, runSelfTests, selectStudy, settleBattle, startBattle, stepBattle, travel,
   applyJourneyPreset, continueJourney, journeyPresets, journeyStep, JOURNEY_ROUTES, LATE_ARENAS, learnNewPath, MAX_MONTHS,
@@ -17,12 +17,12 @@ import {
   restoreBattleTreasure, restoreTreasure, trainPet, treasureAvailable, treasureCost, treasureSlots,
   POISON_ARENAS, SCHOOL_DUELS, SCHOOL_PRESETS, newSchoolTrial, claimPoisonKit, battleStatus,
   ELEMENT_DUELS, ELEMENT_PRESETS, ELEMENT_EVENTS, claimElementKit, grantPartyReward,
-} from './logic.js?v=party-1';
-import { cacheArt, createScenery, encounterArt, treasureArt } from './art.js?v=party-1';
+} from './logic.js?v=guide-1';
+import { cacheArt, createScenery, encounterArt, treasureArt } from './art.js?v=guide-1';
 import { createSound } from './audio.js';
 import { CONTACT, healthAt, scoreBeat } from './playback.js';
-import { partyAvailable, restoreParty } from './party.js?v=party-1';
-import { createPartyUI } from './party-ui.js?v=party-1';
+import { partyAvailable, restoreParty } from './party.js?v=guide-1';
+import { createPartyUI } from './party-ui.js?v=guide-1';
 
 const $ = selector => document.querySelector(selector);
 const root = $('#game');
@@ -43,6 +43,7 @@ let growthWalk = null;
 let saved = null;
 let trial = null;
 let partyTrial = false;
+let partyLearn = false;
 let partyReturn = null;
 const partyUI = createPartyUI({
   stage,side,dock,button:actionButton,sound,announce,persist:store,
@@ -51,6 +52,10 @@ const partyUI = createPartyUI({
 const loadout = () => trial?.loadout ?? campaign;
 const openingTrial = () => trial?.kind === 'opening';
 const earlyBattle = () => isOpening(encounter) && loadout().progression;
+const guidance = () => !trial && !growthWalk && campaign.progression && campaign.guidance !== false;
+const firstBattleGuide = () => guidance() && !practice && !localPlayback && firstFormation(campaign, encounter);
+const sameBoard = (left, right) => left.every((item, index) => item === right[index]);
+const earlyWorldGuide = () => guidance() && tab === 'story' && !campaign.journey && !campaign.conclusion && !campaign.done.rival;
 const arenaNow = () => arenaFor(encounter, loadout());
 const frontierTrial = () => trial?.kind === 'frontier';
 const schoolTrial = () => trial?.kind === 'schools';
@@ -258,7 +263,7 @@ function topbar() {
   $('#audio-mark').innerHTML = icon(sound.muted() ? 'mute' : 'sound');
   $('#audio-label').textContent = sound.muted() ? '静音' : '声音';
   $('#menu-mark').innerHTML = icon('menu');
-  $('#world-guide').hidden = view !== 'world';
+  $('#world-guide').hidden = view !== 'world' || earlyWorldGuide();
   $('#world-trial').hidden = trial || !['world', 'prep', 'result'].includes(view);
   const active = loadout();
   const rank = active.journey?.rank;
@@ -282,7 +287,8 @@ function drawTitle() {
     '<p>十六岁，你从江里捞起一只蜂箱。<br>六十年后，等潮水送你去找师父。</p><div class="actions-row">' +
     (saved ? actionButton('continue', '继续修行', { kind: 'primary', arrow: true }) + actionButton('new-prompt', '重开一生') :
       actionButton('new', '入山修行', { kind: 'primary', arrow: true })) +
-    actionButton('party-trial', '结伴斗法') + '</div><details class="opening-extras"><summary>更多试玩与入门</summary><div class="actions-row">' +
+    actionButton('party-learn', '结伴入门') + '</div><details class="opening-extras"><summary>更多试玩与入门</summary><div class="actions-row">' +
+    actionButton('party-trial', '结伴自由试阵') +
     actionButton('frontier-trial', '快试后续篇') + actionButton('treasure-trial', '开箱试宠') + actionButton('school-trial', '流派试招') +
     actionButton('journey-trial', '快试金丹 / 元婴') + actionButton('opening-trial', '渡口试练') + actionButton('trial', '试剑台') +
     actionButton('growth-walk', '雁回游历') + actionButton('guide', icon('book') + '斗法入门') + '</div></details></div><div class="opening-mark">潮往山中　｜　故人待渡</div>';
@@ -298,7 +304,7 @@ function drawStage(label, subtitle, caption, cue = '') {
 function worldGoal() {
   if (!campaign.done.lesson) return {
     overline: '十六岁　·　第一桩旧事', title: '江上捞箱',
-    story: '渡口的雾还没散，阿芦已经拽住了半沉的木箱。箱盖是师父的字。许照水在船桩前等你，说先试一剑。给剑留一格吐纳，下周便还能出手。',
+    story: guidance() ? '许照水在渡口等你。先看一格出剑、一格回气。' : '渡口的雾还没散，阿芦已经拽住了半沉的木箱。箱盖是师父的字。许照水在船桩前等你，说先试一剑。给剑留一格吐纳，下周便还能出手。',
     action: actionButton('prep', '布阵试手', { id: 'lesson', kind: 'primary', arrow: true }),
   };
   if (campaign.progression && !campaign.done.guard) return {
@@ -308,10 +314,15 @@ function worldGoal() {
   };
   if (campaign.progression && campaign.board.length === 4 && campaign.choice.essence && !campaign.done.toad) return {
     overline: '第四格 · 飞剑与蜂群', title: '药谷守苗',
-    story: '剑走直路，蜂能留场。石蟾先扑随从，扑不到才吞苗。用实战挑一套顺手的阵，守成便可开第五、六格。',
+    story: guidance() ? '带蜂去药谷，它们会替你拦下石蟾，护住两株苗。' : '剑走直路，蜂能留场。石蟾先扑随从，扑不到才吞苗。用实战挑一套顺手的阵，守成便可开第五、六格。',
     action: actionButton('prep', '去守药苗', { id: 'toad', kind: 'primary', arrow: true }) +
-      (campaign.journey ? actionButton('tab', '去洞府补修为', { id: 'home', kind: 'quiet' }) :
+      (guidance() ? '' : campaign.journey ? actionButton('tab', '去洞府补修为', { id: 'home', kind: 'quiet' }) :
         actionButton('retreat', '先去修行', { id: 'next', kind: 'quiet' })),
+  };
+  if (earlyWorldGuide() && age(campaign) >= 36 && age(campaign) < 46 && canBattle(campaign, 'kiln') && !campaign.done.kiln) return {
+    overline: '药谷 · 废窑旧约', title: '石傀初阵', story: '先让石傀替你挡废窑的重刀，再放灵蜂。胜后能取一道蓄雷阵旗。',
+    action: actionButton('prep', '去废窑试石傀', { id:'kiln', kind:'primary', arrow:true }) +
+      actionButton('retreat', '先去修行', { id:'next', kind:'quiet' }),
   };
   const step = journeyStep(campaign);
   if (step && campaign.foundation) {
@@ -504,13 +515,16 @@ function worldSide() {
     const event = CHOICES[pending];
     let choices = event.options;
     if (pending === 'market' && age(campaign) > 30) choices = choices.filter(entry => entry.id !== 'bid');
-    return '<div class="section-type">旧约与取舍</div><h2>' + event.name + '</h2><p class="verse">' + event.text + '</p>' +
-      '<div class="choice-list">' + choices.map(entry => option('choice', pending + '.' + entry.id, entry.name, entry.text, entry.id === 'bid' && campaign.stones < 5)).join('') + '</div>' +
+    const essenceGuide = earlyWorldGuide() && pending === 'essence';
+    const essenceNotes = { drink:'立得十二修为。', feed:'温养蜂后，日后能多一只灵蜂。', gift:'结下舟契，往后采药多得灵石。' };
+    return '<div class="section-type">旧约与取舍</div><h2>' + (essenceGuide ? '一瓶灵髓' : event.name) + '</h2><p class="verse">' +
+      (essenceGuide ? '按喜好选，三种选法都能守苗。' : event.text) + '</p>' +
+      '<div class="choice-list">' + choices.map(entry => option('choice', pending + '.' + entry.id, entry.name, essenceGuide ? essenceNotes[entry.id] : entry.text, entry.id === 'bid' && campaign.stones < 5)).join('') + '</div>' +
       (pending === 'market' && age(campaign) > 30 ? '<div class="site-notice">小会已散，陆蒲仍在渡口接活。</div>' : '') +
       '<div class="site-notice">' + (pending === 'essence' ? '这一生只选一次。' : '后续取舍会写入年谱。') + '</div>';
   }
   const goal = worldGoal();
-  const headlines = campaign.timeline.slice(0, 3);
+  const headlines = earlyWorldGuide() ? [] : campaign.timeline.slice(0, 3);
   return '<div class="section-type">' + goal.overline + '</div><h2>' + goal.title + '</h2><p class="verse">' + goal.story +
     '</p>' + (headlines.length ? '<ul class="timeline">' + headlines.map(row => '<li><time>' + row.age + '岁</time>' + escapeText(row.text) + '</li>').join('') + '</ul>' : '') +
     '<div class="side-footer">' + goal.action + '</div>';
@@ -1255,6 +1269,10 @@ function tacticForecast(forecast) {
 
 function drawPrep() {
   const formation = loadout();
+  const help = firstBattleGuide();
+  const suggested = help && sameBoard(formation.board, help.board);
+  const detailsOpen = side.querySelector('.formation-details')?.open;
+  root.toggleAttribute('data-guided', Boolean(help));
   const forecast = predict(formation, encounter);
   const count = formation.board.length;
   const advanced = trial?.kind === 'advanced';
@@ -1291,12 +1309,16 @@ function drawPrep() {
   const presetList = controls ? '<div class="trial-presets" role="group" aria-label="推荐阵型">' + controls + '</div>' + contrast : '';
   const mount = treasureEntry(formation);
   const submit = '<div class="side-footer">' +
-    actionButton('start', schoolTrial() ? '开阵试招' : advanced ? '开阵试剑' : earlyBattle() ? '开始试手' : practice ? '开始推演' : '开阵斗法', { kind:'primary', arrow:true }) +
+    actionButton('start', schoolTrial() ? '开阵试招' : advanced ? '开阵试剑' : earlyBattle() ? '开始试手' : practice ? '开始推演' : '开阵斗法', { kind:help ? 'quiet' : 'primary', arrow:!help }) +
     actionButton(treasureTrial() ? 'treasure-back' : sandbox ? 'frontier-back' : 'return', encounter === 'treasureDuel' ? '返回宝舍' : skyBattle() ? '返回行程' : sandbox ? '返回后续试玩' :
       journeyDemo ? '退出境界试玩' : schoolTrial() ? '退出流派试招' : trial ? '离开试剑台' : '返回', { kind:'quiet' }) + '</div>';
-  side.innerHTML = '<div class="section-type">' + (schoolTrial() ? '流派试招 · 不写年谱' : journeyDemo || sandbox ? '境界试玩 · 不写入年谱' : trial ? '试剑台 · 独立器囊' : (practice ? '无耗推演' : '斗法预备')) + ' · ' + arena.name + '</div>' +
-    (schoolTrial() ? schoolOpponents() : journeyDemo ? journeyTrials() : advanced ? trialOpponents() : '') +
-    '<div class="prep-heading"><h2>' + chars[count - 1] + '格周天</h2>' + actionButton('guide', icon('book') + '斗法入门') + '</div>' +
+  const heading = '<div class="section-type">' + (schoolTrial() ? '流派试招 · 不写年谱' : journeyDemo || sandbox ? '境界试玩 · 不写入年谱' : trial ? '试剑台 · 独立器囊' : (practice ? '无耗推演' : '斗法预备')) + ' · ' + arena.name + '</div>';
+  const highlighted = help ? '<div class="first-action"><h2>' + arena.name + '</h2><p>' + help.cue +
+    '</p><div class="actions-row">' + (suggested ?
+      actionButton('start', ({ lesson:'看剑与回气', guard:'开阵接竹哨', toad:'开阵守两株苗', kiln:'开阵试石傀', crane:'开阵夺芝', rival:'开阵赴旧约' })[encounter], { kind:'primary', arrow:true }) :
+      actionButton('guided-formation', help.label, { kind:'primary', arrow:true }) +
+      actionButton('start', '用当前阵开打', { kind:'quiet' })) + '</div></div>' : '';
+  const secondary = '<div class="prep-heading"><h2>' + chars[count - 1] + '格周天</h2>' + actionButton('guide', icon('book') + '斗法入门') + '</div>' +
     (growthFrom === null ? '' : '<p class="meridian-cue">' + growthText(count) + '</p>') +
     (intro ? '<p class="prep-intro">' + intro + '</p>' : '') +
     (encounter === 'toad' ? '<p class="prep-intro">第三、六息先扑在场灵蜂。无蜂时，已上场的石傀可拦截。</p>' : '') +
@@ -1307,7 +1329,7 @@ function drawPrep() {
       (enemyForecast ? '<p class="power-forecast">按当前摆法，首周预计：' + enemyForecast + '</p>' : '') + '</details>') +
     recommendation + (skyBattle() && presetList ? '<details class="prep-intel sky-schools"' +
       (schoolsOpen ? ' open' : '') + '><summary>更多流派阵型</summary>' + presetList + '</details>' : presetList) +
-    wheel(formation, forecast) + tacticForecast(forecast) + (count >= 4 ? formationLinks(formation) : '') +
+    (help ? '' : wheel(formation, forecast)) + tacticForecast(forecast) + (count >= 4 ? formationLinks(formation) : '') +
     '<div class="prep-note"><span class="' + (warning ? 'warning' : '') + '">' +
     (warning || (selectingSky ? '点周天格，定下' + (selectingSky === 'union' ? '合体' : '道力发动') + '的时机。' : selectingSpirit ? '点空格或法器格移印，再点原格可撤。' : typeof selected === 'number' ? '点另一格换位，也可取下。' :
       selected ? '点一个格位摆放。' : count > 2 ? '起手 ' + startQi + ' 气 · 上限 4 气' : '点青竹剑，再点空格可换先后。')) + '</span>' +
@@ -1318,7 +1340,10 @@ function drawPrep() {
       (formation.spiritSlot == null ? '' : actionButton('spirit-clear', '撤印', { kind: 'quiet' })) + '</div>' : '') +
     (activeLineage(formation) ? '<p class="site-notice">' + lineageLabel(activeLineage(formation)) + '</p>' : '') +
     (skyBattle() ? submit : '') + mount + treasureComparison(formation) +
-    (realmTools(formation, forecast) || powerForecast(forecast)) + (skyBattle() ? '' : submit);
+    (realmTools(formation, forecast) || powerForecast(forecast)) + (skyBattle() || help ? '' : submit);
+  side.innerHTML = heading + (schoolTrial() ? schoolOpponents() : journeyDemo ? journeyTrials() : advanced ? trialOpponents() : '') +
+    (help ? highlighted + wheel(formation, forecast) + '<details class="formation-details"' + (detailsOpen ? ' open' : '') +
+      '><summary>换阵与敌情</summary>' + secondary + '</details>' + actionButton('return', '返回行程', { kind:'quiet' }) : secondary);
   growthFrom = null;
   const owned = (count === 2 ? ['twig'] : count === 3 ? ['twig', 'mirror'] : RELICS).filter(id => formation.inventory[id]);
   const filtered = owned.filter(id => !relicFilter || (relicFilter === 'equipped' ? formation.board.includes(id) : ITEMS[id].kind === relicFilter));
@@ -1531,6 +1556,8 @@ function drawBattle() {
   const arena = arenaNow();
   const rows = recentReport();
   const ended = view === 'result';
+  const help = firstBattleGuide();
+  const mirrored = battle.events.some(event => event.type === 'block' && event.side === 'you' && event.turn === 3 && event.full);
   const current = !ended && battle.turn ? battleSlot(battle) : -1;
   const outcomes = ended ? [] : playerTurnOutcomes(battle);
   const currentEvents = ended ? [] : beatEvents;
@@ -1540,7 +1567,10 @@ function drawBattle() {
   const powers = currentEvents.filter(event => event.side === 'you' && ['realm', 'sigil', 'volts', 'terrain', 'omen'].includes(event.type));
   for (const event of powers) if (!event.missed && event.slot != null) linkedSlots.add(event.slot);
   const promotion = !battle.practice && battle.phase === 'win' && promotionNames[encounter];
-  const resultTitle = promotion || (battle.phase === 'win' ? '得胜' : battle.phase === 'draw' ? '两败而止' : '惜败');
+  const learned = encounter === 'lesson' ? '学会一剑一息' : encounter === 'guard' && mirrored ? '镜光挡下竹哨' :
+    encounter === 'toad' ? '守住' + battle.crop + '株药苗' : '';
+  const resultTitle = promotion || (battle.phase === 'win' ? help && (learned || (encounter === 'guard' ? '试手已毕' : '得胜')) || '得胜' :
+    battle.phase === 'draw' ? help ? '且再试一招' : '两败而止' : help && encounter === 'toad' ? '药苗被石蟾吃了' : '惜败');
   const alert = ended ? '' : upcomingThreat();
   const omen = currentEvents.find(event => event.type === 'omen');
   const assist = powers.find(event => event.power === 'pet') ?? powers.find(event => event.power === 'trinket');
@@ -1608,28 +1638,35 @@ function drawBattle() {
     const recap = battleReview(battle, trial?.kind === 'replay' || localPlayback ? null : loadout());
     const canAdvance = !localPlayback && earlyBattle() && !battle.practice && !loadout().done[encounter];
     const openingReturn = encounter === 'lesson' ? '开第三格，试护身镜' : '开第四格，继续修行';
+    const nextOpening = kind => actionButton('opening-next', openingTrial() && encounter === 'guard' ? '完成渡口试练' : openingReturn,
+      { kind, arrow:kind === 'primary' });
+    const tryHelp = help && (battle.phase !== 'win' || encounter === 'guard' && !mirrored);
+    const primary = help ? '<div class="actions-row lesson-advance">' + (tryHelp ?
+      actionButton('guided-formation', help.label + '再试', { kind:'primary', arrow:true }) + (canAdvance ? nextOpening('quiet') : '') :
+      canAdvance ? nextOpening('primary') : actionButton('return', '继续行程', { kind:'primary', arrow:true })) + '</div>' : '';
     const completedSky = !battle.practice && battle.phase === 'win' && skyBattle();
     const canRetry = trial?.kind !== 'replay' && !localPlayback && !completedSky;
     const slot = recap.slot;
     const riftFailed = frontierBattle() && !battle.practice && battle.phase !== 'win';
     const retryText = riftFailed ? '无耗复盘。返回秘境可重开一条新路线。' : battle.phase === 'loss' && slot >= 0 ? '定位上局第' + chars[slot] + '格。' : '保留当前摆法。';
+    const extras = compareAttempts() + elementLog + growthLog + treasureLog + powerLog;
     side.innerHTML = '<div class="section-type">战后复盘 · ' + arena.name + '</div><h2>' + resultTitle + '</h2><p class="verse">' +
       escapeText(recap.text) + '</p>' + (recap.advice ? '<p class="recap-advice">' + escapeText(recap.advice) + '</p>' : '') +
-      compareAttempts() + elementLog + growthLog + treasureLog + powerLog +
-      (canAdvance ? '<div class="result-notice">此处可立即换位重试，或继续开脉。</div>' :
+      primary + (help ? '' : extras) +
+      (canAdvance ? help ? '' : '<div class="result-notice">此处可立即换位重试，或继续开脉。</div>' :
         '<div class="result-notice">' + (frontierTrial() && resultReward ? escapeText(resultReward) : trial ? '此局独立结算' : battle.practice ? '推演记录 · 无资源消耗' : escapeText(resultReward)) + '</div>') +
-      '<div class="action-list">' +
+      (help ? '<details class="formation-details"><summary>换阵与回放</summary>' + extras : '') + '<div class="action-list">' +
       (completedSky && ascentRoad() ? option('sky-ending', ascentRoad(), '观看飞升结局', '回望渡口与所携传承。') : '') +
       (canRetry ? option('retry', 'same', riftFailed ? '换阵推演' : '换阵再试', retryText) : '') +
       (!localPlayback && recap.turn > 0 ? option('replay-moment', recap.turn, '重看' + beatName(recap.turn), '回看本局转折。') : '') +
       (!localPlayback ? option('replay', 'same', '回放这一局', '用开场的阵型重演。') : '') +
-      '</div>' + (schoolTrial() && !localPlayback ? schoolOpponents() : trial?.kind === 'journey' ? journeyTrials() : trial?.kind === 'advanced' ? trialOpponents() : '') + '<div class="side-footer">' +
-      (canAdvance ? actionButton('opening-next', openingTrial() && encounter === 'guard' ? '完成渡口试练' : openingReturn,
-        { kind: 'primary', arrow: true }) : '') +
+      '</div>' + (help ? '</details>' : '') + (schoolTrial() && !localPlayback ? schoolOpponents() : trial?.kind === 'journey' ? journeyTrials() : trial?.kind === 'advanced' ? trialOpponents() : '') +
+      (help && !tryHelp && !canAdvance ? '' : '<div class="side-footer">' +
+      (canAdvance && !help ? nextOpening('primary') : '') +
       actionButton(treasureTrial() && !localPlayback ? 'treasure-back' : frontierTrial() && !localPlayback ? 'frontier-back' : 'return',
         treasureTrial() && !localPlayback ? '返回宝舍' : completedSky ? skyNextLabel() : frontierTrial() && !localPlayback ? '返回后续试玩' : localPlayback ? '返回原局复盘' : trial?.kind === 'journey' ? '退出境界试玩' :
         schoolTrial() ? '退出流派试招' : trial ? '离开试剑台' : frontierBattle() ? '返回秘境' : battle.practice ? '回洞府' : canAdvance ? '返回渡口' : '收阵返回',
-        { kind: canAdvance ? 'quiet' : 'primary', arrow: !canAdvance }) + '</div>';
+        { kind: canAdvance || help ? 'quiet' : 'primary', arrow: !canAdvance && !help }) + '</div>');
   } else {
     const label = localPlayback?.turn ? '关键一息' : localPlayback || trial?.kind === 'replay' ? '原局回放' :
       schoolTrial() ? '流派试招' : trial ? '试剑台' : practice ? '洞府推演' : '周天运转';
@@ -1639,7 +1676,7 @@ function drawBattle() {
         actionButton('replay-moment', '再看一次', { id:localPlayback.turn }) : actionButton('pause', paused ? '继续' : '暂停', { pressed: paused })) +
       [1,2,4].map(value => actionButton('speed', value + '×', { id:value,kind:'tag-button',pressed:speed===value })).join('') +
       (localPlayback ? actionButton('return', '返回原局复盘', { kind: 'quiet' }) : '') + '</div>' +
-      '<p class="battle-intent">' + escapeText(intentCue || alert || (battle.crop == null ? '依次运转周天格位' : '守至第八息末，或击倒石蟾')) + '</p>' +
+      '<p class="battle-intent">' + escapeText(intentCue || alert || (help && !battle.turn ? help.cue : battle.crop == null ? '依次运转周天格位' : '守至第八息末，或击倒石蟾')) + '</p>' +
       (rows.length ? feed(rows) : '<p class="verse">两息之间，阵中自有动静。</p>');
   }
   drawGauges(performance.now());
@@ -1654,6 +1691,7 @@ function drawBattle() {
 
 function draw() {
   root.dataset.view = view;
+  root.toggleAttribute('data-guided', Boolean(view === 'world' ? earlyWorldGuide() : ['prep', 'battle', 'result'].includes(view) && firstBattleGuide()));
   root.toggleAttribute('data-frontier', view === 'world' && (tab === 'rift' || tab === 'sect' || frontierTrial()));
   root.toggleAttribute('data-late', Boolean((view === 'prep' || view === 'battle' || view === 'result') && (LATE_ARENAS[encounter] || frontierBattle())));
   topbar();
@@ -1773,7 +1811,7 @@ function retreatDialog(id) {
 function menuDialog() {
   if (view === 'party') {
     partyUI.setPaused(true);
-    openDialog('结伴斗法', '<p>' + (partyTrial ? '自由试阵不写入年谱。' : '斗法进度会随年谱保存。') + '</p>',
+    openDialog('结伴斗法', '<p>' + (partyTrial ? '这趟渡口练阵不写入年谱。' : '斗法进度会随年谱保存。') + '</p>',
       actionButton('party-exit','返回') + actionButton('close','收起',{kind:'primary'}));
     return;
   }
@@ -1795,6 +1833,8 @@ function menuDialog() {
     '<p>' + (canStore ? '进度会保存在当前浏览器。换设备可以导出和载入年谱。' : '浏览器限制本机存储，建议导出年谱留存。') + '</p>' +
     '<input id="save-import" type="file" accept=".json,application/json" hidden>',
     (view === 'battle' ? '' : actionButton('guide', icon('book') + '斗法入门')) +
+    (['world','prep','result'].includes(view) && campaign.progression ?
+      actionButton('toggle-guidance', guidance() ? '收起引路，沿用自由布阵' : '开启渡口引路') : '') +
     actionButton('export-save', '导出年谱', { disabled: !saved }) + actionButton('import-save', '载入年谱') +
     (view === 'battle' ? '' : actionButton('paste-replay', '粘贴回放')) +
     actionButton('new-prompt', '重开一生') + actionButton('close', '收起', { kind:'primary' }));
@@ -1808,6 +1848,8 @@ function newDialog() {
 
 function beginNew() {
   campaign = newCampaign(lifeSeed());
+  campaign.guidance = true;
+  campaign.guideAuto = true;
   sectPreview = null;
   battle = null;
   encounter = 'lesson';
@@ -1869,16 +1911,18 @@ function partyEntry() {
     actionButton('party-campaign',ledger?.active ? '续战' : '结伴斗法',{kind:'tag-button'}) + '</div>';
 }
 
-function enterParty(independent, url = null) {
+function enterParty(independent, url = null, learn = false) {
   if (!independent && (!partyAvailable(campaign) || growthWalk || trial)) return;
   if (view === 'battle' || view === 'party') return;
   partyReturn = { view,tab };
   partyTrial = independent;
+  partyLearn = learn;
   view = 'party';
   root.dataset.view = view;
   root.removeAttribute('data-frontier');
   root.removeAttribute('data-late');
-  partyUI.enter(independent ? null : campaign,independent ? null : restoreParty(campaign),url);
+  root.removeAttribute('data-guided');
+  partyUI.enter(independent ? null : campaign,independent ? null : restoreParty(campaign),url,learn);
   topbar();
   store();
   scrollTop();
@@ -1888,7 +1932,9 @@ function leaveParty() {
   if (modal.open) modal.close();
   const back = partyReturn ?? { view:'title',tab:'story' };
   const fromTrial = partyTrial;
+  const fromLearn = partyLearn;
   partyTrial = false;
+  partyLearn = false;
   partyReturn = null;
   if (fromTrial) {
     view = back.view;
@@ -1896,7 +1942,7 @@ function leaveParty() {
     draw();
   } else show(back.view,back.tab);
   scrollTop();
-  focusAction(fromTrial ? 'party-trial' : 'party-campaign');
+  focusAction(fromLearn ? 'party-learn' : fromTrial ? 'party-trial' : 'party-campaign');
 }
 
 function scrollTop() {
@@ -1971,6 +2017,11 @@ function openPrep(id, usePractice, comparison = null, slot = null) {
   reviewSlot = slot;
   encounter = id;
   practice = usePractice;
+  warning = '';
+  const help = firstBattleGuide();
+  if (help && campaign.guideAuto && ['toad','kiln','crane','rival'].includes(id) && !campaign.done[id] && !campaign.battleCount[id]) {
+    campaign.board = help.board;
+  }
   selected = null;
   selectingSpirit = false;
   selectingSky = null;
@@ -2199,6 +2250,7 @@ function moveRelic(source, target) {
     announce(result.error);
     return;
   }
+  if (!sameBoard(formation.board, result.board)) formation.guideAuto = false;
   formation.board = result.board;
   selected = null;
   warning = '';
@@ -2233,6 +2285,7 @@ function selectSlot(index) {
   reviewSlot = null;
   if (selectingSpirit) {
     if (!attune(loadout(), index)) return;
+    loadout().guideAuto = false;
     selectingSpirit = false;
     warning = '';
     sound.note(580);
@@ -2274,6 +2327,7 @@ function applyPreset(id) {
     trial?.kind === 'advanced' ? TRIAL_PRESETS : presetsFor(formation, encounter))[id];
   const board = id === 'clear' ? Array(formation.board.length).fill(null) : preset?.board;
   if (!board || boardError(board,formation)) return;
+  if (!sameBoard(formation.board, board)) formation.guideAuto = false;
   formation.board = board.slice();
   if (schoolTrial() && preset) {
     formation.path = preset.path ?? id;
@@ -2364,7 +2418,8 @@ function resolveChoice(id) {
   const error = makeChoice(campaign,event,selection);
   if (error) { announce(error); return; }
   if (before !== campaign.board.length) { growthFrom = before; announce(growthText(campaign.board.length)); }
-  show('world', event === 'essence' ? 'routes' : 'story');
+  show('world', event === 'essence' && !guidance() ? 'routes' : 'story');
+  if (guidance()) scrollTop();
 }
 
 function finishFoundation() {
@@ -2483,6 +2538,7 @@ function showSkyCeremony(id) {
 }
 
 const commands = {
+  'party-learn'() { enterParty(true,null,true); },
   'party-trial'() { enterParty(true); },
   'party-campaign'() { enterParty(false); },
   'school-trial'() { enterSchoolTrial(); },
@@ -2798,16 +2854,31 @@ const commands = {
     const news = advanceOpening(formation, encounter);
     if (!news) return;
     growthFrom = before;
-    announce(news);
+    if (!guidance()) announce(news);
     sound.note(735);
     if (encounter === 'lesson') {
-      formation.board = presetsFor(formation).guard.board;
+      if (!guidance()) formation.board = presetsFor(formation).guard.board;
       battle = null;
       openPrep('guard', false);
     } else goBack();
   },
+  'toggle-guidance'() {
+    campaign.guidance = !guidance();
+    campaign.guideAuto = false;
+    modal.close();
+    draw();
+    store();
+  },
+  'guided-formation'() {
+    const recommendation = firstBattleGuide();
+    if (!recommendation || !['prep','result'].includes(view)) return;
+    campaign.board = recommendation.board;
+    if (view === 'result') openPrep(encounter, false, battleSummary(battle));
+    else { selected = null; warning = ''; drawPrep(); store(); }
+    focusAction('start');
+  },
   spirit() { selectingSpirit = !selectingSpirit; selectingSky = null; selected = null; warning = ''; drawPrep(); focusAction('spirit'); },
-  'spirit-clear'() { attune(loadout(), null); selectingSpirit = false; drawPrep(); store(); focusAction('spirit'); },
+  'spirit-clear'() { attune(loadout(), null); loadout().guideAuto = false; selectingSpirit = false; drawPrep(); store(); focusAction('spirit'); },
   prep(id) { openPrep(id,false); },
   'practice-prep'(id) { openPrep(id,true); },
   slot(id) { selectSlot(Number(id)); },
@@ -2969,7 +3040,8 @@ const art = createScenery($('#landscape'),now => {
 
 try { saved = readSave(localStorage.getItem(saveKey)); } catch { canStore = false; }
 const directTrial = new URL(location.href).searchParams.get('trial');
-if (directTrial === 'party') enterParty(true,new URL(location.href).searchParams);
+if (directTrial === 'learn') enterParty(true,null,true);
+else if (directTrial === 'party') enterParty(true,new URL(location.href).searchParams);
 else if (directTrial === 'ember' || directTrial === 'frost') {
   enterSchoolTrial(directTrial === 'ember' ? 'schoolEmber' : 'schoolFrost');
 } else draw();

@@ -92,7 +92,7 @@ try {
   assert.equal((await main.state()).board.length,2);
   await fight('win');
   await click('opening-next');
-  await click('preset','guard');
+  await click('guided-formation');
   await fight('win');
   await click('opening-next');
   await click('choice','essence.gift');

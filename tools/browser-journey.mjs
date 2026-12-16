@@ -89,6 +89,10 @@ export async function firstVolume(game, { mortal = false, capture = false, archi
   const retreat = async () => { await click('retreat','next'); await click('advance'); };
   const retreatTen = async () => { await click('tab','home'); await click('retreat','120'); await click('advance'); };
   await click('new');
+  if (await game.page.$('#game[data-guided]')) {
+    await click('menu');
+    await click('toggle-guidance');
+  }
   await click('prep','lesson');
   assert.equal((await state()).board.length, 2);
   await fight('win');

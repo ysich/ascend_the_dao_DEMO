@@ -1,10 +1,10 @@
 import {
   COMPANIONS, PARTY_ARENAS, PARTY_KITS, PARTY_MODES, PARTY_RELICS, PARTY_RIVALS, PARTY_VERSION, PARTY_WISHES,
-  claimPartyWin, newPartyTrial, partyBoard, partyCount, partyEnemies, partyEventText, partyIntents,
+  claimPartyWin, firstPartyPlan, newPartyTrial, partyBoard, partyCount, partyEnemies, partyEventText, partyIntents,
   partyRecap, partyRoster, partyRoutes, partySize, partySnapshot, recordPartyWishes, replayParty,
   startParty, stepParty, tidyPartyPlan,
-} from './party.js?v=party-1';
-import { paintPartyActor, paintPartyContact } from './art.js?v=party-1';
+} from './party.js?v=guide-1';
+import { paintPartyActor, paintPartyContact } from './art.js?v=guide-1';
 
 const openingText = '阿芦把篙横过船头。「药谷这一路，两个人能替彼此看住背后。」';
 const rhythms = Object.entries(COMPANIONS);
@@ -17,21 +17,23 @@ const pick = (_control,id,text,current,disabled = false) => '<option value="' + 
 
 export function createPartyUI({ stage, side, dock, button, sound, announce, persist, reward, leave, finished }) {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-  let record, current, trial, draft, fight, before, event, rewardText, wishes, contact, speed, paused, replaying, replayFrom;
+  let record, current, trial, lesson, draft, fight, before, event, rewardText, wishes, contact, speed, paused, replaying, replayFrom;
   let phase = 'prep';
   let formerTime = 0;
   let elapsed = 0;
   let openDetails = [];
   let lastChanged;
 
-  const preview = () => startParty(draft,partySize(record,draft,trial),partySnapshot(null,draft,current));
+  const free = () => trial && !lesson;
+  const tutor = (arena = draft.arena) => !free() && record.guidance !== false && firstPartyPlan(arena,record,current);
+  const preview = () => startParty(draft,partySize(record,draft,free()),partySnapshot(null,draft,current));
   const group = name => fight.units.filter(unit=>unit.team === name);
   const scenario = () => PARTY_ARENAS[draft.arena];
   const write = () => { if (!trial) persist(); };
   const who = id => fight.units.find(unit=>unit.id === id)?.name ?? '';
   const main = (action,label,options) => button('party-' + action,label,options);
   const planUpdate = next => {
-    draft = tidyPartyPlan(next,record,current,trial);
+    draft = tidyPartyPlan(next,record,current,free());
     record.plan = draft;
     write();
     render();
@@ -40,17 +42,22 @@ export function createPartyUI({ stage, side, dock, button, sound, announce, pers
   const detail = (id,body) => '<details class="party-detail" data-party-details="' + id + '"' +
     (openDetails.includes(id) ? ' open' : '') + '><summary>' + deep[id] + '</summary>' + body + '</details>';
 
-  function enter(campaign, data, url = null) {
+  function enter(campaign, data, url = null, learn = false) {
     current = campaign;
     trial = !data;
+    lesson = trial && learn;
     const independent = trial ? newPartyTrial() : null;
     record = data ?? independent.record;
     const shared = url?.get('formation')?.split('.');
-    const selected = [7,8].includes(shared?.length) ? {
+    const selected = free() && [7,8].includes(shared?.length) ? {
       ...independent.plan, arena:shared[0], kit:shared[1], mode:shared[2], focus:shared[3],
       mates:shared[4].split('-'), custom:shared[5] === 'pool' ? shared[6].split('-') : null, board:shared[7]?.split('-').map(id=>id === '0' ? null : id),
-    } : independent?.plan;
-    draft = tidyPartyPlan(selected ?? record.plan,record,current,trial);
+    } : free() ? independent.plan : record.plan;
+    draft = tidyPartyPlan(selected,record,current,free());
+    const untouched = !record.active && !record.last && !record.wins.ferry && draft.arena === 'ferry' &&
+      draft.mode === 'still' && draft.kit === 'tide' && draft.focus === 'bell' && draft.mates[0] === 'alu';
+    if (lesson || untouched && tutor()) draft = tutor().plan;
+    if (!record.active) record.plan = draft;
     phase = 'prep';
     paused = false;
     speed = 1;
@@ -89,7 +96,7 @@ export function createPartyUI({ stage, side, dock, button, sound, announce, pers
     };
     const enemies = state.units.slice(count);
     stage.innerHTML = '<div class="party-stage" data-party-phase="' + phase + '">' +
-      '<header><div><span class="section-type">' + (trial ? '自由试阵 · 不写入年谱' : '雁回渡 · 同舟契') +
+      '<header><div><span class="section-type">' + (lesson ? '结伴入门 · 不写入年谱' : trial ? '自由试阵 · 不写入年谱' : '雁回渡 · 同舟契') +
       '</span><h1>' + (draft.custom ? '自选敌阵' : scenario().name) + '</h1></div><span class="party-clock">' + count + ' 对 ' + count + '</span></header>' +
       '<div class="party-field" data-count="' + count + '"><div class="party-team-title">同舟</div><div class="party-team-title foe">敌阵</div>' +
       state.units.slice(0,count).map((unit,index)=>slot(unit,index)+slot(enemies[index],index)).join('') +
@@ -121,25 +128,35 @@ export function createPartyUI({ stage, side, dock, button, sound, announce, pers
       const enemies = group('foe').filter(unit=>unit.hp > 0);
       const loss = fight.phase !== 'loss' ? '' : count === 0 ? '同舟诸位皆已倒地。' :
         '十二息已尽 · ' + enemies.map(unit=>unit.name + '余' + unit.hp + '血').join('、') + '。';
+      const help = !replaying && tutor();
+      const forward = !help ? '' : fight.phase === 'loss' ?
+        main('recommend','按推荐调整',{kind:'primary',arrow:true}) :
+        next === 'bank' ? main('arena-next','换许照水去回露埠',{id:'bank',kind:'primary',arrow:true}) :
+        next === 'fork' ? main('arena-next','添一席去余烬窑',{id:'kiln',kind:'primary',arrow:true}) +
+          main('arena-next','去洗雾汀',{id:'marsh',kind:'quiet'}) :
+        lesson ? main('exit','带着这套打法回渡口',{kind:'primary',arrow:true}) :
+        next ? main('arena-next','去' + PARTY_ARENAS[next].name,{id:next,kind:'primary',arrow:true}) : '';
       side.innerHTML = '<div class="section-type">战后 · ' + count + '/' + partyCount(fight) + ' 人仍在阵</div><h2>' + (fight.phase === 'win' ? '同舟过阵' : '此阵未过') +
-        '</h2>' + (loss ? '<p class="party-outcome">' + loss + '</p>' : '') + (rewardText ? '<p class="party-earned">' + rewardText + '</p>' : '') +
+        '</h2>' + (help ? '<p class="party-next">' + (recap[0] || recapHint()) + '</p><div class="party-buttons">' + forward + '</div>' : '') +
+        (loss ? '<p class="party-outcome">' + loss + '</p>' : '') + (rewardText ? '<p class="party-earned">' + rewardText + '</p>' : '') +
         (wishes.length ? '<div class="party-earned">' + wishes.map(id=>'<p>同舟心愿 · ' + PARTY_WISHES[id][1] + '</p>').join('') +
           (record.wishes.length === rhythms.length ? '<p>第六枚印记落下，船头又亮了一盏灯。阿芦说，那一盏给还没上船的人。</p>' : '') + '</div>' : '') +
-        '<ol class="party-recap">' + recap.map(row=>'<li>' + row + '</li>').join('') + '</ol><p class="party-next">' + recapHint() + '</p>' +
-        '<div class="party-buttons">' + main('edit','改阵',{kind:'primary'}) + main('replay','原阵回放') +
-        (next && next !== 'fork' ? main('arena-next','去' + PARTY_ARENAS[next].name,{id:next,kind:'tag-button'}) : '') + '</div>' +
-        (next === 'fork' ? '<div class="party-fork"><h3>靠岸歇息</h3><p>领了回露埠的酬谢，第二席已开。两条水路都能回来再走。</p>' +
+        '<ol class="party-recap">' + (help ? recap.slice(1) : recap).map(row=>'<li>' + row + '</li>').join('') + '</ol><p class="party-next">' + recapHint() + '</p>' +
+        '<div class="party-buttons">' + main('edit','改阵',{kind:forward ? 'quiet' : 'primary'}) + main('replay','原阵回放') +
+        (!help && next && next !== 'fork' ? main('arena-next','去' + PARTY_ARENAS[next].name,{id:next,kind:'tag-button'}) : '') + '</div>' +
+        (!help && next === 'fork' ? '<div class="party-fork"><h3>靠岸歇息</h3><p>领了回露埠的酬谢，第二席已开。两条水路都能回来再走。</p>' +
           main('arena-next','余烬窑 · 截重槌，识墨映雪',{id:'kiln'}) +
           main('arena-next','洗雾汀 · 解毒火，识温照灯',{id:'marsh'}) + '</div>' : '');
       return;
     }
-    const count = partySize(record,draft,trial);
-    const arenas = partyRoutes(record,trial);
-    const roster = partyRoster(record,trial,draft.mode);
-    const modes = (trial || record.wins.gate) && !['ferry','bank'].includes(draft.arena);
-    side.innerHTML = '<div class="party-setup"><div class="party-start">' + main('start','开阵',{kind:'primary',arrow:true}) +
-      '<small>点敌人改目标。十二息内击倒全敌，己方至少留一人。</small></div>' +
-      (arenas.length > 1 ? '<label>敌阵<select data-party-setting="arena">' +
+    const count = partySize(record,draft,free());
+    const arenas = partyRoutes(record,free());
+    const roster = partyRoster(record,free(),draft.mode);
+    const modes = (free() || record.wins.gate) && !['ferry','bank'].includes(draft.arena);
+    const help = tutor();
+    const prepared = help && draft.mode === 'still' && draft.focus === help.plan.focus && draft.kit === help.plan.kit &&
+      draft.mates.slice(0,count-1).every((id,i)=>id === help.plan.mates[i]);
+    const settings = (arenas.length > 1 ? '<label>敌阵<select data-party-setting="arena">' +
         arenas.map(id=>pick('arena',id,PARTY_ARENAS[id].name,draft.arena)).join('') + '</select></label>' : '') +
       '<p class="party-note">' + (draft.custom ? '自选阵：点名首个目标，倒地后转攻最弱者。' : scenario().note) + '</p>' +
       (modes ? '<label>阵规<select data-party-setting="mode">' + Object.keys(PARTY_MODES).map(id=>pick('mode',id,PARTY_MODES[id].name,draft.mode)).join('') +
@@ -148,7 +165,15 @@ export function createPartyUI({ stage, side, dock, button, sound, announce, pers
         '<select data-party-setting="mate-' + i + '">' + roster.map(key=>pick('mate',key,COMPANIONS[key].name + ' · ' + COMPANIONS[key].role,id)).join('') +
         '</select></label>').join('') + '</div>' : '<p class="party-note">' + openingText + '</p>') +
       (arenas.length > 1 ? '<label>周天<select data-party-setting="kit">' + Object.keys(PARTY_KITS).map(id=>pick('kit',id,PARTY_KITS[id].name,draft.kit)).join('') +
-        pick('kit','own',trial ? '自摆周天' : '年谱周天',draft.kit) + '</select></label>' : '') + '</div>';
+        (lesson ? '' : pick('kit','own',trial ? '自摆周天' : '年谱周天',draft.kit)) + '</select></label>' : '');
+    side.innerHTML = '<div class="party-setup"><div class="party-start">' + main('start','开阵',{kind:'primary',arrow:true}) +
+      '<small>' + (help ? count + ' 对 ' + count + ' · 一息是一轮，先打点名的敌人。' :
+        '点敌人改目标。十二息内击倒全敌，己方至少留一人。') + '</small></div>' +
+      (help ? '<p class="party-note">' + help.cue + '</p>' +
+        (prepared ? '' : main('recommend','用推荐阵',{kind:'tag-button'})) +
+        '<details class="party-detail party-setup-options" data-party-details="setup"' + (openDetails.includes('setup') ? ' open' : '') +
+        '><summary>自己换人、换阵</summary>' + settings + '</details>' : settings) +
+      (!trial ? main('guidance',record.guidance === false ? '开启结伴引路' : '切回自由布阵',{kind:'quiet'}) : '') + '</div>';
   }
 
   function drawDock() {
@@ -171,14 +196,14 @@ export function createPartyUI({ stage, side, dock, button, sound, announce, pers
       (record.wins.gate ? '<p>照影关已过。暮潮、双鸣、新客可换着打；新客会让初过照影关的道友休阵。</p>' : '') +
       '<ul class="party-ledger">' + Object.entries(record.clears).filter(([,modes])=>modes.length).map(([id,modes])=>
         '<li>' + PARTY_ARENAS[id].name + ' · ' + modes.map(mode=>PARTY_MODES[mode].name).join('、') + '</li>').join('') + '</ul>' : '';
-    const roster = partyRoster(record,trial);
+    const roster = partyRoster(record,free());
     const last = phase === 'prep' && record.last ?
       '<div class="party-buttons">' + main('last-fight','回放上一阵',{kind:'tag-button'}) + '</div>' : '';
     dock.innerHTML = '<div class="dock-panel party-dock"><div class="party-dock-row">' + wheel +
-      main('exit',trial ? '离开试阵' : '回到行程',{kind:'quiet'}) + '</div>' +
+      main('exit',lesson ? '离开入门' : trial ? '离开试阵' : '回到行程',{kind:'quiet'}) + '</div>' +
       (phase === 'playing' ? '' : detail('board','<p>周天逐格走；空格或缺气时回一气。每三息自然回气，上限四。雷印接剑，霜壳接剑或雷，毒可点成火。</p>' +
         (draft.kit === 'own' && !trial ? '<p>沿用年谱法器与格数；聚灵印多带一气，首件已铭印的法器威力 +3。试摆只改结伴用的盘。</p>' : '') + slots)) +
-      (trial && phase === 'prep' ? detail('custom',customControls) : '') +
+      (free() && phase === 'prep' ? detail('custom',customControls) : '') +
       (phase === 'playing' ? '' : detail('lore',ledger + last + '<ul class="party-ledger">' + rhythms.filter(([id])=>roster.includes(id)).map(([id,entry])=>
         '<li><b>' + entry.name + ' · ' + entry.rhythm + '</b><span>' + entry.tip + '</span><small>' +
         (record.wishes.includes(id) ? '已记舟契' : '心愿 · ' + PARTY_WISHES[id][0]) + '</small></li>').join('') + '</ul>')) +
@@ -186,6 +211,7 @@ export function createPartyUI({ stage, side, dock, button, sound, announce, pers
   }
 
   function render() {
+    side.toggleAttribute('data-party-guided', Boolean(tutor()));
     stageMarkup();
     drawPanel();
     drawDock();
@@ -271,10 +297,10 @@ export function createPartyUI({ stage, side, dock, button, sound, announce, pers
   }
 
   function nextRoute() {
-    if (trial || fight.phase !== 'win') return null;
+    if (free() || fight.phase !== 'win') return null;
     if (draft.arena === 'ferry' && !record.wins.bank) return 'bank';
     if (draft.arena === 'bank' && !record.fork) return 'fork';
-    if (['kiln','marsh'].includes(draft.arena) && !record.wins.gate) return 'gate';
+    if (!lesson && ['kiln','marsh'].includes(draft.arena) && !record.wins.gate) return 'gate';
     if (draft.arena === 'gate' && !record.wins.reeds) return 'reeds';
     return null;
   }
@@ -409,7 +435,7 @@ export function createPartyUI({ stage, side, dock, button, sound, announce, pers
   }
 
   function command(action,id) {
-    openDetails = Array.from(dock.querySelectorAll('details[open]'),node=>node.dataset.partyDetails);
+    openDetails = [...side.querySelectorAll('details[open]'), ...dock.querySelectorAll('details[open]')].map(node=>node.dataset.partyDetails);
     switch (action) {
       case 'start': if (phase === 'prep') play(); break;
       case 'replay': if (phase === 'result') play(true); break;
@@ -417,11 +443,27 @@ export function createPartyUI({ stage, side, dock, button, sound, announce, pers
         if (phase === 'prep' && record.last) {
           replayFrom = draft;
           draft = record.last.plan;
-          fight = startParty(draft,partySize(record,draft,trial),record.last.snapshot);
+          fight = startParty(draft,partySize(record,draft,free()),record.last.snapshot);
           play(true);
         }
         break;
       case 'exit': home(); break;
+      case 'guidance':
+        if (trial || phase !== 'prep') break;
+        record.guidance = record.guidance === false;
+        write();
+        render();
+        break;
+      case 'recommend': {
+        const help = tutor();
+        if (!help || !['prep','result'].includes(phase)) break;
+        phase = 'prep';
+        event = null;
+        lastChanged = '[data-action="party-start"]';
+        planUpdate(help.plan);
+        anchor();
+        break;
+      }
       case 'pause': setPaused(!paused); break;
       case 'speed':
         speed = [1,2,4].includes(Number(id)) ? Number(id) : 1;
@@ -439,20 +481,21 @@ export function createPartyUI({ stage, side, dock, button, sound, announce, pers
         phase = 'prep';
         event = null;
         if (replayFrom) { draft = replayFrom; replayFrom = null; }
-        if (id) change('arena',id);
+        if (id && tutor(id)) planUpdate(tutor(id).plan);
+        else if (id) change('arena',id);
         else render();
         anchor();
         break;
       case 'resize': {
-        if (!trial || phase !== 'prep') break;
+        if (!free() || phase !== 'prep') break;
         const enemies = partyEnemies(draft);
         const custom = enemies.length === 3 ? enemies.slice(0,2) : [...enemies,Object.keys(PARTY_RIVALS).find(key=>!enemies.includes(key))];
         planUpdate({ ...draft, custom });
         break;
       }
-      case 'reset-foes': if (trial) planUpdate({ ...draft, custom:null }); break;
+      case 'reset-foes': if (free()) planUpdate({ ...draft, custom:null }); break;
       case 'copy': {
-        if (!trial) break;
+        if (!free()) break;
         // A copied address is plain text. The game never fetches from the share host.
         const url = new URL(['https:','','ysich.github.io','ascend_the_dao_DEMO',''].join('/'));
         url.searchParams.set('trial','party');
@@ -478,7 +521,7 @@ export function createPartyUI({ stage, side, dock, button, sound, announce, pers
   }
 
   return { enter, render, command, setPaused, change(key,value) {
-    openDetails = Array.from(dock.querySelectorAll('details[open]'),node=>node.dataset.partyDetails);
+    openDetails = [...side.querySelectorAll('details[open]'), ...dock.querySelectorAll('details[open]')].map(node=>node.dataset.partyDetails);
     change(key,value);
   }, tick, isPaused:()=>paused, scene:()=>scenario().scene, resumeState:()=>({
     phase:phase === 'playing' && paused ? 'paused' : phase === 'result' ? fight.phase : phase,

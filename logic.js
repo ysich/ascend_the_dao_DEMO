@@ -386,6 +386,29 @@ export function boardError(board, campaign) {
   return '';
 }
 
+const FIRST_FORMATIONS = {
+  lesson: { board: ['twig', null], label: '先出剑，留一格回气',
+    cue: '第一格出剑，第二格回气，转一圈还能再出剑。' },
+  guard: { board: ['twig', null, 'mirror'], label: '第三格摆镜',
+    cue: '竹哨第三息打来，同一格亮镜就挡得住。' },
+  toad: { board: [null, 'hive', null, 'drum'], label: '摆蜂鼓护苗阵',
+    cue: '空格攒气养蜂，两次石蟾扑来都有蜂替药苗挡。' },
+  kiln: { board: [null, 'stone', null, null, 'hive', null], label: '摆石傀护身阵',
+    cue: '石傀先站稳替你接重刀，灵蜂随后绕过护镜。' },
+  crane: { board: ['vine', null, null, null, 'hive', null], label: '摆风后放蜂阵',
+    cue: '青藤剑先削血，第五格才放蜂，避开第四息的风。' },
+  rival: { board: ['hive', null, 'mirror', null, 'twig', null, null, null], label: '摆蜂镜接剑阵',
+    cue: '蜂群牵住芦卫，第三格举镜挡断水，第五格再出剑。' },
+};
+
+export function firstFormation(campaign, id) {
+  const plan = FIRST_FORMATIONS[id];
+  if (!plan || plan.board.length > campaign.board.length || (isOpening(id) && plan.board.length !== campaign.board.length)) return null;
+  const board = [...plan.board, ...Array(campaign.board.length - plan.board.length).fill(null)];
+  if (boardError(board, campaign)) return null;
+  return { ...plan, board };
+}
+
 export function presetsFor(campaign, arena) {
   const length = campaign.board.length;
   const fill = (...cells) => cells.concat(Array(length - cells.length).fill(null));
@@ -2378,6 +2401,10 @@ export function settleBattle(campaign, battle) {
   if (['rival', 'kiln'].includes(id) && battle.events.some(event => event.side === 'you' && event.item === 'bell' && event.type === 'cast')) campaign.rivalSawBell = true;
   if (id === 'crane' && battle.events.some(event => event.side === 'you' && event.item === 'bell' && event.type === 'cast')) campaign.rivalSawBell = true;
   if (battle.phase !== 'win') {
+    if (id === 'toad' && campaign.guidance === true && campaign.battleCount[id] === 1) {
+      chronicle(campaign, '阿芦收起余苗，陪你就地换阵，不误时节。');
+      return '阿芦给你留了余苗，可以原地换阵再守。';
+    }
     advanceTime(campaign, 3, false);
     chronicle(campaign, ARENAS[id].name + '失利，调息一季。');
     return '调息一季。长线器物和修为仍在，此处可以换阵再来。';

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { grantPartyReward, newCampaign, newSkyTrial } from '../logic.js';
 import {
-  COMPANIONS, PARTY_ARENAS, PARTY_KITS, PARTY_VERSION, claimPartyWin, newPartyTrial,
+  COMPANIONS, PARTY_ARENAS, PARTY_KITS, PARTY_VERSION, claimPartyWin, firstPartyPlan, newPartyTrial,
   partyRecap, partyRoster, partyRoutes, partySize, partySnapshot, recordPartyWishes,
   replayParty, restoreParty, startParty, stepParty, tidyPartyPlan,
 } from '../party.js';
@@ -18,6 +18,31 @@ const trial = overrides => {
   const { record, plan } = newPartyTrial();
   return simulate(record,{ ...plan,...overrides });
 };
+
+test('guided party plans win through both three-person forks with and without inherited gear', () => {
+  for (const boost of [false,true]) {
+    const current = newCampaign();
+    current.board.push(null,null,null,null);
+    current.choice.essence = 'gift';
+    if (boost) {
+      current.spiritSlot = 0;
+      current.growth.gear.thunder = { rank:1 };
+    }
+    const record = restoreParty(current);
+    assert.equal(firstPartyPlan('bank',record,current),null);
+    for (const [arena, focus, mates] of [
+      ['ferry','bell',['alu']], ['bank','medic',['xu']], ['kiln','spark',['xu','he']], ['marsh','needle',['alu','lu']],
+    ]) {
+      const { plan } = firstPartyPlan(arena,record,current);
+      const fight = simulate(record,plan,current);
+      assert.deepEqual([fight.phase,fight.plan.focus],['win',focus]);
+      assert.deepEqual(fight.units.filter(unit=>unit.team === 'ally').slice(1).map(unit=>unit.id),mates);
+      assert.ok(fight.units.filter(unit=>unit.team === 'ally').every(unit=>unit.hp > 0));
+      grantPartyReward(current,claimPartyWin(record,fight));
+      assert.equal(grantPartyReward(current,claimPartyWin(record,fight)),'');
+    }
+  }
+});
 
 test('a single focus change and a single companion change both reverse a result', () => {
   const lose = trial({focus:'forge'});

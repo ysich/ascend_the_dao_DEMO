@@ -132,6 +132,8 @@ try {
   });
 
   await click('new');
+  await click('menu');
+  await click('toggle-guidance');
   await year(16);
   await click('prep','lesson');
   await slots(2);

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import {
   advanceOpening, advanceTime, applyAction, arrange, attune, battleMoment, battleReview, battleSlot, battleSummary, boardError, breakthrough, castCost, expandBoard, canBattle, exchangeMedicine,
   addRelic, age, conclude, encounterNow, pathStudy, pendingChoice, previewRefine, refineRelic, relicGrowth, resolveEncounter, restoreGrowth, selectStudy, travel,
-  isGameOver, makeChoice, newCampaign, newTrial, playerTurnOutcomes, predict, presetsFor, referenceRoute, replayBattle,
+  firstFormation, isGameOver, makeChoice, newCampaign, newTrial, playerTurnOutcomes, predict, presetsFor, referenceRoute, replayBattle,
   reviewBattle, runBattle, runSelfTests, settleBattle, setup, startBattle, stepBattle, validateAction, viewFor,
   applyJourneyPreset, continueJourney, ITEMS, JOURNEY_PRESETS, journeyStep, learnNewPath, NEW_RELICS, newJourneyTrial,
   restoreBattleRealm, restoreJourney, tuneJourney, walkJourney,
@@ -18,6 +18,77 @@ import {
 } from '../logic.js';
 
 import { CONTACT, contactPhase, healthAt, scoreBeat } from '../playback.js';
+
+test('recommended drills and all eighteen early routes win through the foundation rematch with ordinary gear', () => {
+  for (const essence of ['drink','feed','gift']) {
+    const opening = newCampaign(essence);
+    const apply = (current, id) => { current.board = firstFormation(current,id).board; };
+    apply(opening,'lesson');
+    const lesson = runBattle('lesson',opening);
+    assert.equal(lesson.phase,'win');
+    assert.ok(lesson.events.some(event => event.side === 'you' && event.type === 'qi' && event.turn === 2));
+    assert.ok(lesson.events.some(event => event.side === 'you' && event.type === 'cast' && event.item === 'twig' && event.turn === 3));
+    advanceOpening(opening,'lesson');
+    apply(opening,'guard');
+    const mirror = runBattle('guard',opening);
+    assert.equal(mirror.phase,'win');
+    assert.ok(mirror.events.some(event => event.side === 'you' && event.type === 'block' && event.full && event.turn === 3));
+    advanceOpening(opening,'guard');
+    makeChoice(opening,'essence',essence);
+    apply(opening,'toad');
+    const seedlings = finish(startBattle('toad',opening));
+    assert.deepEqual([seedlings.phase, seedlings.crop],['win',2]);
+    assert.ok(!seedlings.events.some(event => event.side === 'you' && event.type === 'dry'));
+    settleBattle(opening,seedlings);
+    assert.equal(opening.board.length,6);
+    const before = opening.stones;
+    assert.equal(settleBattle(opening,seedlings),'');
+    assert.equal(opening.stones,before);
+    for (const market of ['bid','work','talisman']) for (const kiln of ['share','keep']) {
+      const current = structuredClone(opening);
+      advanceTime(current,120);
+      assert.equal(makeChoice(current,'market',market),'');
+      advanceTime(current,240-current.months);
+      assert.equal(makeChoice(current,'kiln',kiln),'');
+      apply(current,'kiln');
+      assert.equal(runBattle('kiln',current).phase,'win',[essence,market,kiln].join('/'));
+      advanceTime(current,360-current.months);
+      apply(current,'crane');
+      const crane = finish(startBattle('crane',current));
+      assert.equal(crane.phase,'win',[essence,market,kiln].join('/'));
+      settleBattle(current,crane);
+      assert.ok(breakthrough(current));
+      apply(current,'rival');
+      for (const slot of [null,0,1,2,3,4,5,6,7]) {
+        current.spiritSlot = slot;
+        const rematch = runBattle('rival',current);
+        assert.equal(rematch.phase,'win',[essence,market,kiln,slot].join('/'));
+        assert.ok(rematch.you.hp >= 44);
+      }
+    }
+  }
+});
+
+test('guided first seedling miss is free once and standard chronicles still spend a season', () => {
+  for (const guidance of [undefined,false,true]) {
+    const current = newCampaign();
+    current.guidance = guidance;
+    advanceOpening(current,'lesson');
+    advanceOpening(current,'guard');
+    makeChoice(current,'essence','gift');
+    const fail = () => finish(startBattle('toad',current));
+    const first = fail();
+    assert.equal(first.phase,'loss');
+    settleBattle(current,first);
+    assert.equal(current.months,guidance === true ? 0 : 3);
+    const after = current.months;
+    assert.equal(current.battleCount.toad,1);
+    settleBattle(current,first);
+    assert.equal(current.months,after);
+    settleBattle(current,fail());
+    assert.equal(current.months,after+3);
+  }
+});
 
 function elementTrial(preset) {
   const campaign = newSchoolTrial();
